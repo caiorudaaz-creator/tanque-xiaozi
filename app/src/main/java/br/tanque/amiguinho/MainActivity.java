@@ -62,7 +62,10 @@ import okio.ByteString;
  */
 public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
-    private static final int PEDE_MIC = 1;
+    private static final int PEDE_MIC = 1, PEDE_FOTOS = 2;
+    private android.webkit.ValueCallback<android.net.Uri[]> escolhaFotos;
+    private android.speech.tts.TextToSpeech tts;
+    private volatile boolean ttsOk = false;
 
     private WebView web;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -119,6 +122,25 @@ public class MainActivity extends Activity {
                     else { pedidoPendente = req; requestPermissions(PERMS, PEDE_MIC); }
                 });
             }
+            // <input type=file>: escolher fotos da familia na galeria
+            @Override
+            public boolean onShowFileChooser(WebView w, android.webkit.ValueCallback<android.net.Uri[]> cb, FileChooserParams p) {
+                if (escolhaFotos != null) escolhaFotos.onReceiveValue(null);
+                escolhaFotos = cb;
+                android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_GET_CONTENT);
+                i.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+                i.setType("image/*");
+                i.putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, true);
+                try { startActivityForResult(android.content.Intent.createChooser(i, "Fotos da família"), PEDE_FOTOS); }
+                catch (Exception e) { escolhaFotos = null; return false; }
+                return true;
+            }
+        });
+        tts = new android.speech.tts.TextToSpeech(this, st -> {
+            if (st == android.speech.tts.TextToSpeech.SUCCESS) {
+                tts.setLanguage(new java.util.Locale("pt", "BR"));
+                ttsOk = true;
+            }
         });
         if (!temMic() || !temCam()) requestPermissions(PERMS, PEDE_MIC);
         // pagina servida por "https" interno: assim o navegador libera microfone e WebCodecs
@@ -133,6 +155,21 @@ public class MainActivity extends Activity {
 
     private boolean temMic() {
         return checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @Override
+    protected void onActivityResult(int cod, int res, android.content.Intent dados) {
+        if (cod != PEDE_FOTOS) { super.onActivityResult(cod, res, dados); return; }
+        android.webkit.ValueCallback<android.net.Uri[]> cb = escolhaFotos; escolhaFotos = null;
+        if (cb == null) return;
+        android.net.Uri[] r = null;
+        if (res == RESULT_OK && dados != null) {
+            if (dados.getClipData() != null) {
+                int n = dados.getClipData().getItemCount(); r = new android.net.Uri[n];
+                for (int k = 0; k < n; k++) r[k] = dados.getClipData().getItemAt(k).getUri();
+            } else if (dados.getData() != null) r = new android.net.Uri[] { dados.getData() };
+        }
+        cb.onReceiveValue(r);
     }
 
     @Override
@@ -169,6 +206,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (ws != null) ws.close(1000, "fim");
+        try { if (tts != null) tts.shutdown(); } catch (Exception ignored) { }
         if (voz != null) voz.fim();
         try { if (cbWifi != null) cm.unregisterNetworkCallback(cbWifi); } catch (Exception ignored) { }
         try { if (cbCel != null) cm.unregisterNetworkCallback(cbCel); } catch (Exception ignored) { }
@@ -392,6 +430,34 @@ public class MainActivity extends Activity {
                     return f.getAbsolutePath();
                 }
             } catch (Exception e) { return ""; }
+        }
+
+        /** Voz do celular (para o modo bebe: nomes dos bichos, cores...). tom 1 = normal, 1.5 = fininha. */
+        @JavascriptInterface
+        public boolean fala(String texto, float tom, float vel) {
+            if (!ttsOk) return false;
+            tts.setPitch(tom > 0 ? tom : 1.4f); tts.setSpeechRate(vel > 0 ? vel : 0.9f);
+            tts.speak(texto, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "bebe");
+            return true;
+        }
+
+        /** Brilho da tela: 0..1, ou -1 para o automatico do celular. */
+        @JavascriptInterface
+        public void brilho(final float v) {
+            ui.post(() -> {
+                WindowManager.LayoutParams lp = getWindow().getAttributes();
+                lp.screenBrightness = v < 0 ? WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE : Math.max(0.01f, Math.min(1f, v));
+                getWindow().setAttributes(lp);
+            });
+        }
+
+        /** Deixa a tela apagar sozinha (fim da sessao do bebe) ou volta a manter acesa. */
+        @JavascriptInterface
+        public void telaAcesa(final boolean acesa) {
+            ui.post(() -> {
+                if (acesa) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            });
         }
 
         /** Procura o tanque na rede Wi-Fi: manda "TANQUE?" em broadcast (porta 4210) e devolve a resposta (JSON com o IP). */

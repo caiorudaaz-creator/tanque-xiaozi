@@ -42,6 +42,10 @@ body:not(.ui) #top,body:not(.ui) #vida,body:not(.ui) #bar,body:not(.ui) #cam,bod
 .pn .row{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
 .pn button{flex:1;min-width:120px;padding:12px;border-radius:10px;border:1px solid var(--line);background:#1C2530;color:var(--tx);font-size:15px}
 .pn button.pr{background:var(--ac);color:#04201C;border:none;font-weight:700}
+#bebeTela,#bebeFimToque{display:none;position:fixed;inset:0;width:100%;height:100%;touch-action:none;z-index:50}
+body.bebe #bebeTela{display:block}body.bebeFim #bebeFimToque{display:block;background:#000;z-index:60}
+body.bebe #top,body.bebe #vida,body.bebe #bar,body.bebe #cam,body.bebe #sub,body.bebe #balao{display:none!important}
+.fotoB{display:flex;gap:8px;align-items:center;margin-top:6px}.fotoB img{width:56px;height:56px;object-fit:cover;border-radius:8px}.fotoB input{flex:1}.fotoB button{flex:none;min-width:0;padding:8px 10px}
 .wfst{background:#1C2530;border-radius:10px;padding:10px;font-size:14px;margin:6px 0}
 .wfr{display:flex;justify-content:space-between;padding:10px;border-radius:8px;background:#1C2530;margin-top:6px;font-size:15px}.wfr.esc{outline:2px solid var(--ac)}
 .sl{display:flex;align-items:center;gap:10px}.sl input{flex:1}.sl b{min-width:48px;text-align:right;font-size:14px}
@@ -73,6 +77,7 @@ body:not(.ui) #top,body:not(.ui) #vida,body:not(.ui) #bar,body:not(.ui) #cam,bod
   <button class="sm" id="bCam" aria-label="Ligar a câmera">👀</button>
   <button class="sm" id="bSegue" aria-label="Seguir a pessoa">🎯</button>
   <button class="sm" id="bAbre" aria-label="Abrir controle do tanque">🎮</button>
+  <button class="sm" id="bBebe" aria-label="Modo bebê">👶</button>
 </div>
 
 <div class="sheet" id="sAt"><div class="pn">
@@ -128,6 +133,22 @@ body:not(.ui) #top,body:not(.ui) #vida,body:not(.ui) #bar,body:not(.ui) #cam,bod
   <label><input type="checkbox" id="iSegRosto" style="width:auto"> Olhos seguem o rosto / alvo que a câmera vê</label>
   <label><input type="checkbox" id="iCamAbre" style="width:auto"> Ligar a câmera ao abrir o app (para os olhos seguirem as pessoas)</label>
   <div class="row"><button id="olhosPadrao">Olhos no padrão</button></div>
+  <h2 style="margin-top:18px">Modo Bebê 👶</h2>
+  <small>Brincadeiras na tela para bebê, sempre com um adulto junto. O tanque fica lento, só gira no lugar e para quando ela chega perto. Para sair, segure o dedo 3 segundos no canto de cima, à esquerda.</small>
+  <label>Nome da bebê</label>
+  <input id="iBebeNome" autocomplete="off" placeholder="ex.: Alice">
+  <div class="row"><button id="bebeRosto">Aprender o rosto dela</button><button class="pr" id="bebeVai">Começar modo bebê</button></div>
+  <label>Duração da brincadeira: <b id="vBebeMin"></b></label>
+  <input type="range" id="iBebeMin" min="3" max="20" step="1">
+  <label>Parar quando ela chegar a: <b id="vBebeDist"></b></label>
+  <input type="range" id="iBebeDist" min="20" max="100" step="5">
+  <label>Volume dos sons: <b id="vBebeVol"></b></label>
+  <input type="range" id="iBebeVol" min="20" max="100" step="10">
+  <label><input type="checkbox" id="iBebeMexe" style="width:auto"> Mexer o tanque um pouquinho (girar no lugar) para chamar a atenção</label>
+  <label><input type="checkbox" id="iBebeCab" style="width:auto"> Mexer a cabeça no ritmo das musiquinhas</label>
+  <label>Fotos da família (aparecem com o nome)</label>
+  <input type="file" id="bebeFotos" accept="image/*" multiple>
+  <div id="bebeLista"></div>
   <h2 style="margin-top:18px">Jeito de ser 🐾</h2>
   <label><input type="checkbox" id="iAuton" style="width:auto"> Agir sozinho pelo humor (chama pra brincar, fica carente, cochila, pede comida)</label>
   <label>Fica carente depois de: <b id="vCar"></b></label>
@@ -178,9 +199,11 @@ body:not(.ui) #top,body:not(.ui) #vida,body:not(.ui) #bar,body:not(.ui) #cam,bod
   <div id="log"></div>
 </div></div>
 
+<canvas id="bebeTela"></canvas><div id="bebeFimToque"></div>
 <script src="olhos.js"></script>
 <script src="app.js"></script>
 <script src="autonomia.js"></script>
+<script src="bebe.js"></script>
 <script type="module" src="visao.js"></script>
 </body>
 </html>

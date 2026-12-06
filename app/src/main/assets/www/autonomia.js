@@ -281,7 +281,7 @@ async function guardaFoto(motivo, contagem) {
   if (contagem) for (const n of ['3', '2', '1', '📸']) { balao(n, 800); await espera(800); }
   const f = visao.foto(1280, 0.9);
   if (!f) throw new Error('a câmera ainda não tem imagem');
-  flash(); som('oi');
+  if (!(window.bebe && bebe.ativo)) { flash(); som('oi'); }
   const onde = NV.salvaFoto ? NV.salvaFoto(f, motivo || 'foto') : '';
   diario('tirou uma foto' + (motivo ? ' (' + motivo + ')' : ''));
   return onde ? 'foto guardada em ' + onde : 'não consegui guardar a foto';
@@ -400,5 +400,5 @@ FERRAMENTAS.push({ name: 'self.tanque.mapa',
   inputSchema: { type: 'object', properties: { acao: { type: 'string', enum: ['ver', 'ir_livre'] } }, required: ['acao'] },
   run: a => a.acao === 'ir_livre' ? vaiProLivre() : descreveMapa() });
 
-setInterval(() => { try { rotina(); humor(); caminha(); guarda(); ouveMusica(); } catch (e) { log('autonomia:', String(e.message || e)); } }, 2000);
+setInterval(() => { if (window.bebe && bebe.ativo) return; try { rotina(); humor(); caminha(); guarda(); ouveMusica(); } catch (e) { log('autonomia:', String(e.message || e)); } }, 2000);
 })();

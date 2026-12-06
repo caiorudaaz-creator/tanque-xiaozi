@@ -52,7 +52,7 @@ function achaTanque(manual) {
 
 // ---------------------------------------------------------------- ajustes
 const cfg = Object.assign({ tq: '192.168.4.1', ota: OTA_PADRAO, wake: 'Olá', cont: true, distMin: 40, velSegue: 55, camInv: false, camCabeca: true, camLiga: false, boca: false, autoConecta: true, sempreOuve: true,
-  olhoCor: '#38BDF8', coresEmo: false, olhoTam: 100, piscaSeg: 4, curiosidade: 80, alcance: 80, seguirRosto: true, filtroRuido: false, bipe: true, curvaInv: false, iaOlhos: true, tanqueCurioso: true, vozNativa: true, eco: false, achaTq: true, objetos: true, pessoas: true, puxaConversa: true, autonomo: true, carenteMin: 10, rotina: true, horaDormir: 21.5, horaAcordar: 7, caminha: true, corCaminha: 'verde', batCaminha: 25, guarda: false, fotoSorriso: true, danca: true }, JSON.parse(localStorage.getItem('cfg') || '{}'));
+  olhoCor: '#38BDF8', coresEmo: false, olhoTam: 100, piscaSeg: 4, curiosidade: 80, alcance: 80, seguirRosto: true, filtroRuido: false, bipe: true, curvaInv: false, iaOlhos: true, tanqueCurioso: true, vozNativa: true, eco: false, achaTq: true, objetos: true, pessoas: true, puxaConversa: true, autonomo: true, carenteMin: 10, rotina: true, horaDormir: 21.5, horaAcordar: 7, caminha: true, corCaminha: 'verde', batCaminha: 25, guarda: false, fotoSorriso: true, danca: true, bebeNome: '', bebeMin: 10, bebeDist: 40, bebeVolume: 70, bebeMexe: true, bebeCabeca: true }, JSON.parse(localStorage.getItem('cfg') || '{}'));
 if (cfg.ota === 'https://api.tenclass.com/xiaozhi/ota/') cfg.ota = OTA_PADRAO;   // endereco errado das versoes 1.0.x
 if (cfg.olhosV !== 2) { cfg.olhosV = 2; cfg.curiosidade = 80; cfg.alcance = 80; cfg.coresEmo = false; cfg.olhoCor = cfg.olhoCor || '#38BDF8'; }
 window.cfg = cfg;
@@ -129,7 +129,7 @@ function corOlho(emo) {
 }
 let ultQuadro = 0;
 function desenha(t) {
-  if (t - ultQuadro < 30) { requestAnimationFrame(desenha); return; }   // ~30 quadros/s: sobra processador para o audio
+  if (t - ultQuadro < 30 || (window.bebe && bebe.ativo)) { requestAnimationFrame(desenha); return; }   // ~30 quadros/s: sobra processador para o audio
   ultQuadro = t;
   const { W, H, s, cx } = geometria(), A = rosto.atual, B = rosto.alvo, agora = Date.now();
   if (rosto.ate && agora > rosto.ate) { rosto.ate = 0; mostra(pet.humor()); }
@@ -186,6 +186,7 @@ function curiosidade(t, dorme) {
 // movimento pequeno do tanque quando esta curioso: vira a cabeca ou da uma viradinha pro lado que esta olhando
 let ultEspia = 0;
 async function tanqueEspia(l) {
+  if (window.bebe && bebe.ativo) return;
   if (!cfg.tanqueCurioso || !tqOk || !tqUlt || tqUlt.m || tqUlt.p || pet.dormindo || movendo || (window.visao && visao.seguindo)) return;
   if (Date.now() - ultEspia < 20000) return;
   ultEspia = Date.now();
@@ -797,6 +798,9 @@ const FERRAMENTAS = [
     description: 'Resumo rápido da câmera, sem foto: rostos (e nomes de quem você conhece), coisas que reconhece (copo, bola, gato...) e onde estão. Para perguntas detalhadas ("o que é isso?", cor, o que está escrito) use self.camera.take_photo.',
     inputSchema: objeto({}),
     run: async () => { if (!window.visao) return 'câmera indisponível'; if (!visao.ligada) { await visao.liga(); atualizaBotoesCam(); await espera(1500); } return visao.descreve(); } },
+  { name: 'self.bebe.modo',
+    description: 'Liga o modo bebê: brincadeiras na tela para um bebê (você fica sem conversar até um adulto sair do modo). Use se pedirem "modo bebê" ou "brinca com a neném".',
+    inputSchema: objeto({}), run: () => { setTimeout(() => bebe.entra(), 4000); return 'vou ligar o modo bebê em 4 segundos; despeça-se dizendo que vai brincar com o bebê'; } },
   { name: 'self.camera.take_photo',
     description: 'Você tem uma câmera. Quando pedirem para ver algo ("o que é isso?", "o que eu tenho na mão?", "de que cor é?"), use para tirar uma foto e explicar. question: a pergunta sobre a foto.',
     inputSchema: objeto({ question: { type: 'string' } }, ['question']),
@@ -1121,6 +1125,7 @@ function aoReconhecer(v) {
 }
 window.aoVerObjetos = aoVerObjetos; window.aoReconhecer = aoReconhecer;
 window.addEventListener('visao-pronta', () => { if (cfg.camLiga) visao.liga().then(atualizaBotoesCam); });
+$('bBebe').onclick = () => { mostraUi(false); bebe.entra(); };
 $('bAbre').onclick = () => NV.abreControle('http://' + cfg.tq + '/');
 $('gear').onclick = () => {
   $('iTq').value = cfg.tq; $('iOta').value = cfg.ota; $('iWake').value = cfg.wake; $('iCont').checked = cfg.cont;
@@ -1128,6 +1133,8 @@ $('gear').onclick = () => {
   $('iAuton').checked = cfg.autonomo; $('iCar').value = cfg.carenteMin; $('vCar').textContent = cfg.carenteMin + ' min'; $('iRot').checked = cfg.rotina;
   $('iDorme').value = hhmm(cfg.horaDormir); $('iAcorda').value = hhmm(cfg.horaAcordar);
   $('iCam2').checked = cfg.caminha; $('iCorC').value = cfg.corCaminha; $('iBatC').value = cfg.batCaminha; $('vBatC').textContent = cfg.batCaminha + '%';
+  $('iBebeNome').value = cfg.bebeNome; $('iBebeMin').value = cfg.bebeMin; $('iBebeDist').value = cfg.bebeDist; $('iBebeVol').value = cfg.bebeVolume;
+  $('iBebeMexe').checked = cfg.bebeMexe; $('iBebeCab').checked = cfg.bebeCabeca; mostraBebeVal(); listaFotosBebe();
   $('iGuarda').checked = cfg.guarda; $('iSorri').checked = cfg.fotoSorriso; $('iDanca').checked = cfg.danca;
   carregaOlhosCfg();
   $('vDist').textContent = cfg.distMin + ' cm'; $('vVel').textContent = cfg.velSegue + '%';
@@ -1146,6 +1153,7 @@ $('cfgOk').onclick = () => {
   cfg.distMin = +$('iDist').value; cfg.velSegue = +$('iVel').value; cfg.camInv = $('iInv').checked; cfg.camCabeca = $('iCab').checked; cfg.boca = $('iBoca').checked; cfg.autoConecta = $('iAuto').checked; cfg.sempreOuve = $('iSempre').checked; cfg.bipe = $('iBipe').checked; cfg.achaTq = $('iAcha').checked; cfg.objetos = $('iObj').checked; cfg.pessoas = $('iPes').checked; cfg.puxaConversa = $('iPuxa').checked;
   cfg.autonomo = $('iAuton').checked; cfg.carenteMin = +$('iCar').value; cfg.rotina = $('iRot').checked;
   cfg.caminha = $('iCam2').checked; cfg.corCaminha = $('iCorC').value; cfg.batCaminha = +$('iBatC').value;
+  leBebeCfg();
   cfg.guarda = $('iGuarda').checked; cfg.fotoSorriso = $('iSorri').checked; cfg.danca = $('iDanca').checked;
   cfg.horaDormir = deHhmm($('iDorme').value, cfg.horaDormir); cfg.horaAcordar = deHhmm($('iAcorda').value, cfg.horaAcordar);
   if (cfg.filtroRuido !== $('iFiltro').checked || cfg.eco !== $('iEco').checked) { cfg.filtroRuido = $('iFiltro').checked; cfg.eco = $('iEco').checked; balao('Feche e abra o app para mudar o microfone'); }
@@ -1161,6 +1169,32 @@ const hhmm = h => String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.rou
 const deHhmm = (t, padrao) => { const m = /^(\d{1,2}):(\d{2})/.exec(t || ''); return m ? +m[1] + m[2] / 60 : padrao; };
 $('iBatC').oninput = () => { $('vBatC').textContent = $('iBatC').value + '%'; };
 $('iCar').oninput = () => { $('vCar').textContent = $('iCar').value + ' min'; };
+// ---- modo bebe (ajustes)
+function mostraBebeVal() { $('vBebeMin').textContent = $('iBebeMin').value + ' min'; $('vBebeDist').textContent = $('iBebeDist').value + ' cm'; $('vBebeVol').textContent = $('iBebeVol').value + '%'; }
+['iBebeMin', 'iBebeDist', 'iBebeVol'].forEach(i => { $(i).oninput = mostraBebeVal; });
+function leBebeCfg() { cfg.bebeNome = $('iBebeNome').value.trim(); cfg.bebeMin = +$('iBebeMin').value; cfg.bebeDist = +$('iBebeDist').value; cfg.bebeVolume = +$('iBebeVol').value; cfg.bebeMexe = $('iBebeMexe').checked; cfg.bebeCabeca = $('iBebeCab').checked; }
+async function listaFotosBebe() {
+  const el = $('bebeLista'); if (!window.bebe) return; el.innerHTML = '';
+  const l = await bebe.lista().catch(() => []);
+  if (!l.length) { el.innerHTML = '<small>Nenhuma foto ainda.</small>'; return; }
+  for (const f of l) {
+    const d = document.createElement('div'); d.className = 'fotoB';
+    const im = document.createElement('img'); im.src = f.dado;
+    const i = document.createElement('input'); i.placeholder = 'nome (ex.: Papai)'; i.value = f.nome || ''; i.onchange = () => bebe.renomeia(f.id, i.value.trim());
+    const b = document.createElement('button'); b.textContent = '🗑'; b.onclick = async () => { if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = 'Apagar?'; return; } await bebe.apaga(f.id); listaFotosBebe(); };
+    d.append(im, i, b); el.appendChild(d);
+  }
+}
+$('bebeFotos').onchange = async e => { const a = Array.from(e.target.files || []); if (!a.length) return; $('bebeLista').textContent = 'Guardando fotos…'; await bebe.adicionaFotos(a); e.target.value = ''; listaFotosBebe(); };
+$('bebeVai').onclick = () => { leBebeCfg(); salvaCfg(); fechaCfg(); mostraUi(false); bebe.entra(); };
+$('bebeRosto').onclick = async () => {
+  leBebeCfg(); salvaCfg();
+  if (!cfg.bebeNome) { balao('Escreva o nome dela primeiro'); return; }
+  $('bebeRosto').textContent = 'Olhando… segure ela na frente da câmera';
+  try { const n = await visao.aprende(cfg.bebeNome); $('bebeRosto').textContent = 'Aprendi o rosto da ' + cfg.bebeNome + '! (' + n + ' fotos)'; listaPessoas(); }
+  catch (e) { $('bebeRosto').textContent = 'Não deu: ' + (e.message || e); }
+  setTimeout(() => { $('bebeRosto').textContent = 'Aprender o rosto dela'; }, 5000);
+};
 function listaPessoas() {
   const el = $('pesLista'); if (!el) return; el.innerHTML = '';
   const l = window.visao ? visao.conhecidos() : [];
