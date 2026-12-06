@@ -169,6 +169,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (ws != null) ws.close(1000, "fim");
+        if (voz != null) voz.fim();
         try { if (cbWifi != null) cm.unregisterNetworkCallback(cbWifi); } catch (Exception ignored) { }
         try { if (cbCel != null) cm.unregisterNetworkCallback(cbCel); } catch (Exception ignored) { }
         web.destroy();
@@ -262,6 +263,9 @@ public class MainActivity extends Activity {
     private static String q(String s) { return JSONObject.quote(s == null ? "" : s); }
 
     // ------------------------------------------------------------ o que a pagina pode chamar
+    private volatile Voz voz;
+    private volatile boolean vozNativa = false;
+
     private class Ponte {
         @JavascriptInterface
         public String ids() {
@@ -368,9 +372,17 @@ public class MainActivity extends Activity {
                     Network rn = redeBoa != null ? redeBoa : redesInternet().get(0);
                     ws = cliente(0, rn).newWebSocket(rb.build(), new WebSocketListener() {
                         @Override public void onOpen(WebSocket w, Response r) { if (w == ws) js("N.onWs('open','')"); }
-                        @Override public void onMessage(WebSocket w, String t) { if (w == ws) js("N.onWs('text'," + q(t) + ")"); }
+                        @Override public void onMessage(WebSocket w, String t) {
+                            if (w != ws) return;
+                            Voz v = voz;   // nova fala: volta a aceitar audio (parado/interrompido para de aceitar)
+                            if (v != null && t.contains("\"tts\"") && t.contains("\"start\"")) v.aceita = true;
+                            js("N.onWs('text'," + q(t) + ")");
+                        }
                         @Override public void onMessage(WebSocket w, ByteString b) {
-                            if (w == ws) js("N.onWs('bin','" + Base64.encodeToString(b.toByteArray(), Base64.NO_WRAP) + "')");
+                            if (w != ws) return;
+                            Voz v = voz;
+                            if (vozNativa && v != null) v.recebe(b.toByteArray());
+                            else js("N.onWs('bin','" + Base64.encodeToString(b.toByteArray(), Base64.NO_WRAP) + "')");
                         }
                         @Override public void onClosing(WebSocket w, int code, String reason) { w.close(1000, null); }
                         @Override public void onClosed(WebSocket w, int code, String reason) {
@@ -388,6 +400,36 @@ public class MainActivity extends Activity {
                     js("N.onWs('error'," + q(e.toString()) + ")");
                 }
             });
+        }
+
+        /** Voz nativa: liga/desliga e ajusta a taxa. Devolve "ok" se o Android tocar a voz sozinho. */
+        @JavascriptInterface
+        public String vozConfig(int sr, boolean usar) {
+            if (!usar) { vozNativa = false; return ""; }
+            try {
+                if (voz == null) voz = new Voz();
+                voz.config(sr); voz.erro = null;
+                vozNativa = true;
+                return "ok";
+            } catch (Throwable e) { vozNativa = false; return ""; }
+        }
+
+        @JavascriptInterface
+        public void vozAceita(boolean a) { Voz v = voz; if (v != null) { v.aceita = a; if (!a) v.para(); } }
+
+        @JavascriptInterface
+        public void vozPara() { Voz v = voz; if (v != null) { v.aceita = false; v.para(); } }
+
+        @JavascriptInterface
+        public String vozEstado() {
+            Voz v = voz;
+            if (v == null) return "{\"tocando\":false,\"nivel\":0}";
+            try {
+                JSONObject o = new JSONObject();
+                o.put("tocando", v.tocando()); o.put("nivel", (double) v.nivel);
+                if (v.erro != null) o.put("erro", v.erro);
+                return o.toString();
+            } catch (Exception e) { return "{}"; }
         }
 
         @JavascriptInterface

@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.7.2';
+const VERSAO = '1.8.0';
 const OTA_PADRAO = 'https://api.tenclass.net/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -33,7 +33,7 @@ function tankGet(caminho) {
 
 // ---------------------------------------------------------------- ajustes
 const cfg = Object.assign({ tq: '192.168.4.1', ota: OTA_PADRAO, wake: 'Olá', cont: true, distMin: 40, velSegue: 55, camInv: false, camCabeca: true, camLiga: false, boca: false, autoConecta: true, sempreOuve: true,
-  olhoCor: '#38BDF8', coresEmo: false, olhoTam: 100, piscaSeg: 4, curiosidade: 80, alcance: 80, seguirRosto: true, filtroRuido: false, bipe: true, curvaInv: false, iaOlhos: true, tanqueCurioso: true }, JSON.parse(localStorage.getItem('cfg') || '{}'));
+  olhoCor: '#38BDF8', coresEmo: false, olhoTam: 100, piscaSeg: 4, curiosidade: 80, alcance: 80, seguirRosto: true, filtroRuido: false, bipe: true, curvaInv: false, iaOlhos: true, tanqueCurioso: true, vozNativa: true, eco: false }, JSON.parse(localStorage.getItem('cfg') || '{}'));
 if (cfg.ota === 'https://api.tenclass.com/xiaozhi/ota/') cfg.ota = OTA_PADRAO;   // endereco errado das versoes 1.0.x
 if (cfg.olhosV !== 2) { cfg.olhosV = 2; cfg.curiosidade = 80; cfg.alcance = 80; cfg.coresEmo = false; cfg.olhoCor = cfg.olhoCor || '#38BDF8'; }
 window.cfg = cfg;
@@ -94,7 +94,7 @@ function reage(nome, ms = 2500, tanque = true) {
 }
 function mudaEmocao(nome) { reage(nome, 4000); mandaTanque(EMOCOES[nome] ? nome : 'normal', true); }
 const cv = $('face'), g = cv.getContext('2d');
-function ajustaTela() { const d = window.devicePixelRatio || 1; cv.width = innerWidth * d; cv.height = innerHeight * d; g.setTransform(d, 0, 0, d, 0, 0); }
+function ajustaTela() { const d = Math.min(window.devicePixelRatio || 1, 1.25); /* menos pixels = pagina leve, sobra folego pro som */ cv.width = innerWidth * d; cv.height = innerHeight * d; g.setTransform(d, 0, 0, d, 0, 0); }
 addEventListener('resize', ajustaTela); ajustaTela();
 function cor(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
 function geometria() {
@@ -412,8 +412,15 @@ const audioSaida = {
     }
     this.ctx.resume();
   },
+  nativa: false, est: { tocando: false, nivel: 0 }, estT: 0,
   config(sr) {
     this.sr = sr || 24000;
+    // voz tocada pelo proprio Android (nao engasga quando a pagina esta ocupada)
+    try { this.nativa = !!(NV.vozConfig && NV.vozConfig(this.sr, !!cfg.vozNativa) === 'ok'); } catch (e) { this.nativa = false; }
+    log('voz', this.nativa ? 'nativa' : 'pela pagina', this.sr + ' Hz');
+    if (!this.nativa) this.config2();
+  },
+  config2() {
     if (this.dec) try { this.dec.close(); } catch (e) {}
     this.dec = new AudioDecoder({
       output: ad => this.toca(ad),
@@ -421,8 +428,21 @@ const audioSaida = {
     });
     this.dec.configure({ codec: 'opus', sampleRate: this.sr, numberOfChannels: 1 });
   },
+  estado() {
+    const t = performance.now();
+    if (t - this.estT > 60) {
+      this.estT = t;
+      try { this.est = JSON.parse(NV.vozEstado()); } catch (e) {}
+      if (this.est.erro && this.est.erro !== this.erroVisto) {
+        this.erroVisto = this.est.erro; log('erro na voz nativa, voltando para a voz pela página:', this.est.erro);
+        try { NV.vozConfig(this.sr, false); } catch (e) {}
+        this.nativa = false; this.config2(); return { tocando: false, nivel: 0 };
+      }
+    }
+    return this.est;
+  },
   quadro(bytes) {
-    if (!this.dec || this.dec.state !== 'configured') this.config(this.sr);
+    if (!this.dec || this.dec.state !== 'configured') this.config2();
     this.pendentes++;
     this.dec.decode(new EncodedAudioChunk({ type: 'key', timestamp: this.ts, data: bytes }));
     this.ts += 60000;
@@ -440,12 +460,14 @@ const audioSaida = {
     this.fontes.add(f); f.onended = () => { this.fontes.delete(f); if (!this.fontes.size) aoTerminarFala(); };
   },
   para() {
+    if (this.nativa) { try { NV.vozPara(); } catch (e) {} this.est = { tocando: false, nivel: 0 }; }
     for (const f of this.fontes) try { f.onended = null; f.stop(); } catch (e) {}
     this.fontes.clear(); this.prox = 0;
     if (this.dec) try { this.dec.reset(); this.dec.configure({ codec: 'opus', sampleRate: this.sr, numberOfChannels: 1 }); } catch (e) {}
   },
-  tocando() { return this.fontes.size > 0 || this.pendentes > 0; },
+  tocando() { if (this.nativa) return !!this.estado().tocando; return this.fontes.size > 0 || this.pendentes > 0; },
   nivel() {
+    if (this.nativa) return +this.estado().nivel || 0;
     if (!this.an || !this.fontes.size) return 0;
     this.an.getFloatTimeDomainData(this.buf); let m = 0;
     for (let i = 0; i < this.buf.length; i++) m = Math.max(m, Math.abs(this.buf[i]));
@@ -459,8 +481,9 @@ const mic = {
   ctx: null, enc: null, ts: 0, envia: false,
   async inicia() {
     if (this.ctx) return;
-    const st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: !!cfg.filtroRuido, autoGainControl: true, channelCount: 1 } });
-    try { NV.altoFalante && NV.altoFalante(); } catch (e) {}
+    const st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: !!cfg.eco, noiseSuppression: !!cfg.filtroRuido, autoGainControl: true, channelCount: 1 } });
+    // sem cancelamento de eco o Android nao entra no 'modo ligacao' (som abafado e cortando)
+    if (cfg.eco) try { NV.altoFalante && NV.altoFalante(); } catch (e) {}
     let ctx;
     try { ctx = new AudioContext({ sampleRate: 16000 }); } catch (e) { ctx = new AudioContext(); }
     await ctx.audioWorklet.addModule('mic-worklet.js');
@@ -541,7 +564,10 @@ function vaiPara(e) {
   b.className = e === 'ouvindo' ? 'on' : e === 'falando' ? 'fala' : '';
   b.textContent = { parado: 'Falar', conectando: '…', ouvindo: 'Ouvindo', falando: 'Falando' }[e];
   b.disabled = e === 'conectando';
-  mic.envia = e === 'ouvindo';
+  // espera o bipe acabar para nao mandar o bipe junto com a fala
+  clearTimeout(vaiPara.t);
+  if (e === 'ouvindo' && cfg.bipe) { mic.envia = false; vaiPara.t = setTimeout(() => { if (estado === 'ouvindo') mic.envia = true; }, 220); }
+  else mic.envia = e === 'ouvindo';
   if (e === 'parado') { audioSaida.para(); if (rosto.ate) rosto.ate = 1; }
 }
 
@@ -661,6 +687,8 @@ function aoTerminarFala() {
   if (cfg.cont) comecaOuvir(); else { vaiPara('parado'); ws.fecha(); }
 }
 let falaAcabou = false;
+// com a voz nativa nao ha 'onended': confere de tempos em tempos se a fala acabou
+setInterval(() => { if (audioSaida.nativa && estado === 'falando' && falaAcabou && !audioSaida.tocando()) aoTerminarFala(); }, 120);
 
 function aoTexto(s) {
   let m; try { m = JSON.parse(s); } catch (e) { return; }
@@ -959,7 +987,7 @@ window.addEventListener('visao-pronta', () => { if (cfg.camLiga) visao.liga().th
 $('bAbre').onclick = () => NV.abreControle('http://' + cfg.tq + '/');
 $('gear').onclick = () => {
   $('iTq').value = cfg.tq; $('iOta').value = cfg.ota; $('iWake').value = cfg.wake; $('iCont').checked = cfg.cont;
-  $('iDist').value = cfg.distMin; $('iVel').value = cfg.velSegue; $('iInv').checked = cfg.camInv; $('iCab').checked = cfg.camCabeca; $('iBoca').checked = cfg.boca; $('iAuto').checked = cfg.autoConecta; $('iSempre').checked = cfg.sempreOuve; $('iFiltro').checked = cfg.filtroRuido; $('iBipe').checked = cfg.bipe;
+  $('iDist').value = cfg.distMin; $('iVel').value = cfg.velSegue; $('iInv').checked = cfg.camInv; $('iCab').checked = cfg.camCabeca; $('iBoca').checked = cfg.boca; $('iAuto').checked = cfg.autoConecta; $('iSempre').checked = cfg.sempreOuve; $('iFiltro').checked = cfg.filtroRuido; $('iBipe').checked = cfg.bipe; $('iVozN').checked = cfg.vozNativa; $('iEco').checked = cfg.eco;
   carregaOlhosCfg();
   $('vDist').textContent = cfg.distMin + ' cm'; $('vVel').textContent = cfg.velSegue + '%';
   $('iMac').value = ids.mac; $('iUuid').value = ids.uuid; $('idTxt').textContent = 'App ' + VERSAO;
@@ -974,7 +1002,8 @@ $('cfgOk').onclick = () => {
   cfg.tq = $('iTq').value.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '') || '192.168.4.1';
   cfg.ota = ota; cfg.wake = $('iWake').value.trim(); cfg.cont = $('iCont').checked;
   cfg.distMin = +$('iDist').value; cfg.velSegue = +$('iVel').value; cfg.camInv = $('iInv').checked; cfg.camCabeca = $('iCab').checked; cfg.boca = $('iBoca').checked; cfg.autoConecta = $('iAuto').checked; cfg.sempreOuve = $('iSempre').checked; cfg.bipe = $('iBipe').checked;
-  if (cfg.filtroRuido !== $('iFiltro').checked) { cfg.filtroRuido = $('iFiltro').checked; balao('Feche e abra o app para mudar o filtro'); }
+  if (cfg.filtroRuido !== $('iFiltro').checked || cfg.eco !== $('iEco').checked) { cfg.filtroRuido = $('iFiltro').checked; cfg.eco = $('iEco').checked; balao('Feche e abra o app para mudar o microfone'); }
+  if (cfg.vozNativa !== $('iVozN').checked) { cfg.vozNativa = $('iVozN').checked; audioSaida.config(audioSaida.sr); }
   salvaOlhosCfg();
   salvaCfg(); fechaCfg(); testaTanque();
 };
