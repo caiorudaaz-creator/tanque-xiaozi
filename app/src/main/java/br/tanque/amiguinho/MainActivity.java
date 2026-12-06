@@ -101,7 +101,10 @@ public class MainActivity extends Activity {
                 if (p == null || p.equals("/")) p = "/www/index.html";
                 try {
                     InputStream in = getAssets().open(p.substring(1));
-                    String tipo = p.endsWith(".js") ? "text/javascript" : p.endsWith(".css") ? "text/css" : "text/html";
+                    String tipo = p.endsWith(".js") || p.endsWith(".mjs") ? "text/javascript"
+                            : p.endsWith(".wasm") ? "application/wasm"
+                            : p.endsWith(".css") ? "text/css"
+                            : p.endsWith(".html") ? "text/html" : "application/octet-stream";
                     return new WebResourceResponse(tipo, "utf-8", in);
                 } catch (Exception e) {
                     return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, null);
@@ -112,14 +115,20 @@ public class MainActivity extends Activity {
             @Override
             public void onPermissionRequest(PermissionRequest req) {
                 ui.post(() -> {
-                    if (temMic()) req.grant(req.getResources());
-                    else { pedidoPendente = req; requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, PEDE_MIC); }
+                    if (temMic() && temCam()) req.grant(req.getResources());
+                    else { pedidoPendente = req; requestPermissions(PERMS, PEDE_MIC); }
                 });
             }
         });
-        if (!temMic()) requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, PEDE_MIC);
+        if (!temMic() || !temCam()) requestPermissions(PERMS, PEDE_MIC);
         // pagina servida por "https" interno: assim o navegador libera microfone e WebCodecs
         web.loadUrl("https://" + HOST + "/www/index.html");
+    }
+
+    private static final String[] PERMS = {Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA};
+
+    private boolean temCam() {
+        return checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
     }
 
     private boolean temMic() {
@@ -129,9 +138,13 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int cod, String[] perms, int[] res) {
         if (cod != PEDE_MIC) return;
-        boolean ok = res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED;
         if (pedidoPendente != null) {
-            if (ok) pedidoPendente.grant(pedidoPendente.getResources()); else pedidoPendente.deny();
+            java.util.ArrayList<String> ok = new java.util.ArrayList<>();
+            for (String r : pedidoPendente.getResources()) {
+                if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r) && temMic()) ok.add(r);
+                else if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r) && temCam()) ok.add(r);
+            }
+            if (ok.isEmpty()) pedidoPendente.deny(); else pedidoPendente.grant(ok.toArray(new String[0]));
             pedidoPendente = null;
         }
     }

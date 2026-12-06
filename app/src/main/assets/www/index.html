@@ -13,15 +13,25 @@ html,body{margin:0;height:100%;background:#000;color:var(--tx);font-family:syste
 .chip{display:flex;align-items:center;gap:6px;background:rgba(21,28,36,.85);border:1px solid var(--line);border-radius:99px;padding:5px 10px;font-size:13px;color:var(--mut)}
 .dot{width:8px;height:8px;border-radius:50%;background:#3A4552}
 .ok .dot{background:var(--ac)}.wa .dot{background:var(--wa)}.er .dot{background:var(--er)}
-#gear{margin-left:auto;pointer-events:auto;background:rgba(21,28,36,.85);border:1px solid var(--line);color:var(--tx);border-radius:12px;width:42px;height:42px;font-size:20px}
-#sub{position:fixed;left:16px;right:16px;bottom:calc(118px + env(safe-area-inset-bottom));text-align:center;font-size:18px;line-height:1.35;color:#fff;text-shadow:0 1px 4px #000;pointer-events:none;min-height:24px}
-#sub .eu{color:#99F6E4;font-size:15px;display:block;margin-bottom:4px}
-#bar{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:center;align-items:center;gap:18px;padding:12px 12px max(18px,env(safe-area-inset-bottom))}
-#mic{width:84px;height:84px;border-radius:50%;border:none;background:var(--ac);color:#04201C;font-size:15px;font-weight:700;box-shadow:0 4px 20px rgba(45,212,191,.35)}
+#gear{margin-left:auto;margin-right:62px;pointer-events:auto;background:rgba(21,28,36,.85);border:1px solid var(--line);color:var(--tx);border-radius:12px;width:42px;height:42px;font-size:20px}
+#sub{position:fixed;left:120px;right:120px;bottom:max(10px,env(safe-area-inset-bottom));text-align:center;font-size:17px;line-height:1.3;color:#fff;text-shadow:0 1px 4px #000;pointer-events:none;min-height:22px}
+#sub .eu{color:#99F6E4;font-size:14px;display:block;margin-bottom:2px}
+#bar{position:fixed;right:max(12px,env(safe-area-inset-right));top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;gap:8px}
+#mic{width:66px;height:66px;border-radius:50%;border:none;background:var(--ac);color:#04201C;font-size:14px;font-weight:700;box-shadow:0 4px 20px rgba(45,212,191,.35)}
 #mic.on{background:var(--er);color:#fff;box-shadow:0 0 0 8px rgba(248,113,113,.2)}
 #mic.fala{background:var(--wa);color:#231500}
 #mic:disabled{opacity:.5}
-.sm{width:52px;height:52px;border-radius:50%;border:1px solid var(--line);background:rgba(21,28,36,.9);color:var(--tx);font-size:13px}
+#cam{position:fixed;top:max(56px,env(safe-area-inset-top));right:110px;width:144px;height:108px;border-radius:12px;border:1px solid var(--line);display:none;background:#111}
+#cam.vis{display:block}
+.sm.at{background:var(--ac);color:#04201C;border-color:var(--ac)}
+.sm{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:rgba(21,28,36,.9);color:var(--tx);font-size:12px}
+#vida{position:fixed;left:max(12px,env(safe-area-inset-left));top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:12px}
+.nd{width:56px;height:56px;border-radius:16px;border:1px solid var(--line);background:rgba(21,28,36,.85);color:var(--tx);font-size:24px;position:relative;overflow:hidden;padding:0}
+.nd i{position:absolute;left:0;bottom:0;height:5px;background:var(--ac);transition:width .5s}
+.nd.baixo i{background:var(--er)}.nd.baixo{animation:pulsa 1.2s infinite}
+@keyframes pulsa{50%{border-color:var(--er)}}
+#balao{position:fixed;left:50%;top:14%;transform:translateX(-50%) scale(.6);opacity:0;background:#fff;color:#111;font-size:20px;font-weight:600;padding:8px 16px;border-radius:18px;transition:all .25s;pointer-events:none;white-space:nowrap}
+#balao.vis{opacity:1;transform:translateX(-50%) scale(1)}
 .sheet{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center;z-index:5}
 .sheet.vis{display:flex}
 .pn{background:var(--card);width:100%;max-width:560px;max-height:88vh;overflow:auto;border-radius:18px 18px 0 0;padding:18px 18px max(18px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
@@ -44,9 +54,18 @@ html,body{margin:0;height:100%;background:#000;color:var(--tx);font-family:syste
   <button id="gear" aria-label="Ajustes">⚙</button>
 </div>
 <div id="sub"></div>
+<canvas id="cam" width="192" height="144"></canvas>
+<div id="balao"></div>
+<div id="vida">
+  <button class="nd" id="nFome" aria-label="Dar comida">🍎<i></i></button>
+  <button class="nd" id="nSono" aria-label="Dormir ou acordar">🌙<i></i></button>
+  <button class="nd" id="nAleg" aria-label="Brincar">💛<i></i></button>
+</div>
 <div id="bar">
-  <button class="sm" id="bPara" aria-label="Parar o tanque">PARA</button>
   <button id="mic">Falar</button>
+  <button class="sm" id="bPara" aria-label="Parar o tanque">PARA</button>
+  <button class="sm" id="bCam" aria-label="Ligar a câmera">👀</button>
+  <button class="sm" id="bSegue" aria-label="Seguir a pessoa">🎯</button>
   <button class="sm" id="bAbre" aria-label="Abrir controle do tanque">🎮</button>
 </div>
 
@@ -75,6 +94,14 @@ html,body{margin:0;height:100%;background:#000;color:var(--tx);font-family:syste
   <input id="iWake" placeholder="Olá">
   <small>Deixe vazio para ele só ouvir, sem cumprimentar.</small>
   <label><input type="checkbox" id="iCont" style="width:auto"> Conversa contínua (volta a ouvir depois de responder)</label>
+  <h2 style="margin-top:18px">Seguir pessoa 🎯</h2>
+  <label>Distância mínima do alvo: <b id="vDist"></b></label>
+  <input type="range" id="iDist" min="15" max="150" step="5">
+  <small>O tanque nunca chega mais perto que isso (usa o sensor de distância). Se a pessoa chegar mais perto, ele dá ré.</small>
+  <label>Velocidade máxima ao seguir: <b id="vVel"></b></label>
+  <input type="range" id="iVel" min="25" max="100" step="5">
+  <label><input type="checkbox" id="iCab" style="width:auto"> Mexer a cabeça (cima/baixo) para manter o rosto no meio</label>
+  <label><input type="checkbox" id="iInv" style="width:auto"> Inverter esquerda/direita da câmera (marque se ele virar para o lado errado)</label>
   <div class="row"><button class="pr" id="cfgOk">Salvar</button><button id="cfgTeste">Testar tanque</button></div>
   <div class="row"><button id="cfgAtiva">Ativar de novo</button><button id="cfgNovoId">Novo ID de dispositivo</button></div>
   <small id="idTxt"></small>
@@ -82,5 +109,6 @@ html,body{margin:0;height:100%;background:#000;color:var(--tx);font-family:syste
 </div></div>
 
 <script src="app.js"></script>
+<script type="module" src="visao.js"></script>
 </body>
 </html>
