@@ -131,7 +131,14 @@ body:not(.ui) #top,body:not(.ui) #vida,body:not(.ui) #bar,body:not(.ui) #cam,bod
   <label><input type="checkbox" id="iCab" style="width:auto"> Mexer a cabeça (cima/baixo) para manter o rosto no meio</label>
   <label><input type="checkbox" id="iInv" style="width:auto"> Inverter esquerda/direita da câmera (marque se ele virar para o lado errado)</label>
   <div class="row"><button class="pr" id="cfgOk">Salvar</button><button id="cfgTeste">Testar tanque</button></div>
-  <div class="row"><button id="cfgAtiva">Ativar de novo</button><button id="cfgNovoId">Novo ID de dispositivo</button></div>
+  <h2 style="margin-top:18px">Dispositivo no XiaoZhi 🔑</h2>
+  <small>O app guarda este ID, o endereço e o token: ao abrir ou atualizar o app ele conecta direto no mesmo agente, sem ativar de novo. Se um dia desinstalar o app, cole aqui o ID antigo e toque em "Usar este ID".</small>
+  <label>ID (MAC)</label>
+  <input id="iMac" autocapitalize="off" autocomplete="off" spellcheck="false">
+  <label>Client-Id</label>
+  <input id="iUuid" autocapitalize="off" autocomplete="off" spellcheck="false">
+  <div class="row"><button id="cfgCopiaId">📋 Copiar ID</button><button id="cfgUsaId">Usar este ID</button></div>
+  <div class="row"><button id="cfgAtiva">Reconectar</button><button id="cfgNovoId">Novo ID de dispositivo</button></div>
   <div class="row"><button id="cfgCopia">📋 Copiar registro</button></div>
   <small id="idTxt"></small>
   <div id="log"></div>

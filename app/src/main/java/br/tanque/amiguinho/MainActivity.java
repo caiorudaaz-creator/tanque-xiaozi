@@ -270,6 +270,21 @@ public class MainActivity extends Activity {
             return "{\"mac\":" + q(mac) + ",\"uuid\":" + q(uuid) + "}";
         }
 
+        /** Coloca de volta um ID antigo (por exemplo depois de reinstalar), para nao precisar ativar de novo. */
+        @JavascriptInterface
+        public String usaId(String mac, String uuid) {
+            if (mac == null || !mac.matches("(?i)^([0-9a-f]{2}:){5}[0-9a-f]{2}$")) return "";
+            if (uuid == null || uuid.trim().length() < 8) return "";
+            prefs.edit().putString("mac", mac.toLowerCase()).putString("uuid", uuid.trim()).apply();
+            return ids();
+        }
+
+        @JavascriptInterface
+        public String guardado(String chave) { return prefs.getString("js_" + chave, ""); }
+
+        @JavascriptInterface
+        public void guarda(String chave, String valor) { prefs.edit().putString("js_" + chave, valor == null ? "" : valor).apply(); }
+
         @JavascriptInterface
         public String novoId() {
             byte[] m = new byte[6];

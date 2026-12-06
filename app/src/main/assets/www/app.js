@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.6.1';
+const VERSAO = '1.6.2';
 const OTA_PADRAO = 'https://api.tenclass.net/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -478,6 +478,12 @@ const mic = {
 // ---------------------------------------------------------------- conexao com o XiaoZhi
 let estado = 'parado';   // parado | conectando | ouvindo | falando
 let sessao = '', wsUrl = '', wsToken = '', helloTimer = 0, ativando = false;
+// a conexao (endereco + token) fica guardada no celular, presa ao ID do dispositivo: abre direto sem pedir de novo
+function guardaConexao() { try { NV.guarda && NV.guarda('conexao', JSON.stringify({ mac: ids.mac, ota: cfg.ota, url: wsUrl, token: wsToken })); } catch (e) {} }
+try {
+  const c = JSON.parse((NV.guardado && NV.guardado('conexao')) || '{}');
+  if (c.mac === ids.mac && c.ota === cfg.ota && c.url) { wsUrl = c.url; wsToken = c.token || ''; }
+} catch (e) {}
 function msg(o) { if (sessao && o.session_id === undefined) o.session_id = sessao; ws.texto(JSON.stringify(o)); }
 
 const ws = {
@@ -505,7 +511,7 @@ const ws = {
       if (tipo === 'error' && /401|403/.test(dado || '')) { chip('cXz', 'er', 'XiaoZhi: precisa ativar'); }
       else chip('cXz', era ? '' : 'er', era ? 'XiaoZhi' : 'XiaoZhi: erro');
       if (tipo === 'error' && !era) legenda('', 'Não consegui falar com o XiaoZhi. Vou tentar de novo sozinho.');
-      if (/401|403/.test(dado || '')) wsUrl = '';          // credencial velha: pede de novo no OTA
+      if (/401|403/.test(dado || '')) { wsUrl = ''; guardaConexao(); }          // credencial velha: pede de novo no OTA
       vaiPara('parado');
       agendaReconexao();
     }
@@ -561,6 +567,7 @@ async function configuraServidor(forca) {
     chip('cXz', 'er', 'XiaoZhi: sem WebSocket'); return false;
   }
   wsUrl = j.websocket.url; wsToken = j.websocket.token || '';
+  guardaConexao();
   chip('cXz', '', 'XiaoZhi');
   return true;
 }
@@ -939,7 +946,7 @@ $('gear').onclick = () => {
   $('iDist').value = cfg.distMin; $('iVel').value = cfg.velSegue; $('iInv').checked = cfg.camInv; $('iCab').checked = cfg.camCabeca; $('iBoca').checked = cfg.boca; $('iAuto').checked = cfg.autoConecta; $('iSempre').checked = cfg.sempreOuve; $('iFiltro').checked = cfg.filtroRuido; $('iBipe').checked = cfg.bipe;
   carregaOlhosCfg();
   $('vDist').textContent = cfg.distMin + ' cm'; $('vVel').textContent = cfg.velSegue + '%';
-  $('idTxt').textContent = 'ID deste celular no XiaoZhi: ' + ids.mac + ' · app ' + VERSAO;
+  $('iMac').value = ids.mac; $('iUuid').value = ids.uuid; $('idTxt').textContent = 'App ' + VERSAO;
   $('log').textContent = linhas.join('\n');
   $('sCfg').classList.add('vis');
 };
@@ -960,7 +967,27 @@ $('cfgTeste').onclick = async () => {
   try { log('tanque:', await estadoTanque()); mudaEmocao('feliz'); } catch (e) { log('tanque não respondeu:', String(e.message || e), JSON.parse(NV.rede())); }
 };
 $('cfgAtiva').onclick = () => { wsUrl = ''; fechaCfg(); comeca(); };
-$('cfgNovoId').onclick = () => { ids = JSON.parse(NV.novoId()); wsUrl = ''; $('idTxt').textContent = 'Novo ID: ' + ids.mac + ' (vai pedir ativação de novo)'; };
+let novoIdConfirma = 0;
+$('cfgNovoId').onclick = () => {
+  if (Date.now() - novoIdConfirma > 4000) { novoIdConfirma = Date.now(); $('cfgNovoId').textContent = 'Tem certeza? Toque de novo'; setTimeout(() => { $('cfgNovoId').textContent = 'Novo ID de dispositivo'; }, 4000); return; }
+  novoIdConfirma = 0; ids = JSON.parse(NV.novoId()); wsUrl = ''; guardaConexao();
+  $('iMac').value = ids.mac; $('iUuid').value = ids.uuid; $('cfgNovoId').textContent = 'Novo ID de dispositivo';
+  $('idTxt').textContent = 'Novo ID criado: vai pedir ativação de novo no xiaozhi.me';
+};
+$('cfgCopiaId').onclick = () => {
+  const t = 'ID: ' + ids.mac + '\nClient-Id: ' + ids.uuid;
+  if (NV.copia) NV.copia(t); else if (navigator.clipboard) navigator.clipboard.writeText(t);
+  $('cfgCopiaId').textContent = '✅ Copiado!'; setTimeout(() => { $('cfgCopiaId').textContent = '📋 Copiar ID'; }, 2000);
+};
+$('cfgUsaId').onclick = () => {
+  const mac = $('iMac').value.trim().toLowerCase(), uuid = $('iUuid').value.trim();
+  if (mac === ids.mac && uuid === ids.uuid) { $('idTxt').textContent = 'Esse já é o ID em uso.'; return; }
+  const r = NV.usaId ? NV.usaId(mac, uuid) : '';
+  if (!r) { $('idTxt').textContent = 'ID inválido. O formato é 12:34:56:78:9a:bc e o Client-Id é aquele código longo.'; return; }
+  ids = JSON.parse(r); wsUrl = ''; guardaConexao();
+  $('idTxt').textContent = 'Pronto! Usando o ID ' + ids.mac + '. Se ele já estava ativado, conecta sem pedir código.';
+  ws.fecha(); vaiPara('parado'); usuarioParou = false; tentativas = 0; setTimeout(comeca, 800);
+};
 $('atCancela').onclick = cancelaAtivacao;
 // ---- ajustes dos olhos (mudam na hora, para ver o efeito)
 const CORES_OLHO = ['#38BDF8', '#2563EB', '#22D3EE', '#2DD4BF', '#34D399', '#A78BFA', '#F472B6', '#F8FAFC'];
