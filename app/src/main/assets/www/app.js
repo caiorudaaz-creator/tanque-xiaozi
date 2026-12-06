@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.4.0';
+const VERSAO = '1.5.0';
 const OTA_PADRAO = 'https://api.tenclass.net/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -126,7 +126,7 @@ function desenha(t) {
   g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
   const fechado = rosto.pisca > 0 ? 1 - Math.abs(rosto.pisca * 2 - 1) : 0;
   desenhaOlhos(g, cx, cy, s, { emo: rosto.emo, P: A, B: EMOCOES[rosto.emo].b, cor: corOlho(rosto.emo), tam: cfg.olhoTam / 100, alcance: cfg.alcance / 100, olhar: rosto.olhar, olharY: rosto.olharY,
-    fechado, t, nivel: rosto.boca, olhoMaior: rosto.olhoMaior, inclina: rosto.inclina, boca: cfg.boca, comendo: agora < rosto.comendoAte });
+    fechado, t, nivel: Math.max(rosto.boca, estado === 'ouvindo' ? Math.min(0.12, micNivel * 0.5) : 0), olhoMaior: rosto.olhoMaior, inclina: rosto.inclina, boca: cfg.boca, comendo: agora < rosto.comendoAte });
   // escutando: os olhos ganham um contorno fino
   if (estado === 'ouvindo' && uiVisivel) { g.fillStyle = cor('#2DD4BF', 0.25 + micNivel * 2); g.beginPath(); g.arc(cx, H - 22, 4 + micNivel * 60, 0, 7); g.fill(); }
   requestAnimationFrame(desenha);
@@ -134,7 +134,8 @@ function desenha(t) {
 // olhar curioso: espia para os lados, inclina a cabeca, pisca duas vezes, levanta um olho
 function curiosidade(t, dorme) {
   const seguindoRosto = cfg.seguirRosto && window.visao && visao.alvo;
-  const ocupado = rosto.toque || seguindoRosto || dorme || estado === 'falando' || cfg.curiosidade <= 0;
+  const conversando = estado !== 'parado' && Date.now() - ultConversa < 12000;
+  const ocupado = rosto.toque || seguindoRosto || dorme || conversando || estado === 'falando' || cfg.curiosidade <= 0;
   if (ocupado || t < rosto.proxCuriosa) return;
   const c = cfg.curiosidade / 100;                          // 0 = quieto, 1 = muito curioso
   rosto.proxCuriosa = t + (1200 + Math.random() * 3000) * (1.6 - c);
@@ -158,6 +159,64 @@ function curiosidade(t, dorme) {
   else if (r < 0.86) { rosto.pisca = 1; setTimeout(() => { rosto.pisca = 1; }, 260); }   // piscada dupla
   else if (r < 0.93) { rosto.alvoOlharY = 0.8; rosto.alvoOlhar = (Math.random() - 0.5); setTimeout(() => { if (livre()) rosto.alvoOlharY = 0; }, 1200); }  // olha pro chao
   else { rosto.alvoOlhar = 0; rosto.alvoOlharY = 0; }
+}
+
+// ---------------------------------------------------------------- olhos ligados a conversa
+// ouvindo: olha para a pessoa, atento; pensando: olha pra cima de lado; falando: emocao do assunto
+let ultConversa = 0;
+const PALAVRAS = [   // [expressao, palavras/emoji que puxam ela] (procura no que a pessoa disse e no que ele responde)
+  ['rindo', /(kkk|haha|hehe|hihi|rsrs|piada|engraçad|divertid|😂|🤣|😆|😹)/i],
+  ['feliz', /(legal|oba|eba|que bom|adoro|feliz|alegr|parabéns|incrível|show|maravilh|demais|😀|😃|😄|😁|😊|🙂|🎉|👍)/i],
+  ['amor', /(te amo|amo voc|amor|carinho|abraç|beij|fofo|fofinh|querid|❤|💕|😍|🥰|😘)/i],
+  ['triste', /(triste|chor|saudade|sozinh|que pena|desculp|perd[ie]|machuc|dodói|😢|😭|😞|☹|🙁)/i],
+  ['bravo', /(bravo|raiva|irritad|chato|para com isso|não gostei|😠|😡|🤬)/i],
+  ['assustado', /(medo|assust|monstro|fantasma|escuro|socorro|😱|😨|😰)/i],
+  ['surpresa', /(uau|nossa|caramba|sério\?|jura\?|não acredito|que incrível|😮|😲|🤯)/i],
+  ['sono', /(sono|dormir|cansad|boa noite|bocej|😴|🥱)/i],
+  ['piscadinha', /(segredo|brincadeirinha|tô brincando|😉|😜)/i],
+  ['tonto', /(tont|girar|rodar|confus|😵)/i],
+  ['curioso', /(o que é o que é|charada|adivinh|por que|curios|🤔|\?)/i],
+];
+function emocaoDoTexto(t) {
+  if (!t) return null;
+  for (const [e, re] of PALAVRAS) if (re.test(t)) return e;
+  return null;
+}
+function direcaoDoTexto(t) {   // "olha pra esquerda", "lá em cima"...
+  if (!t) return null;
+  const d = {}; let achou = false;
+  if (/esquerd/i.test(t)) { d.x = 0.9; achou = true; }       // esquerda dele = direita da tela vista de frente
+  if (/direit/i.test(t)) { d.x = -0.9; achou = true; }
+  if (/(em cima|pra cima|para cima|céu|teto|alto)/i.test(t)) { d.y = -0.8; achou = true; }
+  if (/(embaixo|pra baixo|para baixo|chão)/i.test(t)) { d.y = 0.8; achou = true; }
+  return achou ? d : null;
+}
+function olhaPara(x, y, ms) {
+  if (rosto.toque || (cfg.seguirRosto && window.visao && visao.alvo)) return;
+  rosto.alvoOlhar = x; rosto.alvoOlharY = y;
+  if (ms) setTimeout(() => { if (!rosto.toque) { rosto.alvoOlhar = 0; rosto.alvoOlharY = estado === 'ouvindo' ? -0.1 : 0; } }, ms);
+}
+function olhosConversa(fase, a, b) {
+  ultConversa = Date.now();
+  if (fase === 'ouvindo') {            // atento, olhando pra pessoa
+    rosto.inclinaAlvo = 0; rosto.olhoMaiorAlvo = 0;
+    olhaPara(0, -0.1);
+    if (!rosto.ate && rosto.emo === 'curioso') mostra(pet.humor());
+  } else if (fase === 'pensando') {    // ouviu: pensa olhando pra cima, de lado, e ja reage ao que ouviu
+    const e = emocaoDoTexto(a), d = direcaoDoTexto(a);
+    if (e && e !== 'curioso') reage(e, 2500);
+    else { reage('curioso', 1800, false); rosto.inclinaAlvo = 0.1; setTimeout(() => { rosto.inclinaAlvo = 0; }, 1800); }
+    if (d) olhaPara(d.x || 0, d.y || 0, 2500); else olhaPara(0.55, -0.6, 1600);
+  } else if (fase === 'falando') {     // vai responder: volta a olhar pra pessoa
+    rosto.inclinaAlvo = 0; olhaPara(0, -0.05);
+  } else if (fase === 'emocao') {      // emocao que o XiaoZhi mandou (mais confiavel)
+    const e = DE_XIAOZHI[a] || emocaoDoTexto(b);
+    if (e) mudaEmocao(e);
+  } else if (fase === 'frase') {       // cada frase da resposta pode mudar a expressao e o olhar
+    const e = emocaoDoTexto(a), d = direcaoDoTexto(a);
+    if (e && e !== 'curioso') reage(e, 4000);
+    if (d) olhaPara(d.x || 0, d.y || 0, 1800);
+  }
 }
 
 // ---------------------------------------------------------------- sons de bichinho (feitos na hora, sem arquivos)
@@ -448,6 +507,7 @@ const ws = {
 
 function vaiPara(e) {
   estado = e;
+  if (e === 'ouvindo') olhosConversa('ouvindo');
   const b = $('mic');
   b.className = e === 'ouvindo' ? 'on' : e === 'falando' ? 'fala' : '';
   b.textContent = { parado: 'Falar', conectando: '…', ouvindo: 'Ouvindo', falando: 'Falando' }[e];
@@ -574,11 +634,11 @@ function aoTexto(s) {
       if (cfg.wake) msg({ type: 'listen', state: 'detect', text: cfg.wake });
       comecaOuvir();
       break;
-    case 'stt': legenda(m.text, ''); pet.ganha('alegria', 2); break;
-    case 'llm': if (m.emotion) mudaEmocao(DE_XIAOZHI[m.emotion] || 'normal'); break;
+    case 'stt': legenda(m.text, ''); pet.ganha('alegria', 2); olhosConversa('pensando', m.text); break;
+    case 'llm': olhosConversa('emocao', m.emotion, m.text); break;
     case 'tts':
-      if (m.state === 'start') { falaAcabou = false; vaiPara('falando'); }
-      else if (m.state === 'sentence_start' && m.text) legenda($('sub').querySelector('.eu') ? $('sub').querySelector('.eu').textContent : '', m.text);
+      if (m.state === 'start') { falaAcabou = false; vaiPara('falando'); olhosConversa('falando'); }
+      else if (m.state === 'sentence_start' && m.text && olhosConversa('frase', m.text) !== 0) legenda($('sub').querySelector('.eu') ? $('sub').querySelector('.eu').textContent : '', m.text);
       else if (m.state === 'stop') { falaAcabou = true; if (!audioSaida.tocando()) aoTerminarFala(); }
       break;
     case 'mcp': mcp(m.payload); break;
