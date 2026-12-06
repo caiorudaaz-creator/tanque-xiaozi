@@ -18,6 +18,8 @@ body:not(.ui) #top,body:not(.ui) #vida,body:not(.ui) #bar,body:not(.ui) #cam,bod
 #sub{position:fixed;left:120px;right:120px;bottom:max(10px,env(safe-area-inset-bottom));text-align:center;font-size:17px;line-height:1.3;color:#fff;text-shadow:0 1px 4px #000;pointer-events:none;min-height:22px}
 #sub .eu{color:#99F6E4;font-size:14px;display:block;margin-bottom:2px}
 #bar{position:fixed;right:max(12px,env(safe-area-inset-right));top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;gap:8px}
+#psInd{position:fixed;left:max(10px,env(safe-area-inset-left));bottom:10px;font-size:12px;padding:4px 9px;border-radius:12px;background:rgba(15,23,42,.75);color:#e5edf7;z-index:5;display:none;pointer-events:none}
+#psInd b.ok{color:#4ade80}#psInd b.no{color:#f87171}
 #mic{width:66px;height:66px;border-radius:50%;border:none;background:var(--ac);color:#04201C;font-size:14px;font-weight:700;box-shadow:0 4px 20px rgba(45,212,191,.35)}
 #mic.on{background:var(--er);color:#fff;box-shadow:0 0 0 8px rgba(248,113,113,.2)}
 #mic.fala{background:var(--wa);color:#231500}
@@ -71,6 +73,7 @@ body.bebe #top,body.bebe #vida,body.bebe #bar,body.bebe #cam,body.bebe #sub,body
   <button class="nd" id="nSono" aria-label="Dormir ou acordar">🌙<i></i></button>
   <button class="nd" id="nAleg" aria-label="Brincar">💛<i></i></button>
 </div>
+<div id="psInd">ESP32-CAM <b id="psIndCam" class="no">●</b> · Controle <b id="psIndPad" class="no">●</b></div>
 <div id="bar">
   <button id="mic">Falar</button>
   <button class="sm" id="bPara" aria-label="Parar o tanque">PARA</button>

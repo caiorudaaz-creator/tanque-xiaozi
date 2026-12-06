@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.9.2';
+const VERSAO = '1.9.3';
 const OTA_PADRAO = 'https://api.tenclass.net/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -1337,8 +1337,24 @@ const EMO_DO_TANQUE = ['normal', 'feliz', 'triste', 'surpresa', 'bravo', 'sono',
 // ---- controle de PS3 ligado no tanque: os botoes do celular chegam como eventos em /rs
 let padSeq = null, padLig = null;
 const NOME_MODO_TQ = ['manual', 'explorar', 'siga', 'vai e volta', 'radar', 'fuja', 'brincar'];
+let camLig = null;
+function indicadorPs(j) {   // cantinho da tela: ESP32-CAM e controle ligados ou nao
+  const el = $('psInd'); if (!el) return;
+  if (j.cam === undefined) { el.style.display = 'none'; return; }
+  el.style.display = 'block';
+  $('psIndCam').className = j.cam ? 'ok' : 'no'; $('psIndPad').className = j.pad ? 'ok' : 'no';
+  if (camLig !== !!j.cam) {
+    if (camLig !== null || j.cam) {
+      const t = j.cam ? 'ESP32-CAM conectado! Agora dá pra usar o controle.' : 'O ESP32-CAM desconectou. Confere os fios?';
+      balao(j.cam ? 'ESP32-CAM conectado 📡' : 'ESP32-CAM desconectado ⚠️', 3000);
+      if (!(window.bebe && bebe.ativo)) { reage(j.cam ? 'feliz' : 'surpresa', 1500, false); NV.fala && NV.fala(t, 1.2, 1); }
+    }
+    camLig = !!j.cam;
+  }
+}
 function controlePad(j) {
-  if (padLig !== !!j.pad) { if (padLig !== null || j.pad) balao(j.pad ? 'Controle conectado 🎮' : 'Controle desligado'); padLig = !!j.pad; }
+  indicadorPs(j);
+  if (padLig !== !!j.pad) { if (padLig !== null || j.pad) { balao(j.pad ? 'Controle conectado 🎮' : 'Controle desligado'); if (j.pad && !(window.bebe && bebe.ativo)) { reage('feliz', 1500, false); NV.fala && NV.fala('Controle conectado! Bora brincar!', 1.2, 1); } } padLig = !!j.pad; }
   if (padSeq === null) { padSeq = j.pe; return; }
   const novos = (j.pe - padSeq + 65536) % 65536; padSeq = j.pe;
   if (!novos) return;

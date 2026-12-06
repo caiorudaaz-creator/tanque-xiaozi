@@ -53,6 +53,18 @@ bool macValido(const String& m) {
   return true;
 }
 
+static const char* const NOME_BOTAO[] = {"X", "BOLA", "QUADRADO", "TRIANGULO", "L1", "R1", "ESQUERDA", "DIREITA", "CIMA", "BAIXO", "START", "SELECT", "PS", "L3", "R3", "L2", "R2"};
+void mostraEnvio(uint32_t s, const ps3_t& d, bool lig) {   // Monitor Serial do CAM: o que vai para o tanque
+  static uint32_t antes = 0; static int8_t uLX = 0, uLY = 0, uRX = 0, uRY = 0; static uint32_t uAn = 0;
+  uint32_t novos = s & ~antes; antes = s;
+  if (novos) { Serial.print("[CAM] mandei para o tanque: apertou"); for (int i = 0; i < 17; i++) if ((novos >> i) & 1) { Serial.print(' '); Serial.print(NOME_BOTAO[i]); } Serial.println(); }
+  if (!lig) return;
+  int8_t lx = d.analog.stick.lx, ly = d.analog.stick.ly, rx = d.analog.stick.rx, ry = d.analog.stick.ry;
+  if (millis() - uAn > 250 && (abs(lx - uLX) > 12 || abs(ly - uLY) > 12 || abs(rx - uRX) > 12 || abs(ry - uRY) > 12)) {
+    uAn = millis(); uLX = lx; uLY = ly; uRX = rx; uRY = ry;
+    Serial.printf("[CAM] mandei para o tanque: analogico ESQ x=%d y=%d | DIR x=%d y=%d\n", lx, ly, rx, ry);
+  }
+}
 // quadro (20 bytes): A5 5A | estado | lx ly rx ry | l2 r2 | botoes (4) | ax ay az (2 cada) | soma
 void mandaQuadro() {
   uint8_t q[20];
@@ -82,6 +94,7 @@ void mandaQuadro() {
   uint8_t soma = 0x33; for (int i = 2; i < 19; i++) soma += q[i];
   q[19] = soma;
   Ponte.write(q, sizeof(q));
+  mostraEnvio(s, d, lig);
 }
 
 // comandos da principal (linhas de texto): P1..P4 luzes | V<forca>,<ms> vibra | M<endereco> troca o endereco
@@ -92,6 +105,8 @@ void cuidaComandos() {
     char c = Ponte.read();
     if (c != '\n') { if (c >= 32 && c < 127 && n < sizeof(lin) - 1) lin[n++] = c; else if (c != '\r') n = 0; continue; }
     lin[n] = 0; n = 0;
+    if (!lin[0]) continue;
+    Serial.printf("[CAM] recebi do tanque: %s\n", lin);
     bool lig = iniciou && Ps3.isConnected();
     if (lin[0] == 'P') { int p = atoi(lin + 1); if (p >= 1 && p <= 4) { jogador = p; if (lig) Ps3.setPlayer(p); } }
     else if (lin[0] == 'V' && lig) { int f = 0, ms = 0; if (sscanf(lin + 1, "%d,%d", &f, &ms) == 2) Ps3.setRumble(constrain(f, 0, 100), constrain(ms, 50, 3000)); }

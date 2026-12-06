@@ -2236,10 +2236,11 @@ int16_t padAx = 0, padAy = 0, padAz = 0;
 bool padLigado = false; uint32_t padUlt = 0;
 bool ponteViva = false, padNoCam = false; uint32_t ponteUlt = 0, ponteQuadros = 0, ponteErros = 0, ponteBytes = 0;
 uint8_t padVel = 70;                       // velocidade maxima pelo controle (%), salva
-void ponteManda(const char* t) { if (ponteViva) Ponte.print(t); }
+void ponteManda(const char* t) { if (ponteViva) { Ponte.print(t); Serial.printf("[PS3] mandei para o CAM: %s", t); } }
 void padLuzes() { int n = padVel >= 90 ? 4 : padVel >= 70 ? 3 : padVel >= 50 ? 2 : 1; char b[8]; snprintf(b, sizeof(b), "P%d\n", n); ponteManda(b); }
 void padVibra(int forca, int ms) { char b[20]; snprintf(b, sizeof(b), "V%d,%d\n", forca, ms); ponteManda(b); }
 enum { B_X, B_O, B_QUAD, B_TRI, B_L1, B_R1, B_ESQ, B_DIR, B_CIMA, B_BAIXO, B_START, B_SELECT, B_PS, B_L3, B_R3, B_L2, B_R2 };
+static const char* const NOME_BOTAO[] = {"X", "BOLA", "QUADRADO", "TRIANGULO", "L1", "R1", "ESQUERDA", "DIREITA", "CIMA", "BAIXO", "START", "SELECT", "PS", "L3", "R3", "L2", "R2"};
 // quadro (20 bytes): A5 5A | estado | lx ly rx ry | l2 r2 | botoes (4) | ax ay az (2 cada) | soma
 const int PONTE_TAM = 20;
 void ponteQuadro(const uint8_t* q, uint32_t agora) {
@@ -2251,7 +2252,15 @@ void ponteQuadro(const uint8_t* q, uint32_t agora) {
   uint32_t seg = (uint32_t)q[9] | ((uint32_t)q[10] << 8) | ((uint32_t)q[11] << 16) | ((uint32_t)q[12] << 24);
   int16_t ax = (int16_t)(q[13] | (q[14] << 8)), ay = (int16_t)(q[15] | (q[16] << 8)), az = (int16_t)(q[17] | (q[18] << 8));
   if (!padNoCam) seg = 0;
-  padBotoes |= seg & ~padSegura; padSegura = seg;
+  uint32_t novos = seg & ~padSegura;
+  padBotoes |= novos; padSegura = seg;
+  // mostra no Monitor Serial o que chegou do ESP32-CAM
+  if (novos) { Serial.print("[PS3] recebi do CAM: apertou"); for (int i = 0; i < 17; i++) if ((novos >> i) & 1) { Serial.print(' '); Serial.print(NOME_BOTAO[i]); } Serial.println(); }
+  static int8_t uLX = 0, uLY = 0, uRX = 0, uRY = 0; static uint32_t uAn = 0;
+  if (agora - uAn > 250 && (abs(padLX - uLX) > 12 || abs(padLY - uLY) > 12 || abs(padRX - uRX) > 12 || abs(padRY - uRY) > 12)) {
+    uAn = agora; uLX = padLX; uLY = padLY; uRX = padRX; uRY = padRY;
+    Serial.printf("[PS3] recebi do CAM: analogico ESQ x=%d y=%d | DIR x=%d y=%d\n", padLX, padLY, padRX, padRY);
+  }
   float da = abs(ax - padAx) + abs(ay - padAy) + abs(az - padAz);
   if (padAx || padAy || padAz) padSacode = padSacode * 0.92f + min(da, 400.0f);
   padAx = ax; padAy = ay; padAz = az;
@@ -2562,6 +2571,7 @@ void setup() {
       if (!ok) { server.send(400, "application/json", "{\"erro\":\"endereco invalido\"}"); return; }
       if (!ponteViva) { server.send(503, "application/json", "{\"erro\":\"ESP32-CAM nao encontrado\"}"); return; }
       Ponte.print("M" + m + "\n");    // o CAM grava e reinicia
+      Serial.println("[PS3] mandei para o CAM: novo endereco " + m);
       evento("Controle: novo endereco do ESP32-CAM %s", m.c_str());
       server.send(200, "application/json", "{\"ok\":1,\"reinicia\":1}"); return;
     }
@@ -2593,12 +2603,12 @@ void setup() {
   server.on("/rosto", []() { server.send_P(200, "text/html", PAGINA_ROSTO); });
   server.on("/rs", []() {    // estado do rosto para o celular da cabeca (NAO mantem os modos automaticos vivos)
     char b[320];
-    int pl = 0;
+    int pl = 0, cam = 0;
 #if USA_PS3
-    pl = padLigado;
+    pl = padLigado; cam = ponteViva;
 #endif
-    snprintf(b, sizeof(b), "{\"pad\":%d,\"pe\":%u,\"pk\":\"%s\",\"e\":%d,\"ox\":%.2f,\"ov\":%.2f,\"jk\":%d,\"jr\":%d,\"jj\":%d,\"jres\":%d,\"bat\":%d,\"mb\":%d,\"m\":%d,\"s\":%d,\"p\":%d,\"d\":%.0f,\"de\":%d,\"dd\":%d}",
-             pl, padSeq, padEv, (int)emoAtual, olharM, olharMV, jkEst, (jkEst == 2 || jkEst == 3) ? jkRob : 0, jkJog, jkRes, batPct,
+    snprintf(b, sizeof(b), "{\"pad\":%d,\"cam\":%d,\"pe\":%u,\"pk\":\"%s\",\"e\":%d,\"ox\":%.2f,\"ov\":%.2f,\"jk\":%d,\"jr\":%d,\"jj\":%d,\"jres\":%d,\"bat\":%d,\"mb\":%d,\"m\":%d,\"s\":%d,\"p\":%d,\"d\":%.0f,\"de\":%d,\"dd\":%d}",
+             pl, cam, padSeq, padEv, (int)emoAtual, olharM, olharMV, jkEst, (jkEst == 2 || jkEst == 3) ? jkRob : 0, jkJog, jkRes, batPct,
              (int)((int32_t)(millis() - batMostraAte) < 0), (int)modo, sensorOk, parado, dist, ladoE.duty, ladoD.duty);
     server.send(200, "application/json", b);
   });
