@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.7.0';
+const VERSAO = '1.7.1';
 const OTA_PADRAO = 'https://api.tenclass.net/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -33,7 +33,7 @@ function tankGet(caminho) {
 
 // ---------------------------------------------------------------- ajustes
 const cfg = Object.assign({ tq: '192.168.4.1', ota: OTA_PADRAO, wake: 'Olá', cont: true, distMin: 40, velSegue: 55, camInv: false, camCabeca: true, camLiga: false, boca: false, autoConecta: true, sempreOuve: true,
-  olhoCor: '#38BDF8', coresEmo: false, olhoTam: 100, piscaSeg: 4, curiosidade: 80, alcance: 80, seguirRosto: true, filtroRuido: false, bipe: true, curvaInv: false, iaOlhos: true }, JSON.parse(localStorage.getItem('cfg') || '{}'));
+  olhoCor: '#38BDF8', coresEmo: false, olhoTam: 100, piscaSeg: 4, curiosidade: 80, alcance: 80, seguirRosto: true, filtroRuido: false, bipe: true, curvaInv: false, iaOlhos: true, tanqueCurioso: true }, JSON.parse(localStorage.getItem('cfg') || '{}'));
 if (cfg.ota === 'https://api.tenclass.com/xiaozhi/ota/') cfg.ota = OTA_PADRAO;   // endereco errado das versoes 1.0.x
 if (cfg.olhosV !== 2) { cfg.olhosV = 2; cfg.curiosidade = 80; cfg.alcance = 80; cfg.coresEmo = false; cfg.olhoCor = cfg.olhoCor || '#38BDF8'; }
 window.cfg = cfg;
@@ -146,24 +146,46 @@ function curiosidade(t, dorme) {
   const ocupado = rosto.toque || seguindoRosto || dorme || conversando || estado === 'falando' || cfg.curiosidade <= 0;
   if (ocupado || t < rosto.proxCuriosa) return;
   const c = cfg.curiosidade / 100;                          // 0 = quieto, 1 = muito curioso
-  rosto.proxCuriosa = t + (1500 + Math.random() * 2500) * (1.6 - c);
+  rosto.proxCuriosa = t + (1800 + Math.random() * 3000) * (1.6 - c);
   const livre = () => !rosto.toque && !(cfg.seguirRosto && window.visao && visao.alvo) && !(estado !== 'parado' && Date.now() - ultConversa < 12000);
   const vai = (x, y, ms) => setTimeout(() => { if (livre()) { rosto.alvoOlhar = x; rosto.alvoOlharY = y; } }, ms);
   const r = Math.random();
-  if (r < 0.45) {          // passeia pela tela: 2 ou 3 pontos seguidos
-    const n = 2 + (Math.random() < 0.5 ? 1 : 0);
-    for (let i = 0; i < n; i++) vai((Math.random() * 2 - 1) * (0.6 + 0.4 * c), (Math.random() * 2 - 1) * (0.4 + 0.5 * c), i * 900);
-  }
-  else if (r < 0.7) {      // olha pra um lado, depois pro outro
+  if (r < 0.6) {           // curioso: olha pra um lado, depois pro outro (as vezes mexe o tanque junto)
     const l = sorteia([-1, 1]);
-    vai(l * 0.95, -0.05, 0); vai(-l * 0.95, -0.05, 900); vai(0, 0, 1800);
+    vai(l * 0.95, 0, 0); vai(-l * 0.95, 0, 1100); vai(0, 0, 2200);
+    if (Math.random() < 0.35) tanqueEspia(l);
   }
-  else if (r < 0.8) {      // curioso: espia um canto com um olho um pouco maior (formato continua quadrado)
-    rosto.olhoMaiorAlvo = 0.12; vai(sorteia([-0.8, 0.8]), sorteia([-0.6, 0.5]), 0);
+  else if (r < 0.75) {     // espia um lado com um olho um pouco maior
+    const l = sorteia([-1, 1]);
+    rosto.olhoMaiorAlvo = 0.12; vai(l * 0.85, -0.1, 0); vai(0, 0, 1600);
     setTimeout(() => { rosto.olhoMaiorAlvo = 0; }, 1600);
+    if (Math.random() < 0.25) tanqueEspia(l);
   }
-  else if (r < 0.92) { rosto.pisca = 1; setTimeout(() => { rosto.pisca = 1; }, 260); }   // piscada dupla
-  else vai(0, 0, 0);       // volta pro meio
+  else if (r < 0.9) { rosto.pisca = 1; setTimeout(() => { rosto.pisca = 1; }, 260); }   // piscada dupla
+  else vai(0, 0, 0);       // olha pra frente
+}
+// movimento pequeno do tanque quando esta curioso: vira a cabeca ou da uma viradinha pro lado que esta olhando
+let ultEspia = 0;
+async function tanqueEspia(l) {
+  if (!cfg.tanqueCurioso || !tqOk || !tqUlt || tqUlt.m || tqUlt.p || pet.dormindo || movendo || (window.visao && visao.seguindo)) return;
+  if (Date.now() - ultEspia < 20000) return;
+  ultEspia = Date.now();
+  // l > 0: olhos pra direita da tela = esquerda do robo (a tela esta virada pra frente)
+  const ladoRobo = -l;                                  // +1 = direita do robo
+  try {
+    if (Math.random() < 0.5) {                          // so a cabeca
+      await tankGet('/ant?v=' + (ladoRobo > 0 ? 80 : 20));
+      await espera(1100);
+      await tankGet('/ant?v=' + (ladoRobo > 0 ? 20 : 80));
+      await espera(1100);
+      await tankGet('/ant?v=50');
+    } else {                                            // viradinha do corpo e volta
+      for (const dir of [ladoRobo, -ladoRobo]) {
+        for (let i = 0; i < 3; i++) { await tankGet('/j?x=' + dir * 45 + '&y=0'); await espera(120); }
+        await tankGet('/j?x=0&y=0'); await espera(700);
+      }
+    }
+  } catch (e) {}
 }
 
 // ---------------------------------------------------------------- olhos ligados a conversa
@@ -986,14 +1008,14 @@ $('atCancela').onclick = cancelaAtivacao;
 // ---- ajustes dos olhos (mudam na hora, para ver o efeito)
 const CORES_OLHO = ['#38BDF8', '#2563EB', '#22D3EE', '#2DD4BF', '#34D399', '#A78BFA', '#F472B6', '#F8FAFC'];
 function carregaOlhosCfg() {
-  $('iCoresEmo').checked = cfg.coresEmo; $('iCurvaInv').checked = cfg.curvaInv; $('iIaOlhos').checked = cfg.iaOlhos; $('iSegRosto').checked = cfg.seguirRosto; $('iCamAbre').checked = cfg.camLiga;
+  $('iCoresEmo').checked = cfg.coresEmo; $('iCurvaInv').checked = cfg.curvaInv; $('iIaOlhos').checked = cfg.iaOlhos; $('iTqCurioso').checked = cfg.tanqueCurioso; $('iSegRosto').checked = cfg.seguirRosto; $('iCamAbre').checked = cfg.camLiga;
   for (const [id, k, suf] of [['iTam', 'olhoTam', '%'], ['iPisca', 'piscaSeg', ' s'], ['iCurio', 'curiosidade', '%'], ['iAlc', 'alcance', '%']]) {
     $(id).value = cfg[k]; $(id).nextElementSibling.textContent = cfg[k] + suf;
   }
   document.querySelectorAll('#cores button').forEach(b => b.classList.toggle('esc', b.dataset.c === cfg.olhoCor));
 }
 function salvaOlhosCfg() {
-  cfg.curvaInv = $('iCurvaInv').checked;
+  cfg.curvaInv = $('iCurvaInv').checked; cfg.tanqueCurioso = $('iTqCurioso').checked;
   if (cfg.iaOlhos !== $('iIaOlhos').checked) { cfg.iaOlhos = $('iIaOlhos').checked; wsUrl && ws.aberto && (ws.fecha(), vaiPara('parado'), agendaReconexao()); }   // reconecta para o XiaoZhi ver a lista nova
   cfg.coresEmo = $('iCoresEmo').checked; cfg.seguirRosto = $('iSegRosto').checked;
   if ($('iCamAbre').checked !== cfg.camLiga) { cfg.camLiga = $('iCamAbre').checked; if (window.visao) { (cfg.camLiga ? visao.liga() : Promise.resolve(visao.desliga())).then(atualizaBotoesCam); } }
@@ -1018,7 +1040,7 @@ async function testaTanque() { try { await tankGet('/rs'); } catch (e) { } }
 // le o tanque 4x por segundo (rota /rs: so leitura, nao mexe nos motores nem no homem-morto).
 // ox/ov = para onde o proprio firmware acha que os olhos devem olhar pelo movimento dos motores.
 const tqOlhar = { x: 0, v: 0, ate: 0 };
-let ultEmoTq = -1;
+let ultEmoTq = -1, tqUlt = null;
 const EMO_DO_TANQUE = ['normal', 'feliz', 'triste', 'surpresa', 'bravo', 'sono', 'amor', 'assustado', 'rindo', 'piscadinha', 'cansado'];
 async function lerTanque() {
   let prox = 250;
@@ -1030,7 +1052,7 @@ async function lerTanque() {
         tqOlhar.x = Math.max(-1, Math.min(1, lado * j.ox * 1.25)); tqOlhar.v = Math.min(1, j.ov) * 0.7; tqOlhar.ate = Date.now() + 500;
       }
       // no modo automatico, mostra as reacoes do proprio tanque (susto com obstaculo etc.)
-      ultEmoTq = j.e;
+      ultEmoTq = j.e; tqUlt = j;
     }
   } catch (e) { prox = 5000; }
   setTimeout(lerTanque, prox);
