@@ -2378,10 +2378,10 @@ void setup() {
   });
   server.on("/rosto", []() { server.send_P(200, "text/html", PAGINA_ROSTO); });
   server.on("/rs", []() {    // estado do rosto para o celular da cabeca (NAO mantem os modos automaticos vivos)
-    char b[200];
-    snprintf(b, sizeof(b), "{\"e\":%d,\"ox\":%.2f,\"ov\":%.2f,\"jk\":%d,\"jr\":%d,\"jj\":%d,\"jres\":%d,\"bat\":%d,\"mb\":%d,\"m\":%d,\"s\":%d,\"p\":%d}",
+    char b[240];
+    snprintf(b, sizeof(b), "{\"e\":%d,\"ox\":%.2f,\"ov\":%.2f,\"jk\":%d,\"jr\":%d,\"jj\":%d,\"jres\":%d,\"bat\":%d,\"mb\":%d,\"m\":%d,\"s\":%d,\"p\":%d,\"d\":%.0f,\"de\":%d,\"dd\":%d}",
              (int)emoAtual, olharM, olharMV, jkEst, (jkEst == 2 || jkEst == 3) ? jkRob : 0, jkJog, jkRes, batPct,
-             (int)((int32_t)(millis() - batMostraAte) < 0), (int)modo, sensorOk, parado);
+             (int)((int32_t)(millis() - batMostraAte) < 0), (int)modo, sensorOk, parado, dist, ladoE.duty, ladoD.duty);
     server.send(200, "application/json", b);
   });
   server.on("/voz", []() {   // comandos de voz do celular da cabeca: so coisas que nao saem andando

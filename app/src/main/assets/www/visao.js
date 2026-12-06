@@ -99,10 +99,42 @@ function laco() {
       window.aoVerObjetos && aoVerObjetos(V);
     } catch (e) { }
   }
+  if (agora - ultPix > 250) { ultPix = agora; analisaPixels(); }
   escolheAlvo();
   if (pessoasLigado() && agora - ultRec > 1200 && V.rostos.length) reconhece();
   desenhaPrevia();
   window.aoVerRostos && aoVerRostos(V);
+}
+
+// ------------------------------------------------------------ pixels: marca colorida da caminha e movimento (guarda noturno)
+let ultPix = 0, pixAnt = null;
+const pc = document.createElement('canvas'); pc.width = 64; pc.height = 48;
+const pcg = pc.getContext('2d', { willReadFrequently: true });
+const CORES_MARCA = { verde: [120, 35], azul: [215, 30], rosa: [315, 30], vermelho: [0, 18], amarelo: [55, 15], laranja: [28, 12] };   // [matiz, tolerancia]
+V.marca = null; V.movimento = 0;
+function analisaPixels() {
+  pcg.drawImage(video, 0, 0, 64, 48);
+  const d = pcg.getImageData(0, 0, 64, 48).data, inv = window.cfg && cfg.camInv;
+  const cm = CORES_MARCA[(window.cfg && cfg.corCaminha) || 'verde'] || CORES_MARCA.verde;
+  let n = 0, sx = 0, sy = 0, mov = 0;
+  const cinza = new Uint8Array(64 * 48);
+  for (let i = 0, k = 0; i < d.length; i += 4, k++) {
+    const r = d[i], g = d[i + 1], b = d[i + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b), c = mx - mn;
+    cinza[k] = (r + g + g + b) >> 2;
+    if (pixAnt) mov += Math.abs(cinza[k] - pixAnt[k]) > 25 ? 1 : 0;
+    if (c < 60 || mx < 70 || c / mx < 0.45) continue;                // precisa ser cor forte (papel colorido)
+    let h = mx === r ? 60 * (((g - b) / c) % 6) : mx === g ? 60 * ((b - r) / c + 2) : 60 * ((r - g) / c + 4);
+    if (h < 0) h += 360;
+    let dh = Math.abs(h - cm[0]); if (dh > 180) dh = 360 - dh;
+    if (dh <= cm[1]) { n++; sx += k % 64; sy += (k / 64) | 0; }
+  }
+  V.movimento = pixAnt ? mov / (64 * 48) : 0;
+  pixAnt = cinza;
+  const area = n / (64 * 48);
+  if (area > 0.012) {
+    let x = (sx / n + 0.5) / 64; if (inv) x = 1 - x;
+    V.marca = { x, y: (sy / n + 0.5) / 48, w: Math.sqrt(area), h: Math.sqrt(area), area, caminha: true, quando: Date.now() };
+  } else if (V.marca && Date.now() - V.marca.quando > 1500) V.marca = null;
 }
 
 // ------------------------------------------------------------ reconhecer pessoas pelo rosto (face-api, no celular)
@@ -191,6 +223,10 @@ V.foto = function (lado = 640, q = 0.8) {
 
 function escolheAlvo() {
   const agora = Date.now();
+  if (V.segueObj === 'caminha') {
+    if (V.marca) { V.alvo = V.marca; V.ultVisto = agora; } else if (V.alvo && agora - V.ultVisto > 1500) V.alvo = null;
+    return;
+  }
   if (V.segueObj) {   // seguindo uma coisa: o alvo e o objeto desse tipo mais perto do anterior (ou o maior)
     const l = V.objetos.filter(o => o.nome === V.segueObj);
     if (!l.length) { if (V.alvo && agora - V.ultVisto > 1500) V.alvo = null; return; }
@@ -198,7 +234,7 @@ function escolheAlvo() {
     V.alvo = m; V.ultVisto = agora; V.semNinguemDesde = 0;
     return;
   }
-  if (V.alvo && V.alvo.nome) V.alvo = null;
+  if (V.alvo && (V.alvo.nome || V.alvo.caminha)) V.alvo = null;
   if (!V.rostos.length) {
     if (V.alvo && agora - V.ultVisto > 1500) V.alvo = null;
     if (!V.alvo && !V.semNinguemDesde) V.semNinguemDesde = agora;
@@ -273,7 +309,7 @@ V.para = function () {
 async function passo() {
   const a = V.alvo, agora = Date.now();
   let x = 0, y = 0;
-  const distMin = (window.cfg && cfg.distMin) || 40, velMax = (window.cfg && cfg.velSegue) || 55;
+  const distMin = V.segueObj === 'caminha' ? 12 : (window.cfg && cfg.distMin) || 40, velMax = (window.cfg && cfg.velSegue) || 55;
   if (a && agora - V.ultVisto < 700) {
     perdeuAvisado = false;
     const errX = a.x - 0.5;
@@ -283,6 +319,8 @@ async function passo() {
       const d = V.dist;
       if (d < distMin - 8) y = -35;                                  // perto demais: da re
       else if (d > distMin + 12) y = Math.min(1, (d - distMin) / 60) * velMax;
+    } else if (a.caminha) {                                           // marca da caminha: chega ate ela ficar grande
+      if (a.area < 0.25) y = Math.min(1, (0.25 - a.area) * 6 + 0.3) * velMax * 0.7;
     } else if (a.nome) {                                              // objeto sem sensor: mantem o tamanho que tinha no comeco
       if (!tamRef) tamRef = Math.min(0.5, Math.max(0.12, a.w));
       if (a.w > tamRef * 1.5) y = -30;
@@ -301,7 +339,7 @@ async function passo() {
     }
   } else if (!perdeuAvisado && agora - V.ultVisto > 1500) {
     perdeuAvisado = true;
-    window.reage && reage('triste', 1800); window.balao && balao(V.segueObj ? 'Cadê o ' + (PT[V.segueObj] || V.segueObj) + '? 🔍' : 'Cadê você? 🔍');
+    window.reage && reage('triste', 1800); window.balao && balao(V.segueObj === 'caminha' ? 'Cadê minha caminha? 🔍' : V.segueObj ? 'Cadê o ' + (PT[V.segueObj] || V.segueObj) + '? 🔍' : 'Cadê você? 🔍');
   }
   try {
     const j = await tankGet('/j?x=' + Math.round(x) + '&y=' + Math.round(y));

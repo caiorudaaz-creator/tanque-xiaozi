@@ -52,7 +52,7 @@ function achaTanque(manual) {
 
 // ---------------------------------------------------------------- ajustes
 const cfg = Object.assign({ tq: '192.168.4.1', ota: OTA_PADRAO, wake: 'Olá', cont: true, distMin: 40, velSegue: 55, camInv: false, camCabeca: true, camLiga: false, boca: false, autoConecta: true, sempreOuve: true,
-  olhoCor: '#38BDF8', coresEmo: false, olhoTam: 100, piscaSeg: 4, curiosidade: 80, alcance: 80, seguirRosto: true, filtroRuido: false, bipe: true, curvaInv: false, iaOlhos: true, tanqueCurioso: true, vozNativa: true, eco: false, achaTq: true, objetos: true, pessoas: true, puxaConversa: true, autonomo: true, carenteMin: 10, rotina: true, horaDormir: 21.5, horaAcordar: 7 }, JSON.parse(localStorage.getItem('cfg') || '{}'));
+  olhoCor: '#38BDF8', coresEmo: false, olhoTam: 100, piscaSeg: 4, curiosidade: 80, alcance: 80, seguirRosto: true, filtroRuido: false, bipe: true, curvaInv: false, iaOlhos: true, tanqueCurioso: true, vozNativa: true, eco: false, achaTq: true, objetos: true, pessoas: true, puxaConversa: true, autonomo: true, carenteMin: 10, rotina: true, horaDormir: 21.5, horaAcordar: 7, caminha: true, corCaminha: 'verde', batCaminha: 25, guarda: false, fotoSorriso: true, danca: true }, JSON.parse(localStorage.getItem('cfg') || '{}'));
 if (cfg.ota === 'https://api.tenclass.com/xiaozhi/ota/') cfg.ota = OTA_PADRAO;   // endereco errado das versoes 1.0.x
 if (cfg.olhosV !== 2) { cfg.olhosV = 2; cfg.curiosidade = 80; cfg.alcance = 80; cfg.coresEmo = false; cfg.olhoCor = cfg.olhoCor || '#38BDF8'; }
 window.cfg = cfg;
@@ -523,6 +523,7 @@ const mic = {
       const pcm = ev.data;
       let m = 0; for (let i = 0; i < pcm.length; i += 8) m = Math.max(m, Math.abs(pcm[i]));
       micNivel = micNivel * 0.6 + m * 0.4;
+      window.aoQuadroMic && aoQuadroMic(m);
       if (!this.envia) return;
       const ad = new AudioData({ format: 'f32', sampleRate: 16000, numberOfFrames: 960, numberOfChannels: 1, timestamp: this.ts, data: pcm });
       this.ts += 60000;
@@ -721,7 +722,7 @@ function aoTexto(s) {
       if (cfg.wake) msg({ type: 'listen', state: 'detect', text: cfg.wake });
       comecaOuvir();
       break;
-    case 'stt': legenda(m.text, ''); pet.ganha('alegria', 2); olhosConversa('pensando', m.text); break;
+    case 'stt': window.aoOuvirFala && aoOuvirFala(m.text); legenda(m.text, ''); pet.ganha('alegria', 2); olhosConversa('pensando', m.text); break;
     case 'llm': olhosConversa('emocao', m.emotion, m.text); break;
     case 'tts':
       if (m.state === 'start') { falaAcabou = false; vaiPara('falando'); olhosConversa('falando'); }
@@ -741,14 +742,14 @@ const MANOBRAS = { meia_volta_esquerda: 0, meia_volta_direita: 1, volta_360: 2, 
 const objeto = (props, req) => ({ type: 'object', properties: props, required: req || [] });
 const FERRAMENTAS = [
   { name: 'self.tanque.andar',
-    description: 'Faz o tanque (o seu corpo de robô) andar por alguns segundos. direcao: frente, tras, esquerda (gira no lugar para a esquerda) ou direita (gira para a direita). segundos: de 0.3 a 5. velocidade: 20 a 100 (%). Use quando a criança pedir para andar, vir, ir, virar, girar.',
+    description: 'Anda com o tanque (seu corpo) por uns segundos. esquerda/direita giram no lugar. velocidade em %.',
     inputSchema: objeto({ direcao: { type: 'string', enum: ['frente', 'tras', 'esquerda', 'direita'] }, segundos: { type: 'number', minimum: 0.3, maximum: 5 }, velocidade: { type: 'integer', minimum: 20, maximum: 100 } }, ['direcao']),
     run: a => andar(a) },
   { name: 'self.tanque.parar',
     description: 'Para o tanque na hora: para de andar e sai de qualquer modo automático.',
     inputSchema: objeto({}), run: () => parar() },
   { name: 'self.tanque.modo',
-    description: 'Liga um modo automático do tanque. brincar: brinca sozinho e reage. siga: segue a mão ou a pessoa na frente do sensor. fuja: foge quando algo chega perto. explorar: anda desviando dos obstáculos. radar: fica olhando em volta. vai_volta: vai e volta. manual: desliga o modo automático.',
+    description: 'Modo automático do tanque: brincar, siga (segue a mão pelo sensor), fuja, explorar (desvia de obstáculos), radar, vai_volta; manual desliga.',
     inputSchema: objeto({ modo: { type: 'string', enum: Object.keys(MODOS) } }, ['modo']),
     run: a => modo(a.modo) },
   { name: 'self.tanque.manobra',
@@ -760,7 +761,7 @@ const FERRAMENTAS = [
     inputSchema: objeto({ expressao: { type: 'string', enum: Object.keys(EMOCOES) } }, ['expressao']),
     run: a => { mudaEmocao(a.expressao); emoTanqueT = 0; return 'ok'; } },
   { name: 'self.tanque.olhar',
-    description: 'Mexe a cabeça para cima e para baixo (vertical: 0 = para baixo, 50 = meio, 100 = para cima) e os olhos para os lados (horizontal: 0 = esquerda, 50 = meio, 100 = direita; o corpo dá uma viradinha se for bem para o lado). centralizar=true volta ao meio.',
+    description: 'vertical 0-100 mexe a cabeça (0 baixo, 100 cima); horizontal 0-100 olha pros lados (0 esquerda; nos extremos o corpo vira). centralizar volta ao meio.',
     inputSchema: objeto({ horizontal: { type: 'integer', minimum: 0, maximum: 100 }, vertical: { type: 'integer', minimum: 0, maximum: 100 }, centralizar: { type: 'boolean' } }),
     run: a => olhar(a) },
   { name: 'self.tanque.lanterna',
@@ -774,24 +775,24 @@ const FERRAMENTAS = [
     description: 'Diz como o tanque está: distância do obstáculo à frente, bateria, modo atual e se o botão PARAR está ligado.',
     inputSchema: objeto({}), run: () => estadoTanque() },
   { name: 'self.olhos.controlar',
-    description: 'Controla os seus olhos na tela do celular (seu rosto). Use para combinar o olhar com o que está falando: olhar para um lado, olhar pra cima pensando, piscar, dar uma piscadinha, revirar os olhos, inclinar a cabeça, fazer uma expressão ou mudar a cor. Todos os campos são opcionais.',
+    description: 'Seus olhos na tela: olhar, piscar, piscadinha, inclinar, expressão ou cor, combinando com o que fala. Campos opcionais.',
     inputSchema: objeto({
       olhar: { type: 'string', enum: ['frente', 'esquerda', 'direita', 'cima', 'baixo', 'cima_esquerda', 'cima_direita', 'baixo_esquerda', 'baixo_direita', 'revirar', 'pessoa'] },
       expressao: { type: 'string', enum: Object.keys(EMOCOES) },
-      piscar: { type: 'integer', minimum: 0, maximum: 3, description: 'quantas vezes piscar' },
+      piscar: { type: 'integer', minimum: 0, maximum: 3 },
       piscadinha: { type: 'boolean' },
       inclinar: { type: 'string', enum: ['nao', 'esquerda', 'direita'] },
       cor: { type: 'string', enum: ['azul', 'azul_escuro', 'ciano', 'verde', 'roxo', 'rosa', 'branco', 'vermelho', 'amarelo', 'padrao'] },
-      segundos: { type: 'number', minimum: 0.5, maximum: 20, description: 'quanto tempo fica assim (padrão 3)' },
+      segundos: { type: 'number', minimum: 0.5, maximum: 20 },
     }),
     run: a => { if (!cfg.iaOlhos) throw new Error('O controle dos olhos pelo XiaoZhi está desligado nos Ajustes do app.'); return olhosIA(a); } },
   { name: 'self.bichinho.como_estou',
     description: 'Você é um bichinho virtual: tem fome, sono e alegria. Diz como você está e o seu diário de hoje (quem viu, o que viu, brincadeiras). Use para falar como se sente ou contar como foi o dia.',
     inputSchema: objeto({}), run: () => { const d = window.autonomia ? autonomia.leDiario() : []; return pet.estado() + (d.length ? ' Diário de hoje: ' + d.slice(-25).join('; ') : ' Hoje ainda não aconteceu nada de especial.') + ' Agora são ' + new Date().toTimeString().slice(0, 5) + '.'; } },
   { name: 'self.bichinho.cuidar',
-    description: 'Cuida do bichinho (você): comer (quando te derem comida), dormir, acordar ou brincar.',
-    inputSchema: objeto({ acao: { type: 'string', enum: ['comer', 'dormir', 'acordar', 'brincar'] } }, ['acao']),
-    run: a => ({ comer: pet.come, dormir: pet.dorme, acordar: () => pet.acorda(false), brincar: pet.brinca }[a.acao] || (() => { throw new Error('ação inválida'); }))() },
+    description: 'Cuida do bichinho (você): comer (quando te derem comida), dormir, acordar, brincar ou ir_pra_caminha (vai até a marca colorida da caminha e dorme).',
+    inputSchema: objeto({ acao: { type: 'string', enum: ['comer', 'dormir', 'acordar', 'brincar', 'ir_pra_caminha'] } }, ['acao']),
+    run: a => ({ comer: pet.come, dormir: pet.dorme, acordar: () => pet.acorda(false), brincar: pet.brinca, ir_pra_caminha: () => autonomia.vaiPraCaminha(true) }[a.acao] || (() => { throw new Error('ação inválida'); }))() },
   { name: 'self.camera.o_que_vejo',
     description: 'Resumo rápido da câmera, sem foto: rostos (e nomes de quem você conhece), coisas que reconhece (copo, bola, gato...) e onde estão. Para perguntas detalhadas ("o que é isso?", cor, o que está escrito) use self.camera.take_photo.',
     inputSchema: objeto({}),
@@ -801,11 +802,11 @@ const FERRAMENTAS = [
     inputSchema: objeto({ question: { type: 'string' } }, ['question']),
     run: (a, ctx) => tiraFoto(a.question, ctx) },
   { name: 'self.pessoas.memoria',
-    description: 'Memória de rostos. acao=aprender com nome: grava o rosto de quem está na frente (use quando disserem o nome: "eu sou a Ana", "esse é o Pedro"). acao=esquecer com nome. acao=listar: quem você conhece.',
+    description: 'Memória de rostos. aprender+nome grava o rosto de quem está na frente (quando disserem "eu sou a Ana"); esquecer+nome; listar.',
     inputSchema: objeto({ acao: { type: 'string', enum: ['aprender', 'esquecer', 'listar'] }, nome: { type: 'string' } }, ['acao']),
     run: a => memoriaPessoas(a) },
   { name: 'self.tanque.seguir_pessoa',
-    description: 'Liga/desliga seguir com o tanque (esteiras e cabeça), parando na distância mínima. Sem objeto segue a pessoa ("me segue"). Com objeto (em português: bola, copo, garrafa, gato, cachorro, ursinho de pelúcia, celular, livro...) segue essa coisa ("segue a bola").',
+    description: 'Seguir com o tanque e a cabeça. Sem objeto: segue a pessoa ("me segue"). Com objeto em português (bola, copo, gato, ursinho de pelúcia...): segue a coisa.',
     inputSchema: objeto({ ligar: { type: 'boolean' }, objeto: { type: 'string' } }, ['ligar']),
     run: async a => {
       if (!window.visao) throw new Error('câmera indisponível');
@@ -1126,6 +1127,8 @@ $('gear').onclick = () => {
   $('iDist').value = cfg.distMin; $('iVel').value = cfg.velSegue; $('iInv').checked = cfg.camInv; $('iCab').checked = cfg.camCabeca; $('iBoca').checked = cfg.boca; $('iAuto').checked = cfg.autoConecta; $('iSempre').checked = cfg.sempreOuve; $('iFiltro').checked = cfg.filtroRuido; $('iBipe').checked = cfg.bipe; $('iAcha').checked = cfg.achaTq; $('iVozN').checked = cfg.vozNativa; $('iEco').checked = cfg.eco; $('iObj').checked = cfg.objetos; $('iPes').checked = cfg.pessoas; $('iPuxa').checked = cfg.puxaConversa; listaPessoas();
   $('iAuton').checked = cfg.autonomo; $('iCar').value = cfg.carenteMin; $('vCar').textContent = cfg.carenteMin + ' min'; $('iRot').checked = cfg.rotina;
   $('iDorme').value = hhmm(cfg.horaDormir); $('iAcorda').value = hhmm(cfg.horaAcordar);
+  $('iCam2').checked = cfg.caminha; $('iCorC').value = cfg.corCaminha; $('iBatC').value = cfg.batCaminha; $('vBatC').textContent = cfg.batCaminha + '%';
+  $('iGuarda').checked = cfg.guarda; $('iSorri').checked = cfg.fotoSorriso; $('iDanca').checked = cfg.danca;
   carregaOlhosCfg();
   $('vDist').textContent = cfg.distMin + ' cm'; $('vVel').textContent = cfg.velSegue + '%';
   $('iMac').value = ids.mac; $('iUuid').value = ids.uuid; $('idTxt').textContent = 'App ' + VERSAO;
@@ -1142,6 +1145,8 @@ $('cfgOk').onclick = () => {
   cfg.ota = ota; cfg.wake = $('iWake').value.trim(); cfg.cont = $('iCont').checked;
   cfg.distMin = +$('iDist').value; cfg.velSegue = +$('iVel').value; cfg.camInv = $('iInv').checked; cfg.camCabeca = $('iCab').checked; cfg.boca = $('iBoca').checked; cfg.autoConecta = $('iAuto').checked; cfg.sempreOuve = $('iSempre').checked; cfg.bipe = $('iBipe').checked; cfg.achaTq = $('iAcha').checked; cfg.objetos = $('iObj').checked; cfg.pessoas = $('iPes').checked; cfg.puxaConversa = $('iPuxa').checked;
   cfg.autonomo = $('iAuton').checked; cfg.carenteMin = +$('iCar').value; cfg.rotina = $('iRot').checked;
+  cfg.caminha = $('iCam2').checked; cfg.corCaminha = $('iCorC').value; cfg.batCaminha = +$('iBatC').value;
+  cfg.guarda = $('iGuarda').checked; cfg.fotoSorriso = $('iSorri').checked; cfg.danca = $('iDanca').checked;
   cfg.horaDormir = deHhmm($('iDorme').value, cfg.horaDormir); cfg.horaAcordar = deHhmm($('iAcorda').value, cfg.horaAcordar);
   if (cfg.filtroRuido !== $('iFiltro').checked || cfg.eco !== $('iEco').checked) { cfg.filtroRuido = $('iFiltro').checked; cfg.eco = $('iEco').checked; balao('Feche e abra o app para mudar o microfone'); }
   if (cfg.vozNativa !== $('iVozN').checked) { cfg.vozNativa = $('iVozN').checked; audioSaida.config(audioSaida.sr); }
@@ -1154,6 +1159,7 @@ $('cfgTeste').onclick = async () => {
 };
 const hhmm = h => String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.round((h % 1) * 60)).padStart(2, '0');
 const deHhmm = (t, padrao) => { const m = /^(\d{1,2}):(\d{2})/.exec(t || ''); return m ? +m[1] + m[2] / 60 : padrao; };
+$('iBatC').oninput = () => { $('vBatC').textContent = $('iBatC').value + '%'; };
 $('iCar').oninput = () => { $('vCar').textContent = $('iCar').value + ' min'; };
 function listaPessoas() {
   const el = $('pesLista'); if (!el) return; el.innerHTML = '';

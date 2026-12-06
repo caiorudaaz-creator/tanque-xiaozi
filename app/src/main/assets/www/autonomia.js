@@ -213,5 +213,192 @@ function diario(txt) {
 window.diario = diario;
 A.leDiario = () => { try { const d = JSON.parse(localStorage.getItem('diario') || '{}'); return d.dia === hoje() ? d.l : []; } catch (e) { return []; } };
 
-setInterval(() => { try { rotina(); humor(); } catch (e) { log('autonomia:', String(e.message || e)); } }, 2000);
+// ------------------------------------------------------------ caminha: com bateria fraca vai ate a marca colorida e dorme
+let ultCaminha = 0;
+async function vaiPraCaminha(pedido) {
+  if (!window.visao) return 'sem câmera';
+  if (A.indoCaminha) return 'já estou indo pra caminha';
+  if (!tqOk) return 'o tanque não está conectado';
+  A.indoCaminha = true; ultCaminha = Date.now();
+  try {
+    if (!visao.ligada) { if (!await visao.liga()) return 'não consegui ligar a câmera'; atualizaBotoesCam(); await espera(800); }
+    balao('Vou pra minha caminha… 🛏️', 3000); reage('cansado', 2000); som('bocejo');
+    // procura a marca girando aos pouquinhos
+    movendo++;
+    try {
+      for (let i = 0; i < 14 && !visao.marca; i++) {
+        for (let k = 0; k < 3; k++) { await tankGet('/j?x=40&y=0').catch(() => {}); await espera(110); }
+        await tankGet('/j?x=0&y=0').catch(() => {}); await espera(800);
+      }
+    } finally { movendo--; }
+    if (!visao.marca) { reage('triste', 2000); balao('Não achei minha caminha 😢'); diario('procurou a caminha e não achou'); return 'não achei a marca ' + cfg.corCaminha + ' da caminha'; }
+    await visao.segue('caminha');
+    const ini = Date.now(); let chegou = false;
+    while (Date.now() - ini < 45000 && visao.seguindo) {
+      await espera(300);
+      const m = visao.marca;
+      if ((m && m.area > 0.22) || (visao.sensorOk && visao.dist > 0 && visao.dist < 14 && m)) { chegou = true; break; }
+    }
+    visao.para(); atualizaBotoesCam();
+    if (!chegou) { balao('Me perdi no caminho… 😵'); return 'não consegui chegar na caminha'; }
+    reage('amor', 2000); balao('Cheguei na caminha! 😴'); diario('foi pra caminha' + (tqUlt && tqUlt.bat ? ' (bateria ' + tqUlt.bat + '%)' : ''));
+    setTimeout(() => pet.dorme(), 2500);
+    return 'cheguei na caminha e vou dormir';
+  } finally { A.indoCaminha = false; }
+}
+A.vaiPraCaminha = vaiPraCaminha;
+function caminha() {
+  if (!cfg.caminha || A.indoCaminha || pet.dormindo || A.jogo || !tqUlt) return;
+  const bat = +tqUlt.bat;
+  if (!(bat > 0) || bat >= cfg.batCaminha) return;
+  if (conversando() || !tanqueLivre() || Date.now() - ultCaminha < 10 * 60000) return;
+  log('bateria do tanque', bat + '%: indo pra caminha');
+  vaiPraCaminha(false);
+}
+
+// ------------------------------------------------------------ guarda noturno: dormindo, vigia a camera
+let ultAlarme = 0, mexidas = 0;
+function guarda() {
+  if (!cfg.guarda || !pet.dormindo || !window.visao) return;
+  if (!visao.ligada) { if (!visao.ligando) visao.liga().then(atualizaBotoesCam); return; }
+  const viu = visao.rostos.length > 0, mexeu = visao.movimento > 0.06;
+  mexidas = (viu || mexeu) ? mexidas + 1 : 0;
+  if (mexidas < 2 || Date.now() - ultAlarme < 60000) return;
+  ultAlarme = Date.now();
+  mostra('surpresa'); setTimeout(() => { if (pet.dormindo) mostra('dormindo'); }, 4000);
+  som('oi'); balao(viu ? 'Quem está aí? 👀' : 'Ouvi… quer dizer, vi alguma coisa! 👀', 3000);
+  const foto = visao.foto(800, 0.8), onde = foto && NV.salvaFoto ? NV.salvaFoto(foto, 'guarda') : '';
+  diario('guarda noturno: ' + (viu ? 'viu alguém' : 'viu movimento') + (onde ? ' (foto salva)' : ''));
+  log('guarda noturno:', viu ? 'rosto' : 'movimento', onde);
+}
+
+// ------------------------------------------------------------ fotografo de sorrisos
+let ultSorriso = 0;
+function flash() { const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;background:#fff;z-index:99;opacity:.9;transition:opacity .4s'; document.body.appendChild(d); setTimeout(() => { d.style.opacity = 0; }, 60); setTimeout(() => d.remove(), 500); }
+async function guardaFoto(motivo, contagem) {
+  if (!window.visao) throw new Error('sem câmera');
+  if (!visao.ligada) { await visao.liga(); atualizaBotoesCam(); await espera(1200); }
+  if (contagem) for (const n of ['3', '2', '1', '📸']) { balao(n, 800); await espera(800); }
+  const f = visao.foto(1280, 0.9);
+  if (!f) throw new Error('a câmera ainda não tem imagem');
+  flash(); som('oi');
+  const onde = NV.salvaFoto ? NV.salvaFoto(f, motivo || 'foto') : '';
+  diario('tirou uma foto' + (motivo ? ' (' + motivo + ')' : ''));
+  return onde ? 'foto guardada em ' + onde : 'não consegui guardar a foto';
+}
+function sorriso(v) {
+  if (!cfg.fotoSorriso || pet.dormindo || A.jogo || Date.now() - ultSorriso < 3 * 60000) return;
+  const p = v.pessoas.find(p => p.feliz > 0.92 && p.w > 0.15);
+  if (!p) return;
+  const d = JSON.parse(localStorage.getItem('sorrisos') || '{}');
+  if (d.dia !== hoje()) { d.dia = hoje(); d.n = 0; }
+  if (d.n >= 20) return;
+  ultSorriso = Date.now(); d.n++; localStorage.setItem('sorrisos', JSON.stringify(d));
+  reage('feliz', 2000); balao('Que sorriso lindo! 📸');
+  guardaFoto('sorriso' + (p.nome ? '_' + p.nome : '')).then(r => log('fotógrafo de sorrisos:', r)).catch(() => {});
+}
+const aoReconhecerApp = window.aoReconhecer;
+window.aoReconhecer = v => { aoReconhecerApp && aoReconhecerApp(v); try { sorriso(v); } catch (e) { } };
+FERRAMENTAS.push({ name: 'self.camera.guardar_foto',
+  description: 'Tira uma foto de lembrança (conta 3, 2, 1) e guarda na galeria do celular. Use quando pedirem "tira uma foto minha".',
+  inputSchema: { type: 'object', properties: {}, required: [] },
+  run: () => guardaFoto('lembranca', true) });
+
+// ------------------------------------------------------------ dancar com musica (pelo microfone)
+const env = [];            // nivel de cada quadro de 60 ms (ultimos ~6 s)
+let musica = 0, dancando = false, batida = 0, ultBatida = 0, ultDancinha = 0;
+window.aoQuadroMic = m => {
+  env.push(m); if (env.length > 100) env.shift();
+  if (dancando && batida && performance.now() - ultBatida > batida * 0.95) { ultBatida = performance.now(); rosto.pulo = 0.6; }
+};
+function ouveMusica() {
+  if (!cfg.danca || env.length < 100 || pet.dormindo || estado === 'falando' || A.jogo) { if (dancando) paraDanca(); return; }
+  const n = env.length, media = env.reduce((a, b) => a + b, 0) / n;
+  const continuo = env.filter(x => x > media * 0.45).length / n;     // musica quase nao tem silencio (fala tem)
+  const on = env.map((x, i) => i ? Math.max(0, x - env[i - 1]) : 0);  // ataques (batidas)
+  const mo = on.reduce((a, b) => a + b, 0) / n;
+  let melhor = 0, lag = 0, e0 = 0;
+  for (let i = 0; i < n; i++) e0 += (on[i] - mo) * (on[i] - mo);
+  for (let L = 5; L <= 17; L++) {                                      // 0,3 a 1 s entre batidas (60 a 200 bpm)
+    let c = 0; for (let i = L; i < n; i++) c += (on[i] - mo) * (on[i - L] - mo);
+    c /= e0 || 1; if (c > melhor) { melhor = c; lag = L; }
+  }
+  const eh = media > 0.03 && continuo > 0.8 && melhor > 0.25;
+  musica = eh ? Math.min(3, musica + 1) : Math.max(0, musica - 1);
+  if (musica >= 2 && !dancando) {
+    dancando = true; batida = lag * 60; log('música! batida ~' + Math.round(60000 / batida) + ' bpm');
+    reage('rindo', 2500); balao(sorteia(['🎵 Que música boa!', '🎶 Bora dançar!', '💃 Uhuu, música!']), 2500); diario('dançou com música');
+  }
+  if (dancando) {
+    batida = lag ? lag * 60 : batida;
+    if (musica === 0) paraDanca();
+    else if (tanqueLivre() && Date.now() - ultDancinha > 12000) { ultDancinha = Date.now(); tankGet('/man?v=4').catch(() => {}); }
+  }
+}
+function paraDanca() { dancando = false; batida = 0; }
+
+// ------------------------------------------------------------ procurar quem falou (o celular nao sabe de que lado veio a voz: gira ate achar um rosto)
+let ultProcuraVoz = 0;
+window.aoOuvirFala = () => {
+  interagiu();
+  if (!cfg.autonomo || !window.visao || !visao.ligada || vendoAlguem() || !tanqueLivre() || Date.now() - ultProcuraVoz < 30000) return;
+  ultProcuraVoz = Date.now();
+  procuraAlguem();
+};
+
+// ------------------------------------------------------------ mapa de obstaculos pela bussola do celular
+const mapa = Array.from({ length: 12 }, () => null);   // 12 setores de 30 graus: {d, t}
+let rumo = null;
+function bussola(a, b, g) {   // rumo da bussola a partir da orientacao do celular (formula do W3C)
+  const r = Math.PI / 180, cA = Math.cos(a * r), sA = Math.sin(a * r), sB = Math.sin(b * r), cG = Math.cos(g * r), sG = Math.sin(g * r);
+  const Vx = -cA * sG - sA * sB * cG, Vy = -sA * sG + cA * sB * cG;
+  let h = Math.atan(Vx / Vy); if (Vy < 0) h += Math.PI; else if (Vx < 0) h += 2 * Math.PI;
+  return h / r;
+}
+const aoGirar = e => { if (e.alpha != null && (e.absolute || e.type === 'deviceorientationabsolute')) rumo = bussola(e.alpha, e.beta, e.gamma); };
+addEventListener('deviceorientationabsolute', aoGirar);
+addEventListener('deviceorientation', e => { if (e.absolute) aoGirar(e); });
+setInterval(() => {   // guarda a distancia do sensor no setor para onde o tanque esta virado
+  if (rumo == null || !tqUlt || !tqUlt.s || !(tqUlt.d > 0)) return;
+  mapa[Math.round(rumo / 30) % 12] = { d: Math.min(300, tqUlt.d), t: Date.now() };
+}, 500);
+const NOMES_LADO = ['frente', 'frente-direita', 'direita', 'atrás-direita', 'atrás-direita', 'atrás', 'atrás', 'atrás-esquerda', 'atrás-esquerda', 'esquerda', 'frente-esquerda', 'frente-esquerda'];
+function descreveMapa() {
+  if (rumo == null) return 'não tenho bússola no celular, então não sei para que lado estou virado';
+  const aqui = Math.round(rumo / 30) % 12, l = [];
+  for (let k = 0; k < 12; k++) {
+    const m = mapa[(aqui + k) % 12];
+    if (m && Date.now() - m.t < 10 * 60000) l.push(NOMES_LADO[k] + ': ' + (m.d < 40 ? 'obstáculo a ' + Math.round(m.d) + ' cm' : 'livre (' + Math.round(m.d) + ' cm)'));
+  }
+  return l.length ? 'O que eu lembro em volta: ' + l.join('; ') + '.' : 'ainda não conheço os lados daqui; preciso girar um pouco para olhar em volta';
+}
+async function vaiProLivre() {
+  if (rumo == null) return descreveMapa();
+  if (!tanqueLivre()) return 'o tanque está ocupado';
+  movendo++;
+  try {
+    // da uma volta olhando em volta se o mapa estiver vazio
+    if (mapa.filter(m => m && Date.now() - m.t < 10 * 60000).length < 6)
+      for (let i = 0; i < 16; i++) { await tankGet('/j?x=45&y=0').catch(() => {}); await espera(220); }
+    await tankGet('/j?x=0&y=0').catch(() => {});
+    let best = -1, bd = 0;
+    mapa.forEach((m, i) => { if (m && m.d > bd) { bd = m.d; best = i; } });
+    if (best < 0) return 'não consegui ler o sensor';
+    for (let i = 0; i < 30; i++) {           // gira ate o rumo do setor mais livre
+      const dif = ((best * 30 - rumo + 540) % 360) - 180;
+      if (Math.abs(dif) < 18) break;
+      await tankGet('/j?x=' + (dif > 0 ? 45 : -45) + '&y=0').catch(() => {}); await espera(150);
+    }
+    for (let i = 0; i < 8; i++) { const j = await tankGet('/j?x=0&y=55').catch(() => null); if (j && j.d > 0 && j.d < 35) break; await espera(130); }
+    await tankGet('/j?x=0&y=0').catch(() => {});
+    diario('explorou e foi para o lado mais livre');
+    return 'fui para o lado mais livre (' + Math.round(bd) + ' cm). ' + descreveMapa();
+  } finally { movendo--; }
+}
+FERRAMENTAS.push({ name: 'self.tanque.mapa',
+  description: 'Mapa de obstáculos em volta (bússola + sensor). acao=ver: diz onde tem obstáculo e onde está livre. acao=ir_livre: vira e anda para o lado mais livre.',
+  inputSchema: { type: 'object', properties: { acao: { type: 'string', enum: ['ver', 'ir_livre'] } }, required: ['acao'] },
+  run: a => a.acao === 'ir_livre' ? vaiProLivre() : descreveMapa() });
+
+setInterval(() => { try { rotina(); humor(); caminha(); guarda(); ouveMusica(); } catch (e) { log('autonomia:', String(e.message || e)); } }, 2000);
 })();

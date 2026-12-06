@@ -369,6 +369,31 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** Guarda uma foto (JPEG base64) na galeria, no album "Amiguinho". Devolve onde ficou ou "" se falhou. */
+        @JavascriptInterface
+        public String salvaFoto(String jpegB64, String nome) {
+            try {
+                byte[] jpg = Base64.decode(jpegB64, Base64.NO_WRAP);
+                String arq = (nome == null || nome.isEmpty() ? "amiguinho" : nome.replaceAll("[^A-Za-z0-9_-]", "_")) + "_" + System.currentTimeMillis() + ".jpg";
+                if (Build.VERSION.SDK_INT >= 29) {
+                    android.content.ContentValues cv = new android.content.ContentValues();
+                    cv.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, arq);
+                    cv.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+                    cv.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES + "/Amiguinho");
+                    android.net.Uri u = getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
+                    if (u == null) return "";
+                    try (java.io.OutputStream o = getContentResolver().openOutputStream(u)) { o.write(jpg); }
+                    return "Galeria > Pictures/Amiguinho";
+                } else {
+                    java.io.File dir = new java.io.File(getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES), "Amiguinho");
+                    dir.mkdirs();
+                    java.io.File f = new java.io.File(dir, arq);
+                    try (java.io.FileOutputStream o = new java.io.FileOutputStream(f)) { o.write(jpg); }
+                    return f.getAbsolutePath();
+                }
+            } catch (Exception e) { return ""; }
+        }
+
         /** Procura o tanque na rede Wi-Fi: manda "TANQUE?" em broadcast (porta 4210) e devolve a resposta (JSON com o IP). */
         @JavascriptInterface
         public void acha(final int id) {
