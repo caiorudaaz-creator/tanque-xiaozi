@@ -1,0 +1,375 @@
+package br.tanque.amiguinho;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Base64;
+import android.view.View;
+import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import org.json.JSONObject;
+
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.InetAddress;
+import java.net.URL;
+import java.security.SecureRandom;
+import java.util.Arrays;
+import java.util.Iterator;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import okhttp3.Dns;
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+import okhttp3.WebSocket;
+import okhttp3.WebSocketListener;
+import okio.ByteString;
+
+/**
+ * Casca do app: mostra a pagina (assets/www) num WebView e da a ela o que o navegador nao deixa:
+ *  - conexao WebSocket com cabecalhos (Authorization, Device-Id...) para o XiaoZhi;
+ *  - XiaoZhi pela internet (4G) e tanque pelo Wi-Fi "Tanque" (sem internet) AO MESMO TEMPO;
+ *  - microfone liberado e tela sempre acesa.
+ */
+public class MainActivity extends Activity {
+    private static final String HOST = "appassets.androidplatform.net";
+    private static final int PEDE_MIC = 1;
+
+    private WebView web;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final ExecutorService pool = Executors.newCachedThreadPool();
+    private ConnectivityManager cm;
+    private volatile Network wifi, celular;
+    private ConnectivityManager.NetworkCallback cbWifi, cbCel;
+    private WebSocket ws;
+    private PermissionRequest pedidoPendente;
+    private SharedPreferences prefs;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        prefs = getSharedPreferences("tanque", MODE_PRIVATE);
+        cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+        vigiaRedes();
+
+        web = new WebView(this);
+        setContentView(web);
+        telaCheia();
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setAllowFileAccess(false);
+        web.addJavascriptInterface(new Ponte(), "Android");
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                Uri u = r.getUrl();
+                if (!HOST.equals(u.getHost())) return null;
+                String p = u.getPath();
+                if (p == null || p.equals("/")) p = "/www/index.html";
+                try {
+                    InputStream in = getAssets().open(p.substring(1));
+                    String tipo = p.endsWith(".js") ? "text/javascript" : p.endsWith(".css") ? "text/css" : "text/html";
+                    return new WebResourceResponse(tipo, "utf-8", in);
+                } catch (Exception e) {
+                    return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, null);
+                }
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(PermissionRequest req) {
+                ui.post(() -> {
+                    if (temMic()) req.grant(req.getResources());
+                    else { pedidoPendente = req; requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, PEDE_MIC); }
+                });
+            }
+        });
+        if (!temMic()) requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, PEDE_MIC);
+        // pagina servida por "https" interno: assim o navegador libera microfone e WebCodecs
+        web.loadUrl("https://" + HOST + "/www/index.html");
+    }
+
+    private boolean temMic() {
+        return checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int cod, String[] perms, int[] res) {
+        if (cod != PEDE_MIC) return;
+        boolean ok = res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED;
+        if (pedidoPendente != null) {
+            if (ok) pedidoPendente.grant(pedidoPendente.getResources()); else pedidoPendente.deny();
+            pedidoPendente = null;
+        }
+    }
+
+    private void telaCheia() {
+        web.setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean f) {
+        super.onWindowFocusChanged(f);
+        if (f) telaCheia();
+    }
+
+    @Override
+    public void onBackPressed() {
+        js("N.onVolta()");
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (ws != null) ws.close(1000, "fim");
+        try { if (cbWifi != null) cm.unregisterNetworkCallback(cbWifi); } catch (Exception ignored) { }
+        try { if (cbCel != null) cm.unregisterNetworkCallback(cbCel); } catch (Exception ignored) { }
+        web.destroy();
+        super.onDestroy();
+    }
+
+    // ------------------------------------------------------------ redes
+    private void vigiaRedes() {
+        // Wi-Fi (rede do tanque), mesmo sem internet
+        NetworkRequest rw = new NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build();
+        cbWifi = new ConnectivityManager.NetworkCallback() {
+            @Override public void onAvailable(Network n) { wifi = n; }
+            @Override public void onLost(Network n) { if (n.equals(wifi)) wifi = null; }
+        };
+        cm.registerNetworkCallback(rw, cbWifi);
+        // Pede o 4G ligado, para usar quando o Wi-Fi do tanque nao tem internet
+        NetworkRequest rc = new NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build();
+        cbCel = new ConnectivityManager.NetworkCallback() {
+            @Override public void onAvailable(Network n) { celular = n; }
+            @Override public void onLost(Network n) { if (n.equals(celular)) celular = null; }
+        };
+        try { cm.requestNetwork(rc, cbCel); } catch (Exception e) { cbCel = null; }
+    }
+
+    /** Rede com internet de verdade: a padrao se ela foi validada, senao o 4G. */
+    private Network redeInternet() {
+        Network a = cm.getActiveNetwork();
+        if (a != null) {
+            NetworkCapabilities c = cm.getNetworkCapabilities(a);
+            if (c != null && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return a;
+        }
+        if (celular != null) return celular;
+        return a;
+    }
+
+    private OkHttpClient cliente(long leituraSeg) {
+        OkHttpClient.Builder b = new OkHttpClient.Builder()
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(leituraSeg, TimeUnit.SECONDS)
+                .pingInterval(20, TimeUnit.SECONDS);
+        final Network n = redeInternet();
+        if (n != null) {
+            b.socketFactory(n.getSocketFactory());
+            b.dns(new Dns() {
+                @Override public List<InetAddress> lookup(String host) throws java.net.UnknownHostException {
+                    return Arrays.asList(n.getAllByName(host));
+                }
+            });
+        }
+        return b.build();
+    }
+
+    // ------------------------------------------------------------ chamar a pagina
+    private void js(final String codigo) {
+        ui.post(() -> { if (web != null) web.evaluateJavascript(codigo, null); });
+    }
+
+    private static String q(String s) { return JSONObject.quote(s == null ? "" : s); }
+
+    // ------------------------------------------------------------ o que a pagina pode chamar
+    private class Ponte {
+        @JavascriptInterface
+        public String ids() {
+            String mac = prefs.getString("mac", null), uuid = prefs.getString("uuid", null);
+            if (mac == null || uuid == null) return novoId();
+            return "{\"mac\":" + q(mac) + ",\"uuid\":" + q(uuid) + "}";
+        }
+
+        @JavascriptInterface
+        public String novoId() {
+            byte[] m = new byte[6];
+            new SecureRandom().nextBytes(m);
+            m[0] = (byte) ((m[0] & 0xFC) | 0x02);   // endereco "local", nunca igual ao de um aparelho de verdade
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 6; i++) sb.append(i > 0 ? ":" : "").append(String.format("%02x", m[i] & 0xFF));
+            String mac = sb.toString(), uuid = UUID.randomUUID().toString();
+            prefs.edit().putString("mac", mac).putString("uuid", uuid).apply();
+            return "{\"mac\":" + q(mac) + ",\"uuid\":" + q(uuid) + "}";
+        }
+
+        @JavascriptInterface
+        public void http(final int id, final String metodo, final String url, final String headers, final String corpo) {
+            pool.execute(() -> {
+                int st = 0; String txt;
+                try {
+                    Request.Builder rb = new Request.Builder().url(url);
+                    JSONObject h = new JSONObject(headers);
+                    for (Iterator<String> it = h.keys(); it.hasNext(); ) { String k = it.next(); rb.header(k, h.getString(k)); }
+                    if ("GET".equals(metodo)) rb.get();
+                    else rb.method(metodo, RequestBody.create(corpo == null ? "" : corpo, MediaType.parse("application/json")));
+                    try (Response r = cliente(30).newCall(rb.build()).execute()) {
+                        st = r.code();
+                        txt = r.body() != null ? r.body().string() : "";
+                    }
+                } catch (Exception e) {
+                    txt = e.toString();
+                }
+                js("N.onHttp(" + id + "," + st + "," + q(txt) + ")");
+            });
+        }
+
+        /** Comando para o ESP32, sempre pelo Wi-Fi (mesmo que o Android ache que ele "nao tem internet"). */
+        @JavascriptInterface
+        public void tank(final int id, final String url) {
+            pool.execute(() -> {
+                int st = 0; String txt = "";
+                HttpURLConnection c = null;
+                try {
+                    URL u = new URL(url);
+                    Network w = wifi;
+                    c = (HttpURLConnection) (w != null ? w.openConnection(u) : u.openConnection());
+                    c.setConnectTimeout(2000);
+                    c.setReadTimeout(2500);
+                    st = c.getResponseCode();
+                    InputStream in = st >= 400 ? c.getErrorStream() : c.getInputStream();
+                    if (in != null) {
+                        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                        byte[] buf = new byte[2048]; int n;
+                        while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+                        txt = bo.toString("UTF-8");
+                    }
+                } catch (Exception e) {
+                    txt = e.toString();
+                } finally {
+                    if (c != null) c.disconnect();
+                }
+                js("N.onTank(" + id + "," + st + "," + q(txt) + ")");
+            });
+        }
+
+        @JavascriptInterface
+        public void wsOpen(final String url, final String headers) {
+            pool.execute(() -> {
+                try {
+                    if (ws != null) { ws.cancel(); ws = null; }
+                    Request.Builder rb = new Request.Builder().url(url);
+                    JSONObject h = new JSONObject(headers);
+                    for (Iterator<String> it = h.keys(); it.hasNext(); ) { String k = it.next(); rb.header(k, h.getString(k)); }
+                    ws = cliente(0).newWebSocket(rb.build(), new WebSocketListener() {
+                        @Override public void onOpen(WebSocket w, Response r) { if (w == ws) js("N.onWs('open','')"); }
+                        @Override public void onMessage(WebSocket w, String t) { if (w == ws) js("N.onWs('text'," + q(t) + ")"); }
+                        @Override public void onMessage(WebSocket w, ByteString b) {
+                            if (w == ws) js("N.onWs('bin','" + Base64.encodeToString(b.toByteArray(), Base64.NO_WRAP) + "')");
+                        }
+                        @Override public void onClosing(WebSocket w, int code, String reason) { w.close(1000, null); }
+                        @Override public void onClosed(WebSocket w, int code, String reason) {
+                            if (w == ws) { ws = null; js("N.onWs('close'," + q(code + " " + reason) + ")"); }
+                        }
+                        @Override public void onFailure(WebSocket w, Throwable t, Response r) {
+                            if (w == ws) {
+                                ws = null;
+                                String m = (r != null ? "HTTP " + r.code() + " " : "") + t;
+                                js("N.onWs('error'," + q(m) + ")");
+                            }
+                        }
+                    });
+                } catch (Exception e) {
+                    js("N.onWs('error'," + q(e.toString()) + ")");
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void wsText(String t) { WebSocket w = ws; if (w != null) w.send(t); }
+
+        @JavascriptInterface
+        public void wsBin(String b64) { WebSocket w = ws; if (w != null) w.send(ByteString.of(Base64.decode(b64, Base64.NO_WRAP))); }
+
+        @JavascriptInterface
+        public void wsClose() { WebSocket w = ws; ws = null; if (w != null) w.close(1000, "tchau"); }
+
+        @JavascriptInterface
+        public void volume(int pct) {
+            AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+            int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(max * pct / 100f), 0);
+            if (Build.VERSION.SDK_INT >= 31) {
+                int maxV = am.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL);
+                try { am.setStreamVolume(AudioManager.STREAM_VOICE_CALL, Math.max(1, Math.round(maxV * pct / 100f)), 0); } catch (Exception ignored) { }
+            }
+        }
+
+        /** Com o microfone ligado o Android as vezes manda o som para o fone de ouvido do celular: forca o alto-falante. */
+        @JavascriptInterface
+        public void altoFalante() {
+            ui.postDelayed(() -> {
+                AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+                try {
+                    if (Build.VERSION.SDK_INT >= 31) {
+                        for (AudioDeviceInfo d : am.getAvailableCommunicationDevices())
+                            if (d.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) { am.setCommunicationDevice(d); break; }
+                    } else {
+                        am.setSpeakerphoneOn(true);
+                    }
+                } catch (Exception ignored) { }
+            }, 600);
+        }
+
+        @JavascriptInterface
+        public String rede() {
+            return "{\"wifi\":" + (wifi != null) + ",\"celular\":" + (celular != null) + "}";
+        }
+
+        @JavascriptInterface
+        public void abreControle(String url) {
+            ui.post(() -> {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (Exception ignored) { }
+            });
+        }
+    }
+}

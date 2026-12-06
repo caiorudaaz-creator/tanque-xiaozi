@@ -1,0 +1,35 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'br.tanque.amiguinho'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'br.tanque.amiguinho'
+        minSdk 26
+        targetSdk 34
+        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int)
+        versionName '1.0.' + (System.getenv('GITHUB_RUN_NUMBER') ?: '0')
+    }
+    signingConfigs {
+        // chave fixa guardada no repositorio: assim as atualizacoes instalam por cima sem desinstalar
+        fixa {
+            storeFile file('tanque.keystore')
+            storePassword 'tanque123'
+            keyAlias 'tanque'
+            keyPassword 'tanque123'
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.fixa }
+        release { minifyEnabled false; signingConfig signingConfigs.fixa }
+    }
+    lint { checkReleaseBuilds false; abortOnError false }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+}
