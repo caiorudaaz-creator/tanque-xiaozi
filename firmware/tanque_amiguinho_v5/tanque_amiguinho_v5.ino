@@ -71,7 +71,12 @@
 #include <esp_bt.h>
 #include <esp_bt_main.h>
 #include <esp_idf_version.h>
-String ps3Mac = "f8:2f:a8:7b:13:56";
+#include <esp_wifi.h>
+#if __has_include(<esp_coexist.h>)
+#include <esp_coexist.h>
+#define TEM_COEX 1
+#endif
+const String ps3Mac = "f8:2f:a8:7b:13:56";   // endereco FIXO do tanque, o mesmo gravado no controle
 bool ps3Iniciou = false;
 String btErro = "";                   // motivo de o Bluetooth nao ter ligado (aparece no Monitor Serial e em /ps3)
 #endif
@@ -2317,7 +2322,12 @@ bool ligaBluetooth() {
   return ok;
 }
 #endif
-void aoConectarPs3() { padLigado = true; padLuzes(); evento("Controle PS3 conectado"); padEvento("conectou"); }
+void coexWifi(bool controle) {   // radio dividido: sem controle o Wi-Fi tem prioridade; com controle, meio a meio
+#ifdef TEM_COEX
+  esp_coex_preference_set(controle ? ESP_COEX_PREFER_BALANCE : ESP_COEX_PREFER_WIFI);
+#endif
+}
+void aoConectarPs3() { coexWifi(true); padLigado = true; padLuzes(); evento("Controle PS3 conectado"); padEvento("conectou"); }
 float zonaMorta(int v) { float f = v / 128.0f; if (fabsf(f) < 0.12f) return 0; return clampf((f - (f > 0 ? 0.12f : -0.12f)) / 0.88f, -1, 1); }
 void cuidaPs3(uint32_t agora) {
   bool lig = Ps3.isConnected();
@@ -2328,7 +2338,7 @@ void cuidaPs3(uint32_t agora) {
     Serial.printf("[PS3] esperando o controle... Bluetooth %s%s, tanque = %02x:%02x:%02x:%02x:%02x:%02x (aperte o PS)\n",
                   ps3Iniciou ? "ligado" : "NAO LIGOU: ", ps3Iniciou ? "" : btErro.c_str(), m[0], m[1], m[2], m[3], m[4], m[5]);
   }
-  if (padLigado && !lig) { padLigado = false; evento("Controle PS3 desconectado"); padEvento("desconectou"); joyX = joyY = headY = 0; turboPedido = false; }
+  if (padLigado && !lig) { coexWifi(false); padLigado = false; evento("Controle PS3 desconectado"); padEvento("desconectou"); joyX = joyY = headY = 0; turboPedido = false; }
   if (!lig) return;
   if (modo != MANUAL) ultComando = agora;     // controle ligado = alguem cuidando: os modos automaticos continuam
   // analogicos: so mandam quando estao fora do centro (ai o celular/app tambem pode dirigir)
@@ -2567,15 +2577,25 @@ void setup() {
   if (rr == ESP_RST_BROWNOUT) evento("ATENCAO: reiniciou por queda de tensao");
 
 #if USA_PS3
-  { Preferences p; p.begin("ps3", true); ps3Mac = p.getString("mac", ps3Mac); padVel = p.getUChar("vel", padVel); p.end(); }
+  { Preferences p; p.begin("ps3", true); padVel = p.getUChar("vel", padVel); p.end(); }
   Ps3.attach(aoPs3);
   Ps3.attachOnConnect(aoConectarPs3);
-  ps3Iniciou = ligaBluetooth();   // antes do Wi-Fi: o endereco do Bluetooth precisa ser trocado primeiro
+  { Preferences p; p.begin("ps3", false); if (p.isKey("mac")) p.remove("mac"); p.end(); }   // apaga endereco antigo salvo
+  ps3Iniciou = ligaBluetooth();
+  if (ps3Iniciou) coexWifi(false);   // antes do Wi-Fi: o endereco do Bluetooth precisa ser trocado primeiro
   { uint8_t m[6]; esp_read_mac(m, ESP_MAC_BT);
     Serial.printf("[TANQUE] controle PS3: Bluetooth %s, endereco do tanque %02x:%02x:%02x:%02x:%02x:%02x (o controle precisa ter gravado %s)\n",
                   ps3Iniciou ? "ligado" : "FALHOU", m[0], m[1], m[2], m[3], m[4], m[5], ps3Mac.c_str()); }
 #endif
   WiFi.mode(WIFI_AP_STA);             // rede "Tanque" sempre + rede de casa (se tiver)
+#if USA_PS3 && ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(5, 1, 0)
+  { // na placa 2.x trocar o endereco do Bluetooth muda tambem o do Wi-Fi: volta o Wi-Fi para o endereco de fabrica
+    uint8_t f[6]; esp_efuse_mac_get_default(f);
+    esp_err_t a = esp_wifi_set_mac(WIFI_IF_STA, f); f[5] += 1;
+    esp_err_t b = esp_wifi_set_mac(WIFI_IF_AP, f);
+    Serial.printf("[TANQUE] Wi-Fi com endereco de fabrica: %s / %s\n", esp_err_to_name(a), esp_err_to_name(b));
+  }
+#endif
   WiFi.setHostname("tanque");
   WiFi.softAP(WIFI_NOME, WIFI_SENHA);
 #if USA_PS3
@@ -2591,13 +2611,7 @@ void setup() {
 #if USA_PS3
   server.on("/ps3", []() {    // ?mac=XX:XX:XX:XX:XX:XX troca o endereco que o tanque usa para o controle (reinicia)
     if (server.hasArg("mac")) {
-      String m = server.arg("mac"); m.trim(); m.toLowerCase();
-      bool ok = m.length() == 17;
-      for (int i = 0; i < 17 && ok; i++) ok = (i % 3 == 2) ? m[i] == ':' : isxdigit((unsigned char)m[i]);
-      if (!ok) { server.send(400, "application/json", "{\"erro\":\"endereco invalido\"}"); return; }
-      Preferences p; p.begin("ps3", false); p.putString("mac", m); p.end();
-      server.send(200, "application/json", "{\"ok\":1,\"reinicia\":1}");
-      delay(300); ESP.restart();
+      server.send(400, "application/json", "{\"erro\":\"o endereco do tanque e fixo: " + ps3Mac + "\"}"); return;
     }
     uint8_t m[6]; esp_read_mac(m, ESP_MAC_BT); char bt[18]; snprintf(bt, sizeof(bt), "%02x:%02x:%02x:%02x:%02x:%02x", m[0], m[1], m[2], m[3], m[4], m[5]);
     String j = "{\"mac\":\"" + ps3Mac + "\",\"bt\":\"" + String(bt) + "\",\"iniciou\":" + String(ps3Iniciou ? 1 : 0) + ",\"ligado\":" + String(Ps3.isConnected() ? 1 : 0) + ",\"erro\":\"" + btErro + "\"}";
