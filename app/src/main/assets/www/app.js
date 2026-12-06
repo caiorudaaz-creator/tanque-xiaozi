@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.5.1';
+const VERSAO = '1.6.1';
 const OTA_PADRAO = 'https://api.tenclass.net/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -33,7 +33,7 @@ function tankGet(caminho) {
 
 // ---------------------------------------------------------------- ajustes
 const cfg = Object.assign({ tq: '192.168.4.1', ota: OTA_PADRAO, wake: 'Olá', cont: true, distMin: 40, velSegue: 55, camInv: false, camCabeca: true, camLiga: false, boca: false, autoConecta: true, sempreOuve: true,
-  olhoCor: '#38BDF8', coresEmo: false, olhoTam: 100, piscaSeg: 4, curiosidade: 70, alcance: 60, seguirRosto: true, filtroRuido: false, bipe: true }, JSON.parse(localStorage.getItem('cfg') || '{}'));
+  olhoCor: '#38BDF8', coresEmo: false, olhoTam: 100, piscaSeg: 4, curiosidade: 70, alcance: 60, seguirRosto: true, filtroRuido: false, bipe: true, curvaInv: false, iaOlhos: true }, JSON.parse(localStorage.getItem('cfg') || '{}'));
 if (cfg.ota === 'https://api.tenclass.com/xiaozhi/ota/') cfg.ota = OTA_PADRAO;   // endereco errado das versoes 1.0.x
 window.cfg = cfg;
 function salvaCfg() { localStorage.setItem('cfg', JSON.stringify(cfg)); }
@@ -102,6 +102,7 @@ function geometria() {
 }
 // cor dos olhos: azul (ou a escolhida) sempre; se "cores por emocao" estiver ligado, cada emocao tem a sua
 function corOlho(emo) {
+  if (corIaAte > Date.now()) return corIa;
   if (cfg.coresEmo) return EMOCOES[emo].c;
   if (emo === 'dormindo') return cor(cfg.olhoCor, 0.6);
   return cfg.olhoCor;
@@ -116,6 +117,9 @@ function desenha(t) {
   const dorme = rosto.emo === 'dormindo';
   if (!dorme && t > rosto.proxPisca) { rosto.pisca = 1; rosto.proxPisca = t + cfg.piscaSeg * 1000 * (0.5 + Math.random()); }
   rosto.pisca = Math.max(0, rosto.pisca - 0.12);
+  if (tqOlhar.ate > agora && !rosto.toque && !(cfg.seguirRosto && window.visao && visao.alvo)) {   // tanque virando: olhos vao na frente
+    rosto.alvoOlhar = tqOlhar.x; rosto.alvoOlharY = tqOlhar.v; rosto.proxCuriosa = t + 1500;
+  } else if (tqOlhar.ate && tqOlhar.ate <= agora) { tqOlhar.ate = 0; if (!rosto.toque) { rosto.alvoOlhar = 0; rosto.alvoOlharY = 0; } }
   curiosidade(t, dorme);
   rosto.inclina += (rosto.inclinaAlvo - rosto.inclina) * 0.08;
   rosto.olhoMaior += (rosto.olhoMaiorAlvo - rosto.olhoMaior) * 0.1;
@@ -699,6 +703,18 @@ const FERRAMENTAS = [
   { name: 'self.tanque.estado',
     description: 'Diz como o tanque está: distância do obstáculo à frente, bateria, modo atual e se o botão PARAR está ligado.',
     inputSchema: objeto({}), run: () => estadoTanque() },
+  { name: 'self.olhos.controlar',
+    description: 'Controla os seus olhos na tela do celular (seu rosto). Use para combinar o olhar com o que está falando: olhar para um lado, olhar pra cima pensando, piscar, dar uma piscadinha, revirar os olhos, inclinar a cabeça, fazer uma expressão ou mudar a cor. Todos os campos são opcionais.',
+    inputSchema: objeto({
+      olhar: { type: 'string', enum: ['frente', 'esquerda', 'direita', 'cima', 'baixo', 'cima_esquerda', 'cima_direita', 'baixo_esquerda', 'baixo_direita', 'revirar', 'pessoa'] },
+      expressao: { type: 'string', enum: Object.keys(EMOCOES) },
+      piscar: { type: 'integer', minimum: 0, maximum: 3, description: 'quantas vezes piscar' },
+      piscadinha: { type: 'boolean' },
+      inclinar: { type: 'string', enum: ['nao', 'esquerda', 'direita'] },
+      cor: { type: 'string', enum: ['azul', 'azul_escuro', 'ciano', 'verde', 'roxo', 'rosa', 'branco', 'vermelho', 'amarelo', 'padrao'] },
+      segundos: { type: 'number', minimum: 0.5, maximum: 20, description: 'quanto tempo fica assim (padrão 3)' },
+    }),
+    run: a => { if (!cfg.iaOlhos) throw new Error('O controle dos olhos pelo XiaoZhi está desligado nos Ajustes do app.'); return olhosIA(a); } },
   { name: 'self.bichinho.como_estou',
     description: 'Você é um bichinho virtual: tem fome, sono e alegria. Use para saber como você está se sentindo antes de responder sobre isso.',
     inputSchema: objeto({}), run: () => pet.estado() },
@@ -745,7 +761,7 @@ async function mcp(p) {
     return responde(id, extra({ supportedVersions: [MCP_NOVO, MCP_ANTIGO], capabilities: { tools: {} }, ttlMs: 60000, cacheScope: 'private' }));
   }
   if (metodo === 'tools/list') {
-    const tools = FERRAMENTAS.map(f => ({ name: f.name, description: f.description, inputSchema: f.inputSchema }));
+    const tools = FERRAMENTAS.filter(f => cfg.iaOlhos || f.name !== 'self.olhos.controlar').map(f => ({ name: f.name, description: f.description, inputSchema: f.inputSchema }));
     return responde(id, extra(novo ? { tools, ttlMs: 60000, cacheScope: 'private' } : { tools }));
   }
   if (metodo === 'tools/call') {
@@ -763,6 +779,35 @@ async function mcp(p) {
   }
   if (metodo === 'ping') return responde(id, {});
   responde(id, null, { code: -32601, message: 'Method not found: ' + metodo });
+}
+
+// a IA mexendo nos olhos
+const COR_IA = { azul: '#38BDF8', azul_escuro: '#2563EB', ciano: '#22D3EE', verde: '#34D399', roxo: '#A78BFA', rosa: '#F472B6', branco: '#F8FAFC', vermelho: '#F87171', amarelo: '#FBBF24' };
+let corIaAte = 0, corIa = '';
+function olhosIA(a) {
+  const ms = Math.round((+a.segundos || 3) * 1000), feito = [];
+  ultConversa = Date.now();
+  if (a.expressao && EMOCOES[a.expressao]) { reage(a.expressao, ms); feito.push('expressão ' + a.expressao); }
+  if (a.piscadinha) { reage('piscadinha', 900); feito.push('piscadinha'); }
+  for (let i = 0; i < (a.piscar | 0); i++) setTimeout(() => { rosto.pisca = 1; }, i * 280);
+  if (a.piscar) feito.push('piscou ' + a.piscar + 'x');
+  if (a.inclinar && a.inclinar !== 'nao') { rosto.inclinaAlvo = a.inclinar === 'esquerda' ? -0.15 : 0.15; setTimeout(() => { rosto.inclinaAlvo = 0; }, ms); feito.push('inclinou'); }
+  if (a.olhar) {
+    const D = { frente: [0, 0], esquerda: [0.9, 0], direita: [-0.9, 0], cima: [0, -0.9], baixo: [0, 0.9],
+      cima_esquerda: [0.8, -0.8], cima_direita: [-0.8, -0.8], baixo_esquerda: [0.8, 0.8], baixo_direita: [-0.8, 0.8] };
+    if (a.olhar === 'revirar') {
+      [[0.8, 0], [0.6, -0.8], [0, -0.95], [-0.6, -0.8], [-0.8, 0], [0, 0]].forEach((p, i) => setTimeout(() => { rosto.alvoOlhar = p[0]; rosto.alvoOlharY = p[1]; }, i * 170));
+    } else if (a.olhar === 'pessoa') {
+      if (window.visao && visao.alvo) aoVerRostos(visao); else olhaPara(0, -0.1);
+    } else if (D[a.olhar]) olhaPara(D[a.olhar][0], D[a.olhar][1], ms);
+    rosto.proxCuriosa = performance.now() + ms;
+    feito.push('olhou ' + a.olhar);
+  }
+  if (a.cor) {
+    if (a.cor === 'padrao') { corIaAte = 0; } else if (COR_IA[a.cor]) { corIa = COR_IA[a.cor]; corIaAte = Date.now() + ms; }
+    feito.push('cor ' + a.cor);
+  }
+  return feito.length ? 'olhos: ' + feito.join(', ') : 'nada mudou';
 }
 
 // ---------------------------------------------------------------- comandos do tanque (rotas HTTP do firmware v4)
@@ -920,13 +965,15 @@ $('atCancela').onclick = cancelaAtivacao;
 // ---- ajustes dos olhos (mudam na hora, para ver o efeito)
 const CORES_OLHO = ['#38BDF8', '#2563EB', '#22D3EE', '#2DD4BF', '#34D399', '#A78BFA', '#F472B6', '#F8FAFC'];
 function carregaOlhosCfg() {
-  $('iCoresEmo').checked = cfg.coresEmo; $('iSegRosto').checked = cfg.seguirRosto; $('iCamAbre').checked = cfg.camLiga;
+  $('iCoresEmo').checked = cfg.coresEmo; $('iCurvaInv').checked = cfg.curvaInv; $('iIaOlhos').checked = cfg.iaOlhos; $('iSegRosto').checked = cfg.seguirRosto; $('iCamAbre').checked = cfg.camLiga;
   for (const [id, k, suf] of [['iTam', 'olhoTam', '%'], ['iPisca', 'piscaSeg', ' s'], ['iCurio', 'curiosidade', '%'], ['iAlc', 'alcance', '%']]) {
     $(id).value = cfg[k]; $(id).nextElementSibling.textContent = cfg[k] + suf;
   }
   document.querySelectorAll('#cores button').forEach(b => b.classList.toggle('esc', b.dataset.c === cfg.olhoCor));
 }
 function salvaOlhosCfg() {
+  cfg.curvaInv = $('iCurvaInv').checked;
+  if (cfg.iaOlhos !== $('iIaOlhos').checked) { cfg.iaOlhos = $('iIaOlhos').checked; wsUrl && ws.aberto && (ws.fecha(), vaiPara('parado'), agendaReconexao()); }   // reconecta para o XiaoZhi ver a lista nova
   cfg.coresEmo = $('iCoresEmo').checked; cfg.seguirRosto = $('iSegRosto').checked;
   if ($('iCamAbre').checked !== cfg.camLiga) { cfg.camLiga = $('iCamAbre').checked; if (window.visao) { (cfg.camLiga ? visao.liga() : Promise.resolve(visao.desliga())).then(atualizaBotoesCam); } }
 }
@@ -947,8 +994,28 @@ $('iDist').oninput = () => { $('vDist').textContent = $('iDist').value + ' cm'; 
 $('iVel').oninput = () => { $('vVel').textContent = $('iVel').value + '%'; };
 
 async function testaTanque() { try { await tankGet('/rs'); } catch (e) { } }
-setInterval(() => { if (!vivoTimer && !movendo) testaTanque(); }, 5000);
-testaTanque();
+// le o tanque 4x por segundo (rota /rs: so leitura, nao mexe nos motores nem no homem-morto).
+// ox/ov = para onde o proprio firmware acha que os olhos devem olhar pelo movimento dos motores.
+const tqOlhar = { x: 0, v: 0, ate: 0 };
+let ultEmoTq = -1;
+const EMO_DO_TANQUE = ['normal', 'feliz', 'triste', 'surpresa', 'bravo', 'sono', 'amor', 'assustado', 'rindo', 'piscadinha', 'cansado'];
+async function lerTanque() {
+  let prox = 250;
+  try {
+    const j = await tankGet('/rs');
+    if (j && typeof j === 'object') {
+      if (Math.abs(j.ox) > 0.2 || j.ov > 0.4) {                  // virando ou de re
+        const lado = cfg.curvaInv ? 1 : -1;                        // direita do robo = esquerda da tela (tela virada pra frente)
+        tqOlhar.x = Math.max(-1, Math.min(1, lado * j.ox * 1.25)); tqOlhar.v = Math.min(1, j.ov) * 0.7; tqOlhar.ate = Date.now() + 500;
+      }
+      // no modo automatico, mostra as reacoes do proprio tanque (susto com obstaculo etc.)
+      if (j.m && j.e !== ultEmoTq && EMO_DO_TANQUE[j.e] && !rosto.ate && estado !== 'falando') reage(EMO_DO_TANQUE[j.e], 1500, false);
+      ultEmoTq = j.e;
+    }
+  } catch (e) { prox = 5000; }
+  setTimeout(lerTanque, prox);
+}
+lerTanque();
 chip('cXz', '', 'XiaoZhi');
 // tela limpa: so os olhos. 5 toques rapidos no rosto mostram os comandos; somem sozinhos depois de 30 s
 let uiVisivel = false, uiT = 0;
