@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.6.2';
+const VERSAO = '1.7.0';
 const OTA_PADRAO = 'https://api.tenclass.net/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -33,8 +33,9 @@ function tankGet(caminho) {
 
 // ---------------------------------------------------------------- ajustes
 const cfg = Object.assign({ tq: '192.168.4.1', ota: OTA_PADRAO, wake: 'Olá', cont: true, distMin: 40, velSegue: 55, camInv: false, camCabeca: true, camLiga: false, boca: false, autoConecta: true, sempreOuve: true,
-  olhoCor: '#38BDF8', coresEmo: false, olhoTam: 100, piscaSeg: 4, curiosidade: 70, alcance: 60, seguirRosto: true, filtroRuido: false, bipe: true, curvaInv: false, iaOlhos: true }, JSON.parse(localStorage.getItem('cfg') || '{}'));
+  olhoCor: '#38BDF8', coresEmo: false, olhoTam: 100, piscaSeg: 4, curiosidade: 80, alcance: 80, seguirRosto: true, filtroRuido: false, bipe: true, curvaInv: false, iaOlhos: true }, JSON.parse(localStorage.getItem('cfg') || '{}'));
 if (cfg.ota === 'https://api.tenclass.com/xiaozhi/ota/') cfg.ota = OTA_PADRAO;   // endereco errado das versoes 1.0.x
+if (cfg.olhosV !== 2) { cfg.olhosV = 2; cfg.curiosidade = 80; cfg.alcance = 80; cfg.coresEmo = false; cfg.olhoCor = cfg.olhoCor || '#38BDF8'; }
 window.cfg = cfg;
 function salvaCfg() { localStorage.setItem('cfg', JSON.stringify(cfg)); }
 let ids = JSON.parse(NV.ids());   // {mac, uuid} gerados uma vez e guardados no celular
@@ -91,7 +92,7 @@ function reage(nome, ms = 2500, tanque = true) {
   mostra(nome); rosto.ate = Date.now() + ms;
   if (tanque) mandaTanque(nome);
 }
-function mudaEmocao(nome) { reage(nome, 10000); mandaTanque(EMOCOES[nome] ? nome : 'normal', true); }
+function mudaEmocao(nome) { reage(nome, 4000); mandaTanque(EMOCOES[nome] ? nome : 'normal', true); }
 const cv = $('face'), g = cv.getContext('2d');
 function ajustaTela() { const d = window.devicePixelRatio || 1; cv.width = innerWidth * d; cv.height = innerHeight * d; g.setTransform(d, 0, 0, d, 0, 0); }
 addEventListener('resize', ajustaTela); ajustaTela();
@@ -133,7 +134,7 @@ function desenha(t) {
   g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
   const fechado = rosto.pisca > 0 ? 1 - Math.abs(rosto.pisca * 2 - 1) : 0;
   desenhaOlhos(g, cx, cy, s, { emo: rosto.emo, P: A, B: EMOCOES[rosto.emo].b, cor: corOlho(rosto.emo), tam: cfg.olhoTam / 100, alcance: cfg.alcance / 100, olhar: rosto.olhar, olharY: rosto.olharY,
-    fechado, t, nivel: Math.max(rosto.boca, estado === 'ouvindo' ? Math.min(0.12, micNivel * 0.5) : 0), olhoMaior: rosto.olhoMaior, inclina: rosto.inclina, boca: cfg.boca, comendo: agora < rosto.comendoAte });
+    fechado, t, nivel: cfg.boca ? rosto.boca : 0, olhoMaior: rosto.olhoMaior, inclina: rosto.inclina, boca: cfg.boca, comendo: agora < rosto.comendoAte });
   // escutando: os olhos ganham um contorno fino
   if (estado === 'ouvindo' && uiVisivel) { g.fillStyle = cor('#2DD4BF', 0.25 + micNivel * 2); g.beginPath(); g.arc(cx, H - 22, 4 + micNivel * 60, 0, 7); g.fill(); }
   requestAnimationFrame(desenha);
@@ -145,27 +146,24 @@ function curiosidade(t, dorme) {
   const ocupado = rosto.toque || seguindoRosto || dorme || conversando || estado === 'falando' || cfg.curiosidade <= 0;
   if (ocupado || t < rosto.proxCuriosa) return;
   const c = cfg.curiosidade / 100;                          // 0 = quieto, 1 = muito curioso
-  rosto.proxCuriosa = t + (1200 + Math.random() * 3000) * (1.6 - c);
-  const livre = () => !rosto.toque && !(cfg.seguirRosto && window.visao && visao.alvo);
-  const curioso = (ms) => { if (!rosto.ate && rosto.emo === 'normal') { mostra('curioso'); setTimeout(() => { if (!rosto.ate && rosto.emo === 'curioso') mostra(pet.humor()); }, ms); } };
+  rosto.proxCuriosa = t + (1500 + Math.random() * 2500) * (1.6 - c);
+  const livre = () => !rosto.toque && !(cfg.seguirRosto && window.visao && visao.alvo) && !(estado !== 'parado' && Date.now() - ultConversa < 12000);
+  const vai = (x, y, ms) => setTimeout(() => { if (livre()) { rosto.alvoOlhar = x; rosto.alvoOlharY = y; } }, ms);
   const r = Math.random();
-  if (r < 0.32) {          // passeia com o olhar pela tela
-    rosto.alvoOlhar = (Math.random() * 2 - 1) * (0.5 + c * 0.5); rosto.alvoOlharY = (Math.random() * 2 - 1) * (0.3 + c * 0.5);
+  if (r < 0.45) {          // passeia pela tela: 2 ou 3 pontos seguidos
+    const n = 2 + (Math.random() < 0.5 ? 1 : 0);
+    for (let i = 0; i < n; i++) vai((Math.random() * 2 - 1) * (0.6 + 0.4 * c), (Math.random() * 2 - 1) * (0.4 + 0.5 * c), i * 900);
   }
-  else if (r < 0.5) {      // olha pra um lado, depois pro outro
-    rosto.alvoOlhar = -0.9; rosto.alvoOlharY = -0.1;
-    setTimeout(() => { if (livre()) rosto.alvoOlhar = 0.9; }, 800);
-    setTimeout(() => { if (livre()) { rosto.alvoOlhar = 0; rosto.alvoOlharY = 0; } }, 1700);
+  else if (r < 0.7) {      // olha pra um lado, depois pro outro
+    const l = sorteia([-1, 1]);
+    vai(l * 0.95, -0.05, 0); vai(-l * 0.95, -0.05, 900); vai(0, 0, 1800);
   }
-  else if (r < 0.5 + 0.25 * c + 0.05) {   // curioso: inclina, um olho maior, espia um canto
-    curioso(1800);
-    rosto.inclinaAlvo = sorteia([-0.14, 0.14]); rosto.olhoMaiorAlvo = 0.18;
-    rosto.alvoOlhar = sorteia([-0.7, 0.7]); rosto.alvoOlharY = sorteia([-0.6, 0.5]);
-    setTimeout(() => { rosto.inclinaAlvo = 0; rosto.olhoMaiorAlvo = 0; if (livre()) rosto.alvoOlharY = 0; }, 1800);
+  else if (r < 0.8) {      // curioso: espia um canto com um olho um pouco maior (formato continua quadrado)
+    rosto.olhoMaiorAlvo = 0.12; vai(sorteia([-0.8, 0.8]), sorteia([-0.6, 0.5]), 0);
+    setTimeout(() => { rosto.olhoMaiorAlvo = 0; }, 1600);
   }
-  else if (r < 0.86) { rosto.pisca = 1; setTimeout(() => { rosto.pisca = 1; }, 260); }   // piscada dupla
-  else if (r < 0.93) { rosto.alvoOlharY = 0.8; rosto.alvoOlhar = (Math.random() - 0.5); setTimeout(() => { if (livre()) rosto.alvoOlharY = 0; }, 1200); }  // olha pro chao
-  else { rosto.alvoOlhar = 0; rosto.alvoOlharY = 0; }
+  else if (r < 0.92) { rosto.pisca = 1; setTimeout(() => { rosto.pisca = 1; }, 260); }   // piscada dupla
+  else vai(0, 0, 0);       // volta pro meio
 }
 
 // ---------------------------------------------------------------- olhos ligados a conversa
@@ -212,7 +210,7 @@ function olhosConversa(fase, a, b) {
   } else if (fase === 'pensando') {    // ouviu: pensa olhando pra cima, de lado, e ja reage ao que ouviu
     const e = emocaoDoTexto(a), d = direcaoDoTexto(a);
     if (e && e !== 'curioso') reage(e, 2500);
-    else { reage('curioso', 1800, false); rosto.inclinaAlvo = 0.1; setTimeout(() => { rosto.inclinaAlvo = 0; }, 1800); }
+    else reage('curioso', 1500, false);
     if (d) olhaPara(d.x || 0, d.y || 0, 2500); else olhaPara(0.55, -0.6, 1600);
   } else if (fase === 'falando') {     // vai responder: volta a olhar pra pessoa
     rosto.inclinaAlvo = 0; olhaPara(0, -0.05);
@@ -270,10 +268,7 @@ pet.passa = () => {
 };
 pet.humor = () => {
   if (pet.dormindo) return 'dormindo';
-  if (pet.fome < 20 || pet.alegria < 20) return 'triste';
-  if (pet.energia < 20) return 'cansado';
-  if (pet.alegria > 75 && pet.fome > 40) return 'feliz';
-  return 'normal';
+  return 'normal';   // parado o rosto fica SEMPRE no padrao quadrado; fome/sono/alegria so aparecem em reacoes rapidas
 };
 pet.barras = () => {
   for (const [id, v] of [['nFome', pet.fome], ['nSono', pet.energia], ['nAleg', pet.alegria]]) {
@@ -324,8 +319,7 @@ setInterval(() => {
   if (pet.fome < 25) txt = sorteia(['Tô com fome… 🍎', 'Minha barriga tá roncando!']);
   else if (pet.energia < 25) txt = sorteia(['Que sono… 🥱', 'Quero dormir…']);
   else if (pet.alegria < 25) txt = sorteia(['Brinca comigo? 🥺', 'Me faz um carinho?']);
-  else if (Math.random() < 0.15) { reage(sorteia(['piscadinha', 'feliz', 'surpresa']), 1500, false); return; }
-  if (txt) { pet.ultReclama = Date.now(); balao(txt, 3000); reage(pet.fome < 25 || pet.alegria < 25 ? 'triste' : 'cansado', 3000); som(pet.energia < 25 ? 'bocejo' : 'triste'); }
+  if (txt) { pet.ultReclama = Date.now(); balao(txt, 3000); reage(pet.fome < 25 || pet.alegria < 25 ? 'triste' : 'cansado', 1500); som(pet.energia < 25 ? 'bocejo' : 'triste'); }
 }, 10000);
 
 // ---------------------------------------------------------------- toques no rosto
@@ -1010,7 +1004,7 @@ for (const [id, k, suf] of [['iTam', 'olhoTam', '%'], ['iPisca', 'piscaSeg', ' s
   $(id).oninput = () => { cfg[k] = +$(id).value; $(id).nextElementSibling.textContent = cfg[k] + suf; salvaCfg(); rosto.proxCuriosa = 0; };
 }
 $('iCoresEmo').onchange = () => { cfg.coresEmo = $('iCoresEmo').checked; salvaCfg(); };
-$('olhosPadrao').onclick = () => { Object.assign(cfg, { olhoCor: '#38BDF8', coresEmo: false, olhoTam: 100, piscaSeg: 4, curiosidade: 70, alcance: 60, seguirRosto: true }); salvaCfg(); carregaOlhosCfg(); };
+$('olhosPadrao').onclick = () => { Object.assign(cfg, { olhoCor: '#38BDF8', coresEmo: false, olhoTam: 100, piscaSeg: 4, curiosidade: 80, alcance: 80, seguirRosto: true }); salvaCfg(); carregaOlhosCfg(); };
 $('cfgCopia').onclick = () => {
   let rede = ''; try { rede = NV.rede(); } catch (e) {}
   const txt = 'Tanque XiaoZhi ' + VERSAO + ' · ID ' + ids.mac + '\nRedes: ' + rede + '\n\n' + linhas.join('\n');
@@ -1036,7 +1030,6 @@ async function lerTanque() {
         tqOlhar.x = Math.max(-1, Math.min(1, lado * j.ox * 1.25)); tqOlhar.v = Math.min(1, j.ov) * 0.7; tqOlhar.ate = Date.now() + 500;
       }
       // no modo automatico, mostra as reacoes do proprio tanque (susto com obstaculo etc.)
-      if (j.m && j.e !== ultEmoTq && EMO_DO_TANQUE[j.e] && !rosto.ate && estado !== 'falando') reage(EMO_DO_TANQUE[j.e], 1500, false);
       ultEmoTq = j.e;
     }
   } catch (e) { prox = 5000; }
