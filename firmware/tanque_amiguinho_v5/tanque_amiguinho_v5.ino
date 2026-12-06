@@ -78,6 +78,7 @@
 #endif
 const String ps3Mac = "f8:2f:a8:7b:13:56";   // endereco FIXO do tanque, o mesmo gravado no controle
 bool ps3Iniciou = false;
+bool ps3Ativo = false;                // controle de PS3 vem DESLIGADO; liga na pagina do tanque (Wi-Fi) ou em /ps3?liga=1
 String btErro = "";                   // motivo de o Bluetooth nao ter ligado (aparece no Monitor Serial e em /ps3)
 #endif
 #include <WiFiUdp.h>
@@ -2330,6 +2331,7 @@ void coexWifi(bool controle) {   // radio dividido: sem controle o Wi-Fi tem pri
 void aoConectarPs3() { coexWifi(true); padLigado = true; padLuzes(); evento("Controle PS3 conectado"); padEvento("conectou"); }
 float zonaMorta(int v) { float f = v / 128.0f; if (fabsf(f) < 0.12f) return 0; return clampf((f - (f > 0 ? 0.12f : -0.12f)) / 0.88f, -1, 1); }
 void cuidaPs3(uint32_t agora) {
+  if (!ps3Ativo) return;
   bool lig = Ps3.isConnected();
   static uint32_t ultAviso = 0;
   if (!lig && agora - ultAviso > 10000) {
@@ -2531,6 +2533,8 @@ button{background:#38bdf8;color:#04121f;font-weight:600}button.s{background:#243
 <div class="c"><button class="s" onclick="busca()">Procurar redes</button><div id="lista"></div>
 <input id="s" placeholder="Nome da rede"><input id="p" type="password" placeholder="Senha"><button onclick="salva()">Conectar o tanque nesta rede</button>
 <button class="s" onclick="if(confirm('Esquecer a rede de casa?'))fetch('/wifi/set?s=&p=').then(est)">Esquecer rede de casa</button></div>
+<h1>Controle de PS3</h1><div class="c"><div id="ps">...</div><button class="s" id="psB" onclick="psTroca()">...</button>
+<small>Com o controle ligado, o Wi-Fi e o Bluetooth dividem a antena. Se o app ou a rede "Tanque" ficarem ruins, desligue aqui. O tanque reinicia.</small></div>
 <p><small>A rede "Tanque" continua ligada. Depois de conectar, volte o celular para o Wi-Fi de casa: o app acha o tanque sozinho.</small></p>
 <button class="s" onclick="location.href='/'">Voltar</button>
 <script>const $=i=>document.getElementById(i);
@@ -2538,7 +2542,9 @@ function est(){fetch('/wifi/st').then(r=>r.json()).then(j=>{$('st').innerHTML=j.
 function busca(){$('lista').textContent='Procurando...';fetch('/wifi/scan?nova=1').then(()=>setTimeout(pega,2500))}
 function pega(){fetch('/wifi/scan').then(r=>r.json()).then(j=>{if(j.busca)return setTimeout(pega,1000);$('lista').innerHTML='';j.redes.sort((a,b)=>b.r-a.r).forEach(n=>{const d=document.createElement('div');d.className='r';d.innerHTML='<span></span><small>'+(n.a?'🔒 ':'')+n.r+' dBm</small>';d.firstChild.textContent=n.s;d.onclick=()=>{$('s').value=n.s;document.querySelectorAll('.r').forEach(x=>x.classList.remove('sel'));d.classList.add('sel');$('p').focus()};$('lista').appendChild(d)})})}
 function salva(){const s=$('s').value.trim();if(!s)return alert('Escolha a rede');fetch('/wifi/set?s='+encodeURIComponent(s)+'&p='+encodeURIComponent($('p').value)).then(()=>{$('st').textContent='Conectando...';setTimeout(est,6000)})}
-est();setInterval(est,4000)</script></body></html>)HTML";
+let PS=0;function psVe(){fetch('/ps3').then(r=>r.json()).then(j=>{PS=j.ativo;$('ps').innerHTML=j.ativo?(j.ligado?'Controle <b>conectado</b>':(j.iniciou?'Ligado, esperando o controle (aperte PS)':'Ligado, mas o Bluetooth falhou: '+j.erro)):'Controle <b>desligado</b>';$('psB').textContent=j.ativo?'Desligar o controle de PS3':'Ligar o controle de PS3'}).catch(()=>{$('ps').textContent='Este tanque não tem controle de PS3';$('psB').style.display='none'})}
+function psTroca(){if(!confirm('O tanque vai reiniciar. Continuar?'))return;fetch('/ps3?liga='+(PS?0:1)).then(()=>{$('ps').textContent='Reiniciando...';setTimeout(()=>location.reload(),9000)})}
+est();psVe();setInterval(est,4000)</script></body></html>)HTML";
 
 void setup() {
   // motores parados antes de qualquer coisa
@@ -2580,9 +2586,9 @@ void setup() {
   { Preferences p; p.begin("ps3", true); padVel = p.getUChar("vel", padVel); p.end(); }
   Ps3.attach(aoPs3);
   Ps3.attachOnConnect(aoConectarPs3);
-  { Preferences p; p.begin("ps3", false); if (p.isKey("mac")) p.remove("mac"); p.end(); }   // apaga endereco antigo salvo
-  ps3Iniciou = ligaBluetooth();
-  if (ps3Iniciou) coexWifi(false);   // antes do Wi-Fi: o endereco do Bluetooth precisa ser trocado primeiro
+  { Preferences p; p.begin("ps3", false); if (p.isKey("mac")) p.remove("mac"); ps3Ativo = p.getBool("liga", false); p.end(); }   // apaga endereco antigo salvo
+  if (ps3Ativo) { ps3Iniciou = ligaBluetooth(); if (ps3Iniciou) coexWifi(false); }
+  else { btErro = "controle de PS3 desligado (ligue na pagina Wi-Fi do tanque)"; Serial.println("[PS3] " + btErro); }   // antes do Wi-Fi: o endereco do Bluetooth precisa ser trocado primeiro
   { uint8_t m[6]; esp_read_mac(m, ESP_MAC_BT);
     Serial.printf("[TANQUE] controle PS3: Bluetooth %s, endereco do tanque %02x:%02x:%02x:%02x:%02x:%02x (o controle precisa ter gravado %s)\n",
                   ps3Iniciou ? "ligado" : "FALHOU", m[0], m[1], m[2], m[3], m[4], m[5], ps3Mac.c_str()); }
@@ -2610,11 +2616,17 @@ void setup() {
   udpAcha.begin(PORTA_ACHA);
 #if USA_PS3
   server.on("/ps3", []() {    // ?mac=XX:XX:XX:XX:XX:XX troca o endereco que o tanque usa para o controle (reinicia)
+    if (server.hasArg("liga")) {   // liga/desliga o controle de PS3 (reinicia o tanque)
+      bool l = server.arg("liga") == "1";
+      Preferences p; p.begin("ps3", false); p.putBool("liga", l); p.end();
+      server.send(200, "application/json", String("{\"ok\":1,\"ativo\":") + (l ? 1 : 0) + ",\"reinicia\":1}");
+      delay(300); ESP.restart();
+    }
     if (server.hasArg("mac")) {
       server.send(400, "application/json", "{\"erro\":\"o endereco do tanque e fixo: " + ps3Mac + "\"}"); return;
     }
     uint8_t m[6]; esp_read_mac(m, ESP_MAC_BT); char bt[18]; snprintf(bt, sizeof(bt), "%02x:%02x:%02x:%02x:%02x:%02x", m[0], m[1], m[2], m[3], m[4], m[5]);
-    String j = "{\"mac\":\"" + ps3Mac + "\",\"bt\":\"" + String(bt) + "\",\"iniciou\":" + String(ps3Iniciou ? 1 : 0) + ",\"ligado\":" + String(Ps3.isConnected() ? 1 : 0) + ",\"erro\":\"" + btErro + "\"}";
+    String j = "{\"ativo\":" + String(ps3Ativo ? 1 : 0) + ",\"mac\":\"" + ps3Mac + "\",\"bt\":\"" + String(bt) + "\",\"iniciou\":" + String(ps3Iniciou ? 1 : 0) + ",\"ligado\":" + String(Ps3.isConnected() ? 1 : 0) + ",\"erro\":\"" + btErro + "\"}";
     server.send(200, "application/json", j);
   });
 #endif
