@@ -13,6 +13,17 @@
    3. Na primeira vez, toque na engrenagem e faca a calibracao guiada (6 etapas).
       Tudo e salvo sozinho no tanque e continua valendo ao religar.
 
+  CONTROLE DE PS3 (Bluetooth direto no ESP32)
+   - Biblioteca: "PS3 Controller Host" (Jeffrey van Pernis) no Gerenciador de Bibliotecas.
+   - Ferramentas > Partition Scheme > "Huge APP (3MB No OTA/1MB SPIFFS)" (o Bluetooth ocupa bastante espaco).
+   - Uma vez so: ligue o controle no PC pelo cabo USB, abra o SixaxisPairTool e grave o endereco
+     do PS3_MAC abaixo (01:02:03:04:05:06) no campo "Change Master" > Update. Depois aperte o botao PS.
+   - Para desligar o controle no codigo, mude USA_PS3 para 0.
+   Botoes: analogico esquerdo anda | direito sobe/desce a cabeca | R2 turbo | L2 devagar
+           O para tudo | X fala com o amiguinho | quadrado buzina | triangulo foto
+           L1 dancinha | R1 giro 360 | seta esq/dir meia-volta | seta cima troca o modo | seta baixo zigue-zague
+           START jokenpo | SELECT liga/desliga a camera | PS segue voce | L3 centraliza a cabeca | R3 careta
+
   NOVO NA v5 (junto com o app Tanque XiaoZhi)
    - Wi-Fi de casa: a rede "Tanque" continua sempre ligada (para configurar e para usar na rua).
      No app (Configuracoes > Wi-Fi do tanque) ou em http://192.168.4.1/wifi escolha a rede de casa
@@ -45,6 +56,11 @@
 #include <WebServer.h>
 #include <Preferences.h>
 #include <ESPmDNS.h>
+#define USA_PS3 1                                  // 1 = controle de PS3 por Bluetooth; 0 = sem controle
+#if USA_PS3
+#include <Ps3Controller.h>
+const char* PS3_MAC = "01:02:03:04:05:06";        // o mesmo endereco gravado no controle com o SixaxisPairTool
+#endif
 #include <WiFiUdp.h>
 #include <esp_system.h>
 #include <stdarg.h>
@@ -2186,6 +2202,93 @@ void rotaZera() {
 }
 
 // ---------------- setup / loop ----------------
+// ============================================================================ controle de PS3
+// Os botoes que sao do celular (falar, foto, buzina...) viram eventos que o app le na rota /rs.
+char padEv[48] = ""; uint16_t padSeq = 0;
+void padEvento(const char* e) {
+  padSeq++;
+  size_t n = strlen(padEv);
+  if (n + strlen(e) + 2 >= sizeof(padEv)) { padEv[0] = 0; n = 0; }
+  if (n) strcat(padEv, ",");
+  strcat(padEv, e);
+}
+#if USA_PS3
+volatile bool padNovo = false;
+volatile int8_t padLX = 0, padLY = 0, padRX = 0, padRY = 0;
+volatile uint8_t padL2 = 0, padR2 = 0;
+volatile uint32_t padBotoes = 0;          // bits dos botoes que acabaram de ser apertados (tratados no loop)
+bool padLigado = false; uint32_t padUlt = 0;
+enum { B_X, B_O, B_QUAD, B_TRI, B_L1, B_R1, B_ESQ, B_DIR, B_CIMA, B_BAIXO, B_START, B_SELECT, B_PS, B_L3, B_R3 };
+void aoPs3() {   // roda na tarefa do Bluetooth: so guarda os valores
+  padLX = Ps3.data.analog.stick.lx; padLY = Ps3.data.analog.stick.ly;
+  padRX = Ps3.data.analog.stick.rx; padRY = Ps3.data.analog.stick.ry;
+  padL2 = Ps3.data.analog.button.l2; padR2 = Ps3.data.analog.button.r2;
+  uint32_t b = 0;
+  if (Ps3.event.button_down.cross) b |= 1 << B_X;
+  if (Ps3.event.button_down.circle) b |= 1 << B_O;
+  if (Ps3.event.button_down.square) b |= 1 << B_QUAD;
+  if (Ps3.event.button_down.triangle) b |= 1 << B_TRI;
+  if (Ps3.event.button_down.l1) b |= 1 << B_L1;
+  if (Ps3.event.button_down.r1) b |= 1 << B_R1;
+  if (Ps3.event.button_down.left) b |= 1 << B_ESQ;
+  if (Ps3.event.button_down.right) b |= 1 << B_DIR;
+  if (Ps3.event.button_down.up) b |= 1 << B_CIMA;
+  if (Ps3.event.button_down.down) b |= 1 << B_BAIXO;
+  if (Ps3.event.button_down.start) b |= 1 << B_START;
+  if (Ps3.event.button_down.select) b |= 1 << B_SELECT;
+  if (Ps3.event.button_down.ps) b |= 1 << B_PS;
+  if (Ps3.event.button_down.l3) b |= 1 << B_L3;
+  if (Ps3.event.button_down.r3) b |= 1 << B_R3;
+  padBotoes |= b;
+  padNovo = true;
+}
+void aoConectarPs3() { padLigado = true; Ps3.setPlayer(1); evento("Controle PS3 conectado"); padEvento("conectou"); }
+float zonaMorta(int v) { float f = v / 128.0f; if (fabsf(f) < 0.12f) return 0; return clampf((f - (f > 0 ? 0.12f : -0.12f)) / 0.88f, -1, 1); }
+void cuidaPs3(uint32_t agora) {
+  bool lig = Ps3.isConnected();
+  if (padLigado && !lig) { padLigado = false; evento("Controle PS3 desconectado"); padEvento("desconectou"); joyX = joyY = headY = 0; turboPedido = false; }
+  if (!lig) return;
+  // analogicos: so mandam quando estao fora do centro (ai o celular/app tambem pode dirigir)
+  float x = zonaMorta(padLX), y = -zonaMorta(padLY), hy = -zonaMorta(padRY);
+  bool usando = x != 0 || y != 0 || hy != 0 || padR2 > 40;
+  if (usando) {
+    float f = padL2 > 40 ? 0.5f : 1.0f;                 // L2 = devagar
+    if (modo != MANUAL && (fabsf(x) > 0.2f || fabsf(y) > 0.2f)) { modo = MANUAL; movPara(); subTxt = ""; evento("Modo: Manual (controle)"); }
+    joyX = x * f; joyY = y * f; headY = hy; headX = 0;
+    turboPedido = padR2 > 100;
+    ultComando = agora; ultAtividade = agora; padUlt = agora;
+  } else if (agora - padUlt < 300) { joyX = joyY = headY = 0; turboPedido = false; ultComando = agora; }
+  uint32_t b = padBotoes; padBotoes = 0;
+  if (!b) return;
+  nCmd++; ultAtividade = agora; ultComando = agora;
+  auto tem = [&](int k) { return (b >> k) & 1; };
+  if (tem(B_O)) { jkEst = 0; if (cal.tipo) calPara("controle"); if (modo != MANUAL) paraModo("Controle: para"); movPara(); joyX = joyY = 0; evento("Controle: PARA"); }
+  if (parado) { if (b & ~(1u << B_O)) avisa("Solte o PARAR antes"); }
+  else {
+    if (tem(B_L1)) iniciaManobra(4);
+    if (tem(B_R1)) iniciaManobra(2);
+    if (tem(B_ESQ)) iniciaManobra(0);
+    if (tem(B_DIR)) iniciaManobra(1);
+    if (tem(B_BAIXO)) iniciaManobra(3);
+    if (tem(B_CIMA)) {
+      static const Modo CICLO[] = {EXPLORAR, BRINCAR, SIGA, FUJA, RADAR, MANUAL};
+      static uint8_t i = 0;
+      Modo m = CICLO[i++ % 6];
+      if (m == MANUAL) paraModo("Controle: manual"); else entraModo(m);
+      char e[24]; snprintf(e, sizeof(e), "modo:%d", (int)m); padEvento(e);
+    }
+    if (tem(B_START) && !jkEst) jokenpoInicia(0);
+  }
+  if (tem(B_L3)) centralizaServos();
+  if (tem(B_X)) padEvento("falar");
+  if (tem(B_QUAD)) padEvento("buzina");
+  if (tem(B_TRI)) padEvento("foto");
+  if (tem(B_SELECT)) padEvento("camera");
+  if (tem(B_PS)) padEvento("segue");
+  if (tem(B_R3)) padEvento("careta");
+}
+#endif
+
 // ============================================================================ Wi-Fi de casa
 // A rede "Tanque" fica sempre ligada. Se houver uma rede de casa guardada, o tanque tambem entra nela.
 String wifiSsid, wifiSenha;
@@ -2355,6 +2458,12 @@ void setup() {
   if (wifiSsid.length()) wifiConecta();
   if (MDNS.begin("tanque")) MDNS.addService("http", "tcp", 80);
   udpAcha.begin(PORTA_ACHA);
+#if USA_PS3
+  Ps3.attach(aoPs3);
+  Ps3.attachOnConnect(aoConectarPs3);
+  Ps3.begin(PS3_MAC);
+  Serial.printf("[TANQUE] controle PS3: grave %s no controle (SixaxisPairTool)\n", PS3_MAC);
+#endif
   server.on("/wifi", []() { server.send_P(200, "text/html", PAGINA_WIFI); });
   server.on("/wifi/st", []() { server.send(200, "application/json", wifiEstado()); });
   server.on("/wifi/scan", rotaWifiScan);
@@ -2378,9 +2487,13 @@ void setup() {
   });
   server.on("/rosto", []() { server.send_P(200, "text/html", PAGINA_ROSTO); });
   server.on("/rs", []() {    // estado do rosto para o celular da cabeca (NAO mantem os modos automaticos vivos)
-    char b[240];
-    snprintf(b, sizeof(b), "{\"e\":%d,\"ox\":%.2f,\"ov\":%.2f,\"jk\":%d,\"jr\":%d,\"jj\":%d,\"jres\":%d,\"bat\":%d,\"mb\":%d,\"m\":%d,\"s\":%d,\"p\":%d,\"d\":%.0f,\"de\":%d,\"dd\":%d}",
-             (int)emoAtual, olharM, olharMV, jkEst, (jkEst == 2 || jkEst == 3) ? jkRob : 0, jkJog, jkRes, batPct,
+    char b[320];
+    int pl = 0;
+#if USA_PS3
+    pl = padLigado;
+#endif
+    snprintf(b, sizeof(b), "{\"pad\":%d,\"pe\":%u,\"pk\":\"%s\",\"e\":%d,\"ox\":%.2f,\"ov\":%.2f,\"jk\":%d,\"jr\":%d,\"jj\":%d,\"jres\":%d,\"bat\":%d,\"mb\":%d,\"m\":%d,\"s\":%d,\"p\":%d,\"d\":%.0f,\"de\":%d,\"dd\":%d}",
+             pl, padSeq, padEv, (int)emoAtual, olharM, olharMV, jkEst, (jkEst == 2 || jkEst == 3) ? jkRob : 0, jkJog, jkRes, batPct,
              (int)((int32_t)(millis() - batMostraAte) < 0), (int)modo, sensorOk, parado, dist, ladoE.duty, ladoD.duty);
     server.send(200, "application/json", b);
   });
@@ -2443,6 +2556,9 @@ void loop() {
   cuidaAcha();
   uint32_t agora = millis();
   wifiCuida(agora);
+#if USA_PS3
+  cuidaPs3(agora);
+#endif
   uint32_t passo = agora - ultLoop;
   float dt = clampf(passo / 1000.0f, 0.001f, 0.1f);
   ultLoop = agora;
