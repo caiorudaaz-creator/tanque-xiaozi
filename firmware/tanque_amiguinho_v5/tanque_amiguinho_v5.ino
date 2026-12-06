@@ -2248,6 +2248,7 @@ void cuidaPs3(uint32_t agora) {
   bool lig = Ps3.isConnected();
   if (padLigado && !lig) { padLigado = false; evento("Controle PS3 desconectado"); padEvento("desconectou"); joyX = joyY = headY = 0; turboPedido = false; }
   if (!lig) return;
+  if (modo != MANUAL) ultComando = agora;     // controle ligado = alguem cuidando: os modos automaticos continuam
   // analogicos: so mandam quando estao fora do centro (ai o celular/app tambem pode dirigir)
   float x = zonaMorta(padLX), y = -zonaMorta(padLY), hy = -zonaMorta(padRY);
   bool usando = x != 0 || y != 0 || hy != 0 || padR2 > 40;

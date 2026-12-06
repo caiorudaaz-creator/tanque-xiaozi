@@ -1317,6 +1317,28 @@ async function testaTanque() { try { await tankGet('/rs'); } catch (e) { } }
 const tqOlhar = { x: 0, v: 0, ate: 0 };
 let ultEmoTq = -1, tqUlt = null;
 const EMO_DO_TANQUE = ['normal', 'feliz', 'triste', 'surpresa', 'bravo', 'sono', 'amor', 'assustado', 'rindo', 'piscadinha', 'cansado'];
+// ---- controle de PS3 ligado no tanque: os botoes do celular chegam como eventos em /rs
+let padSeq = null, padLig = null;
+const NOME_MODO_TQ = ['manual', 'explorar', 'siga', 'vai e volta', 'radar', 'fuja', 'brincar'];
+function controlePad(j) {
+  if (padLig !== !!j.pad) { if (padLig !== null || j.pad) balao(j.pad ? 'Controle conectado 🎮' : 'Controle desligado'); padLig = !!j.pad; }
+  if (padSeq === null) { padSeq = j.pe; return; }
+  const novos = (j.pe - padSeq + 65536) % 65536; padSeq = j.pe;
+  if (!novos) return;
+  const ev = String(j.pk || '').split(',').filter(Boolean).slice(-Math.min(novos, 6));
+  for (const e of ev) botaoPad(e);
+}
+function botaoPad(e) {
+  log('controle:', e);
+  if (window.bebe && bebe.ativo) return;
+  if (e === 'falar') $('mic').click();
+  else if (e === 'buzina') { reage('rindo', 1500, false); som(sorteia(['risada', 'feliz', 'oi', 'tonto'])); balao(sorteia(['Bi bi! 🚗', 'Fom fom! 📯', 'Sai da frente! 😆', 'Tô passando!'])); }
+  else if (e === 'foto') { if (window.autonomia) FERRAMENTAS.find(f => f.name === 'self.camera.guardar_foto').run({}).then(r => balao(/guardada/.test(r) ? 'Foto guardada! 📸' : r)).catch(er => balao(String(er.message || er))); }
+  else if (e === 'camera') { if (window.visao) { const lig = visao.ligada; (lig ? Promise.resolve(visao.desliga()) : visao.liga()).then(atualizaBotoesCam); balao(lig ? 'Câmera desligada' : 'Câmera ligada 👀'); } }
+  else if (e === 'segue') { if (window.visao) { if (visao.seguindo) { visao.para(); balao('Parei de seguir'); } else visao.segue().then(() => balao('Vou atrás de você! 🎯')); atualizaBotoesCam(); } }
+  else if (e === 'careta') { const c = sorteia(['rindo', 'surpresa', 'piscadinha', 'tonto', 'bravo', 'amor', 'curioso']); reage(c, 2000, false); som(c === 'tonto' ? 'tonto' : c === 'bravo' ? 'bravo' : 'oi'); }
+  else if (e.startsWith('modo:')) { const m = +e.slice(5); balao('Modo ' + (NOME_MODO_TQ[m] || m) + ' 🤖'); if (m) mantemVivo(); else paraVivo(); }
+}
 async function lerTanque() {
   let prox = 250;
   try {
@@ -1328,6 +1350,7 @@ async function lerTanque() {
       }
       // no modo automatico, mostra as reacoes do proprio tanque (susto com obstaculo etc.)
       ultEmoTq = j.e; tqUlt = j;
+      if (j.pe !== undefined) controlePad(j);
     }
   } catch (e) {
     prox = 5000;
