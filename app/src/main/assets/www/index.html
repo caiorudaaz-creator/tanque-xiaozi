@@ -8,6 +8,7 @@
 :root{--bg:#0B0F14;--card:#151C24;--line:#232C36;--tx:#E6EDF3;--mut:#8B98A5;--ac:#2DD4BF;--wa:#F59E0B;--er:#F87171}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:#000;color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;user-select:none}
+body:not(.ui) #top,body:not(.ui) #vida,body:not(.ui) #bar,body:not(.ui) #cam,body:not(.ui) #sub,body:not(.ui) #balao{display:none!important}
 #face{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
 #top{position:fixed;top:0;left:0;right:0;display:flex;gap:8px;align-items:center;padding:max(10px,env(safe-area-inset-top)) 12px 8px;pointer-events:none}
 .chip{display:flex;align-items:center;gap:6px;background:rgba(21,28,36,.85);border:1px solid var(--line);border-radius:99px;padding:5px 10px;font-size:13px;color:var(--mut)}
@@ -94,6 +95,8 @@ html,body{margin:0;height:100%;background:#000;color:var(--tx);font-family:syste
   <input id="iWake" placeholder="Olá">
   <small>Deixe vazio para ele só ouvir, sem cumprimentar.</small>
   <label><input type="checkbox" id="iCont" style="width:auto"> Conversa contínua (volta a ouvir depois de responder)</label>
+  <label><input type="checkbox" id="iBoca" style="width:auto"> Mostrar boca no rosto</label>
+  <small>Dica: 5 toques rápidos no rosto mostram ou escondem os botões.</small>
   <h2 style="margin-top:18px">Seguir pessoa 🎯</h2>
   <label>Distância mínima do alvo: <b id="vDist"></b></label>
   <input type="range" id="iDist" min="15" max="150" step="5">
@@ -108,6 +111,7 @@ html,body{margin:0;height:100%;background:#000;color:var(--tx);font-family:syste
   <div id="log"></div>
 </div></div>
 
+<script src="olhos.js"></script>
 <script src="app.js"></script>
 <script type="module" src="visao.js"></script>
 </body>

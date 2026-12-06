@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.1.0';
+const VERSAO = '1.2.0';
 const OTA_PADRAO = 'https://api.tenclass.com/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -32,7 +32,7 @@ function tankGet(caminho) {
 }
 
 // ---------------------------------------------------------------- ajustes
-const cfg = Object.assign({ tq: '192.168.4.1', ota: OTA_PADRAO, wake: 'Olá', cont: true, distMin: 40, velSegue: 55, camInv: false, camCabeca: true, camLiga: false }, JSON.parse(localStorage.getItem('cfg') || '{}'));
+const cfg = Object.assign({ tq: '192.168.4.1', ota: OTA_PADRAO, wake: 'Olá', cont: true, distMin: 40, velSegue: 55, camInv: false, camCabeca: true, camLiga: false, boca: false }, JSON.parse(localStorage.getItem('cfg') || '{}'));
 window.cfg = cfg;
 function salvaCfg() { localStorage.setItem('cfg', JSON.stringify(cfg)); }
 let ids = JSON.parse(NV.ids());   // {mac, uuid} gerados uma vez e guardados no celular
@@ -60,38 +60,23 @@ let tqOk = null;
 function marcaTanque(ok) { if (ok !== tqOk) { tqOk = ok; chip('cTq', ok ? 'ok' : 'er', ok ? 'Tanque' : 'Tanque fora'); } }
 
 // ---------------------------------------------------------------- rosto na tela
-const EMOCOES = {
-  // nome: [olho alto (0..1), sobrancelha (-1 brava, +1 triste), boca (-1 triste .. +1 sorriso), cor, numero da expressao no tanque]
-  normal:    [1.0,  0,    0.25, '#2DD4BF', 0],
-  feliz:     [0.85, 0,    0.9,  '#34D399', 1],
-  triste:    [0.8,  1,   -0.7,  '#60A5FA', 2],
-  surpresa:  [1.25, 0,    0,    '#FBBF24', 3],
-  bravo:     [0.7, -1,   -0.5,  '#F87171', 4],
-  sono:      [0.2,  0,    0,    '#A78BFA', 5],
-  amor:      [1.0,  0,    0.8,  '#F472B6', 6],
-  assustado: [1.3,  0.7, -0.3,  '#FCD34D', 7],
-  rindo:     [0.35, 0,    1,    '#34D399', 8],
-  piscadinha:[1.0,  0,    0.7,  '#2DD4BF', 9],
-  cansado:   [0.45, 0.5, -0.2,  '#94A3B8', 10],
-  tonto:     [1.0,  0,   -0.1,  '#C084FC', 3],
-  dormindo:  [0.05, 0,    0,    '#818CF8', 5],
-};
+// as expressoes (olhos quadrados) ficam em olhos.js: EMOCOES e desenhaOlhos()
 // emocoes que o XiaoZhi manda na mensagem "llm" -> emocao do rosto
 const DE_XIAOZHI = {
   neutral: 'normal', happy: 'feliz', laughing: 'rindo', funny: 'rindo', sad: 'triste', angry: 'bravo',
   crying: 'triste', loving: 'amor', embarrassed: 'assustado', surprised: 'surpresa', shocked: 'surpresa',
-  thinking: 'normal', winking: 'piscadinha', cool: 'piscadinha', relaxed: 'feliz', delicious: 'feliz',
+  thinking: 'curioso', winking: 'piscadinha', cool: 'piscadinha', relaxed: 'feliz', delicious: 'feliz',
   kissy: 'amor', confident: 'feliz', sleepy: 'sono', silly: 'rindo', confused: 'tonto',
 };
-const rosto = { emo: 'normal', alvo: EMOCOES.normal.slice(), atual: EMOCOES.normal.slice(), boca: 0, pisca: 0, proxPisca: 0,
-  olhar: 0, alvoOlhar: 0, olharY: 0, alvoOlharY: 0, ate: 0, comendoAte: 0, pulo: 0, toque: null, inclina: 0, inclinaAlvo: 0, proxCuriosa: 0, olhoMaior: 0 };
+const rosto = { emo: 'normal', alvo: EMOCOES.normal.p.slice(), atual: EMOCOES.normal.p.slice(), boca: 0, pisca: 0, proxPisca: 0,
+  olhar: 0, alvoOlhar: 0, olharY: 0, alvoOlharY: 0, ate: 0, comendoAte: 0, pulo: 0, toque: null, inclina: 0, inclinaAlvo: 0, proxCuriosa: 0, olhoMaior: 0, olhoMaiorAlvo: 0 };
 let emoTanqueEnviada = -2, emoTanqueT = 0;
 function mostra(nome) {
   if (!EMOCOES[nome]) nome = 'normal';
-  rosto.emo = nome; rosto.alvo = EMOCOES[nome].slice();
+  rosto.emo = nome; rosto.alvo = EMOCOES[nome].p.slice();
 }
 function mandaTanque(nome, forca) {
-  const v = EMOCOES[nome][4];
+  const v = EMOCOES[nome].t;
   if (forca || v !== emoTanqueEnviada || Date.now() - emoTanqueT > 8000) {
     if (!forca && Date.now() - emoTanqueT < 1200) return;   // nao entope o ESP32
     emoTanqueEnviada = v; emoTanqueT = Date.now();
@@ -110,91 +95,32 @@ function ajustaTela() { const d = window.devicePixelRatio || 1; cv.width = inner
 addEventListener('resize', ajustaTela); ajustaTela();
 function cor(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
 function geometria() {
-  const W = innerWidth, H = innerHeight, s = Math.min(W * 0.62, H * 1.05);
-  return { W, H, s, cx: W / 2, cy: H * 0.44 };
+  const W = innerWidth, H = innerHeight, s = Math.min(W * 0.6, H * 1.1);
+  return { W, H, s, cx: W / 2, cy: H * 0.48 };
 }
 function desenha(t) {
   const { W, H, s, cx } = geometria(), A = rosto.atual, B = rosto.alvo, agora = Date.now();
   if (rosto.ate && agora > rosto.ate) { rosto.ate = 0; mostra(pet.humor()); }
-  for (let i = 0; i < 3; i++) A[i] += (B[i] - A[i]) * 0.15;
-  A[3] = B[3];
+  for (let i = 0; i < A.length; i++) A[i] += (B[i] - A[i]) * 0.18;
   const dorme = rosto.emo === 'dormindo';
   if (!dorme && t > rosto.proxPisca) { rosto.pisca = 1; rosto.proxPisca = t + 2500 + Math.random() * 3500; }
   rosto.pisca = Math.max(0, rosto.pisca - 0.12);
   curiosidade(t, dorme);
   rosto.inclina += (rosto.inclinaAlvo - rosto.inclina) * 0.08;
+  rosto.olhoMaior += (rosto.olhoMaiorAlvo - rosto.olhoMaior) * 0.1;
   rosto.olhar += (rosto.alvoOlhar - rosto.olhar) * 0.12;
   rosto.olharY += (rosto.alvoOlharY - rosto.olharY) * 0.12;
   rosto.pulo *= 0.9;
-  let nivel = audioSaida.nivel();
-  if (agora < rosto.comendoAte) nivel = Math.abs(Math.sin(t / 110)) * 0.35;
+  const nivel = audioSaida.nivel();
   rosto.boca += (nivel - rosto.boca) * 0.4;
-  const cy = H * 0.44 - Math.abs(Math.sin(t / 90)) * rosto.pulo * s * 0.12 + (dorme ? Math.sin(t / 900) * s * 0.01 : 0);
-
+  const cy = H * 0.48 - Math.abs(Math.sin(t / 90)) * rosto.pulo * s * 0.12 + (dorme ? Math.sin(t / 900) * s * 0.01 : 0)
+           + (agora < rosto.comendoAte ? Math.abs(Math.sin(t / 110)) * s * 0.025 : 0);   // mastigando: balanca
   g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
-  g.save(); g.translate(cx, cy); g.rotate(rosto.inclina); g.translate(-cx, -cy);
-  const c = A[3];
-  const ow = s * 0.2, oh0 = s * 0.26 * A[0];
   const fechado = rosto.pisca > 0 ? 1 - Math.abs(rosto.pisca * 2 - 1) : 0;
-  g.shadowColor = cor(c, 0.7); g.shadowBlur = s * 0.05; g.fillStyle = c; g.strokeStyle = c; g.lineCap = 'round';
-  for (const lado of [-1, 1]) {
-    const ex = cx + lado * s * 0.24 + rosto.olhar * s * 0.1, ey = cy + rosto.olharY * s * 0.08;
-    let oh = Math.max(s * 0.02, oh0 * (1 - fechado) * (1 + (lado === 1 ? rosto.olhoMaior : -rosto.olhoMaior * 0.5)));
-    if (rosto.emo === 'piscadinha' && lado === 1) oh = s * 0.02;
-    g.lineWidth = s * 0.045;
-    if (dorme || rosto.emo === 'sono' && A[0] < 0.3) {
-      g.beginPath(); g.arc(ex, ey - ow * 0.35, ow * 0.5, Math.PI * 0.2, Math.PI * 0.8); g.stroke();   // olho fechado
-    } else if (rosto.emo === 'rindo' || rosto.emo === 'feliz' && A[0] < 0.9) {
-      g.beginPath(); g.arc(ex, ey + ow * 0.3, ow * 0.55, Math.PI * 1.15, Math.PI * 1.85); g.stroke();  // ^ ^
-    } else if (rosto.emo === 'amor') {
-      coracao(ex, ey, ow * (0.62 + Math.sin(t / 150) * 0.05));
-    } else if (rosto.emo === 'tonto') {
-      g.lineWidth = s * 0.025; g.beginPath();
-      for (let a = 0; a < 14; a += 0.2) { const r = a * ow * 0.04, ang = a + lado * t / 150; g.lineTo(ex + Math.cos(ang) * r, ey + Math.sin(ang) * r); }
-      g.stroke();
-    } else if (rosto.emo === 'bravo') {
-      rr(ex - ow / 2, ey - oh / 2, ow, oh, Math.min(ow, oh) * 0.45); g.fill();
-      g.save(); g.shadowBlur = 0; g.fillStyle = '#000'; g.beginPath();          // tampa de cima inclinada
-      g.moveTo(ex - ow, ey - oh); g.lineTo(ex + ow, ey - oh);
-      g.lineTo(ex + ow, ey - oh / 2 + (lado > 0 ? oh * 0.55 : 0)); g.lineTo(ex - ow, ey - oh / 2 + (lado < 0 ? oh * 0.55 : 0)); g.fill(); g.restore();
-    } else {
-      rr(ex - ow / 2, ey - oh / 2, ow, oh, Math.min(ow, oh) * 0.45); g.fill();
-      if (A[1] > 0.3) {   // triste: tampa caindo para fora
-        g.save(); g.shadowBlur = 0; g.fillStyle = '#000'; g.beginPath();
-        g.moveTo(ex - ow, ey - oh); g.lineTo(ex + ow, ey - oh);
-        g.lineTo(ex + ow, ey - oh / 2 + (lado > 0 ? oh * 0.35 * A[1] : 0)); g.lineTo(ex - ow, ey - oh / 2 + (lado < 0 ? oh * 0.35 * A[1] : 0)); g.fill(); g.restore();
-      }
-    }
-  }
-  // bochechas quando esta feliz ou ganhando carinho
-  if (rosto.emo === 'amor' || rosto.emo === 'rindo' || rosto.emo === 'feliz') {
-    g.save(); g.shadowBlur = 0; g.fillStyle = 'rgba(244,114,182,.35)';
-    for (const lado of [-1, 1]) { g.beginPath(); g.ellipse(cx + lado * s * 0.4, cy + s * 0.17, s * 0.06, s * 0.035, 0, 0, 7); g.fill(); }
-    g.restore();
-  }
-  // boca: curva conforme a emocao, abre com a voz ou mastigando
-  const mw = s * 0.24, my = cy + s * 0.3, cur = A[2] * s * 0.07, abre = Math.min(1, rosto.boca * 3) * s * 0.12;
-  g.lineWidth = s * 0.03; g.beginPath();
-  if (rosto.emo === 'surpresa' || rosto.emo === 'assustado') { g.ellipse(cx, my + s * 0.02, s * 0.04, s * 0.05 + abre * 0.4, 0, 0, 7); g.stroke(); }
-  else if (dorme) { g.ellipse(cx, my, s * 0.025 + Math.sin(t / 900) * s * 0.008, s * 0.02, 0, 0, 7); g.stroke(); }
-  else {
-    g.moveTo(cx - mw / 2, my); g.quadraticCurveTo(cx, my + cur * 2, cx + mw / 2, my);
-    if (abre > s * 0.01) { g.quadraticCurveTo(cx, my + cur * 2 + abre * 2, cx - mw / 2, my); g.fillStyle = cor(c, 0.85); g.fill(); }
-    g.stroke();
-  }
-  g.shadowBlur = 0;
-  g.restore();
-  if (dorme) {   // Zzz subindo
-    g.fillStyle = cor(c, 0.8);
-    for (let i = 0; i < 3; i++) {
-      const f = ((t / 2200) + i / 3) % 1;
-      g.globalAlpha = 1 - f; g.font = `bold ${Math.round(s * (0.06 + i * 0.02))}px system-ui`;
-      g.fillText('Z', cx + s * 0.38 + f * s * 0.15, cy - s * 0.15 - f * s * 0.3);
-    }
-    g.globalAlpha = 1;
-  }
-  // indicador de escuta: anel suave embaixo
-  if (estado === 'ouvindo') { g.fillStyle = cor('#2DD4BF', 0.25 + micNivel * 2); g.beginPath(); g.arc(cx, H - 30, 5 + micNivel * 90, 0, 7); g.fill(); }
+  desenhaOlhos(g, cx, cy, s, { emo: rosto.emo, P: A, B: EMOCOES[rosto.emo].b, cor: EMOCOES[rosto.emo].c, olhar: rosto.olhar, olharY: rosto.olharY,
+    fechado, t, nivel: rosto.boca, olhoMaior: rosto.olhoMaior, inclina: rosto.inclina, boca: cfg.boca, comendo: agora < rosto.comendoAte });
+  // escutando: os olhos ganham um contorno fino
+  if (estado === 'ouvindo' && uiVisivel) { g.fillStyle = cor('#2DD4BF', 0.25 + micNivel * 2); g.beginPath(); g.arc(cx, H - 22, 4 + micNivel * 60, 0, 7); g.fill(); }
   requestAnimationFrame(desenha);
 }
 // olhar curioso: espia para os lados, inclina a cabeca, pisca duas vezes, levanta um olho
@@ -211,15 +137,13 @@ function curiosidade(t, dorme) {
     setTimeout(() => { if (livre()) { rosto.alvoOlhar = 0; rosto.alvoOlharY = 0; } }, 1700);
   }
   else if (r < 0.65) {  // inclina a cabeca, curioso, com um olho maior
-    rosto.inclinaAlvo = sorteia([-0.14, 0.14]); rosto.olhoMaior = 0.18; rosto.alvoOlharY = -0.3;
-    setTimeout(() => { rosto.inclinaAlvo = 0; rosto.olhoMaior = 0; rosto.alvoOlharY = 0; }, 1600);
+    rosto.inclinaAlvo = sorteia([-0.14, 0.14]); rosto.olhoMaiorAlvo = 0.18; rosto.alvoOlharY = -0.3;
+    setTimeout(() => { rosto.inclinaAlvo = 0; rosto.olhoMaiorAlvo = 0; rosto.alvoOlharY = 0; }, 1600);
   }
   else if (r < 0.8) { rosto.pisca = 1; setTimeout(() => { rosto.pisca = 1; }, 260); }   // piscada dupla
   else if (r < 0.88) { rosto.alvoOlharY = 0.6; rosto.alvoOlhar = (Math.random() - 0.5); setTimeout(() => { if (livre()) rosto.alvoOlharY = 0; }, 1200); }  // olha pro chao
   else { rosto.alvoOlhar = 0; rosto.alvoOlharY = 0; }
 }
-function rr(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
-function coracao(x, y, r) { g.beginPath(); g.moveTo(x, y + r * 0.9); g.bezierCurveTo(x - r * 1.6, y - r * 0.2, x - r * 0.6, y - r * 1.3, x, y - r * 0.4); g.bezierCurveTo(x + r * 0.6, y - r * 1.3, x + r * 1.6, y - r * 0.2, x, y + r * 0.9); g.fill(); }
 
 // ---------------------------------------------------------------- sons de bichinho (feitos na hora, sem arquivos)
 function som(tipo) {
@@ -324,9 +248,9 @@ setInterval(() => {
 // ---------------------------------------------------------------- toques no rosto
 const toques = [];
 function ondeTocou(x, y) {
-  const { s, cx } = geometria(), cy = innerHeight * 0.44;
-  for (const lado of [-1, 1]) if (Math.abs(x - (cx + lado * s * 0.24)) < s * 0.14 && Math.abs(y - cy) < s * 0.18) return 'olho';
-  if (Math.abs(x - cx) < s * 0.18 && Math.abs(y - (cy + s * 0.3)) < s * 0.1) return 'boca';
+  const { s, cx, cy } = geometria();
+  for (const lado of [-1, 1]) if (Math.abs(x - (cx + lado * s * 0.25)) < s * 0.19 && Math.abs(y - cy) < s * 0.2) return 'olho';
+  if (Math.abs(x - cx) < s * 0.18 && Math.abs(y - (cy + s * 0.27)) < s * 0.1) return 'boca';
   if (y < cy - s * 0.2) return 'cabeca';
   return 'rosto';
 }
@@ -338,7 +262,7 @@ cv.addEventListener('pointerdown', e => {
 function segue(e) {
   const { s, cx } = geometria();
   rosto.alvoOlhar = Math.max(-1, Math.min(1, (e.clientX - cx) / (s * 0.8)));
-  rosto.alvoOlharY = Math.max(-1, Math.min(1, (e.clientY - innerHeight * 0.44) / (s * 0.6)));
+  rosto.alvoOlharY = Math.max(-1, Math.min(1, (e.clientY - innerHeight * 0.48) / (s * 0.6)));
 }
 cv.addEventListener('pointermove', e => {
   const q = rosto.toque; if (!q) return;
@@ -358,8 +282,7 @@ const soltou = e => {
   if (pet.dormindo) { pet.acorda(true); return; }
   if (dur > 700) { reage('amor', 3000); som('feliz'); balao(sorteia(['Abraço! 🤗', 'Eu gosto de você!'])); pet.ganha('alegria', 8); return; }
   const agora = Date.now(); toques.push(agora); while (toques.length && agora - toques[0] > 2500) toques.shift();
-  if (toques.length >= 7) { toques.length = 0; reage('tonto', 2800); som('tonto'); balao('Tô tontooo… 😵‍💫'); pet.ganha('alegria', -3); return; }
-  if (toques.length >= 4) { reage('bravo', 2000); som('bravo'); balao(sorteia(['Para de cutucar! 😤', 'Ei, assim não!'])); return; }
+  if (toques.length >= 5) { toques.length = 0; mostraUi(!uiVisivel); return; }   // 5 toques rapidos: mostra/esconde os comandos
   const onde = ondeTocou(q.x, q.y);
   if (onde === 'olho') { reage('assustado', 1300); som('susto'); balao(sorteia(['Ai, meu olho! 😣', 'Ui!'])); }
   else if (onde === 'boca') { if (pet.fome < 60) { balao('Tem comida? 🍎'); reage('surpresa', 1500); som('oi'); } else { reage('rindo', 1200); som('risada'); } }
@@ -866,7 +789,7 @@ window.addEventListener('visao-pronta', () => { if (cfg.camLiga) visao.liga().th
 $('bAbre').onclick = () => NV.abreControle('http://' + cfg.tq + '/');
 $('gear').onclick = () => {
   $('iTq').value = cfg.tq; $('iOta').value = cfg.ota; $('iWake').value = cfg.wake; $('iCont').checked = cfg.cont;
-  $('iDist').value = cfg.distMin; $('iVel').value = cfg.velSegue; $('iInv').checked = cfg.camInv; $('iCab').checked = cfg.camCabeca;
+  $('iDist').value = cfg.distMin; $('iVel').value = cfg.velSegue; $('iInv').checked = cfg.camInv; $('iCab').checked = cfg.camCabeca; $('iBoca').checked = cfg.boca;
   $('vDist').textContent = cfg.distMin + ' cm'; $('vVel').textContent = cfg.velSegue + '%';
   $('idTxt').textContent = 'ID deste celular no XiaoZhi: ' + ids.mac + ' · app ' + VERSAO;
   $('log').textContent = linhas.join('\n');
@@ -879,7 +802,7 @@ $('cfgOk').onclick = () => {
   if (ota !== cfg.ota) { wsUrl = ''; }
   cfg.tq = $('iTq').value.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '') || '192.168.4.1';
   cfg.ota = ota; cfg.wake = $('iWake').value.trim(); cfg.cont = $('iCont').checked;
-  cfg.distMin = +$('iDist').value; cfg.velSegue = +$('iVel').value; cfg.camInv = $('iInv').checked; cfg.camCabeca = $('iCab').checked;
+  cfg.distMin = +$('iDist').value; cfg.velSegue = +$('iVel').value; cfg.camInv = $('iInv').checked; cfg.camCabeca = $('iCab').checked; cfg.boca = $('iBoca').checked;
   salvaCfg(); fechaCfg(); testaTanque();
 };
 $('cfgTeste').onclick = async () => {
@@ -896,5 +819,17 @@ async function testaTanque() { try { await tankGet('/rs'); } catch (e) { } }
 setInterval(() => { if (!vivoTimer && !movendo) testaTanque(); }, 5000);
 testaTanque();
 chip('cXz', '', 'XiaoZhi');
+// tela limpa: so os olhos. 5 toques rapidos no rosto mostram os comandos; somem sozinhos depois de 30 s
+let uiVisivel = false, uiT = 0;
+function mostraUi(v) {
+  uiVisivel = v; document.body.classList.toggle('ui', v);
+  clearTimeout(uiT); if (v) uiT = setTimeout(escondeUiSeQuieto, 30000);
+  if (v) som('oi');
+}
+function escondeUiSeQuieto() {
+  if ($('sCfg').classList.contains('vis') || $('sAt').classList.contains('vis')) { uiT = setTimeout(escondeUiSeQuieto, 30000); return; }
+  mostraUi(false);
+}
+document.addEventListener('pointerdown', e => { if (uiVisivel && e.target !== cv) { clearTimeout(uiT); uiT = setTimeout(escondeUiSeQuieto, 30000); } }, true);
 requestAnimationFrame(desenha);
 log('app pronto. ID', ids.mac);
