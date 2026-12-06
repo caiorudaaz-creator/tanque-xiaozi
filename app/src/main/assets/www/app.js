@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.2.1';
+const VERSAO = '1.3.0';
 const OTA_PADRAO = 'https://api.tenclass.com/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -32,7 +32,7 @@ function tankGet(caminho) {
 }
 
 // ---------------------------------------------------------------- ajustes
-const cfg = Object.assign({ tq: '192.168.4.1', ota: OTA_PADRAO, wake: 'Olá', cont: true, distMin: 40, velSegue: 55, camInv: false, camCabeca: true, camLiga: false, boca: false }, JSON.parse(localStorage.getItem('cfg') || '{}'));
+const cfg = Object.assign({ tq: '192.168.4.1', ota: OTA_PADRAO, wake: 'Olá', cont: true, distMin: 40, velSegue: 55, camInv: false, camCabeca: true, camLiga: false, boca: false, autoConecta: true, sempreOuve: true }, JSON.parse(localStorage.getItem('cfg') || '{}'));
 window.cfg = cfg;
 function salvaCfg() { localStorage.setItem('cfg', JSON.stringify(cfg)); }
 let ids = JSON.parse(NV.ids());   // {mac, uuid} gerados uma vez e guardados no celular
@@ -210,12 +210,14 @@ pet.come = () => {
   return 'comeu, agora a barriga está ' + Math.round(pet.fome) + '% cheia';
 };
 pet.dorme = () => {
+  if (estado !== 'parado') setTimeout(() => { ws.fecha(); vaiPara('parado'); }, 4000);   // deixa ele dizer boa noite
   pet.dormindo = true; pet.salva(); pet.barras(); som('bocejo'); balao('Boa noite… 😴');
   mostra('dormindo'); rosto.ate = 0; mandaTanque('sono', true);
   return 'foi dormir';
 };
 pet.acorda = (bravo) => {
   pet.dormindo = false; pet.salva(); pet.barras();
+  if (cfg.autoConecta && !usuarioParou && estado === 'parado') setTimeout(() => { if (estado === 'parado') comeca(); }, 1500);
   if (bravo) { reage('bravo', 2200); som('bravo'); balao('Ei! Eu tava dormindo! 😠'); pet.ganha('alegria', -5); }
   else { reage('surpresa', 1200); som('oi'); }
   return 'acordou';
@@ -421,8 +423,10 @@ const ws = {
       log('conexao fechada:', tipo, dado || '');
       if (tipo === 'error' && /401|403/.test(dado || '')) { chip('cXz', 'er', 'XiaoZhi: precisa ativar'); }
       else chip('cXz', era ? '' : 'er', era ? 'XiaoZhi' : 'XiaoZhi: erro');
-      if (tipo === 'error' && !era) legenda('', 'Não consegui falar com o XiaoZhi. Veja se o 4G está ligado.');
+      if (tipo === 'error' && !era) legenda('', 'Não consegui falar com o XiaoZhi. Vou tentar de novo sozinho.');
+      if (/401|403/.test(dado || '')) wsUrl = '';          // credencial velha: pede de novo no OTA
       vaiPara('parado');
+      agendaReconexao();
     }
   },
 };
@@ -502,21 +506,31 @@ async function ativa(at, headers) {
 function cancelaAtivacao() { ativando = false; $('sAt').classList.remove('vis'); vaiPara('parado'); }
 const espera = ms => new Promise(r => setTimeout(r, ms));
 
+// conexao automatica: o app liga no XiaoZhi sozinho (com ou sem o tanque) e reconecta quando cai
+let usuarioParou = false, tentativas = 0, reconT = 0;
+function agendaReconexao() {
+  clearTimeout(reconT);
+  if (!cfg.sempreOuve || usuarioParou || ativando || pet.dormindo) return;
+  const ms = Math.min(60000, 2000 * Math.pow(2, tentativas)); tentativas++;
+  log('reconectando em ' + Math.round(ms / 1000) + ' s');
+  reconT = setTimeout(() => { if (estado === 'parado' && !usuarioParou && !pet.dormindo) comeca(); }, ms);
+}
 async function comeca() {
+  clearTimeout(reconT);
   vaiPara('conectando');
   try {
     if (!window.AudioEncoder || !window.AudioDecoder) throw new Error('Este celular não tem o codificador de áudio. Atualize o "Android System WebView" e o Chrome na Play Store.');
     audioSaida.inicia();
     await mic.inicia();
-    if (!await configuraServidor(false)) { vaiPara('parado'); return; }
+    if (!await configuraServidor(false)) { vaiPara('parado'); agendaReconexao(); return; }
     const h = { 'Protocol-Version': '1', 'Device-Id': ids.mac, 'Client-Id': ids.uuid };
     if (wsToken) h.Authorization = wsToken.includes(' ') ? wsToken : 'Bearer ' + wsToken;
     log('conectando', wsUrl);
     ws.abre(wsUrl, h);
     clearTimeout(helloTimer);
-    helloTimer = setTimeout(() => { if (estado === 'conectando') { log('sem resposta do servidor'); legenda('', 'O XiaoZhi não respondeu. Tente de novo.'); ws.fecha(); vaiPara('parado'); } }, 12000);
+    helloTimer = setTimeout(() => { if (estado === 'conectando') { log('sem resposta do servidor'); legenda('', 'O XiaoZhi não respondeu. Tentando de novo…'); ws.fecha(); vaiPara('parado'); agendaReconexao(); } }, 12000);
   } catch (e) {
-    log('erro', String(e)); legenda('', String(e.message || e)); vaiPara('parado');
+    log('erro', String(e)); legenda('', String(e.message || e)); vaiPara('parado'); agendaReconexao();
   }
 }
 function aoAbrir() {
@@ -540,7 +554,7 @@ function aoTexto(s) {
       clearTimeout(helloTimer);
       sessao = m.session_id || '';
       audioSaida.config((m.audio_params && m.audio_params.sample_rate) || 24000);
-      log('conectado, sessão', sessao);
+      log('conectado, sessão', sessao); tentativas = 0;
       chip('cXz', 'ok', 'XiaoZhi');
       if (cfg.wake) msg({ type: 'listen', state: 'detect', text: cfg.wake });
       comecaOuvir();
@@ -747,11 +761,11 @@ async function estadoTanque() {
 // ---------------------------------------------------------------- botoes
 $('mic').onclick = () => {
   audioSaida.inicia();
-  if (estado === 'parado') { if (pet.dormindo) pet.acorda(false); comeca(); }
+  if (estado === 'parado') { usuarioParou = false; tentativas = 0; if (pet.dormindo) pet.acorda(false); comeca(); }
   else if (estado === 'falando') { msg({ type: 'abort', reason: 'wake_word_detected' }); audioSaida.para(); comecaOuvir(); }
   else if (estado === 'ouvindo') {
     if (!cfg.cont) { msg({ type: 'listen', state: 'stop' }); mic.envia = false; $('mic').textContent = 'Pensando'; }
-    else { msg({ type: 'abort' }); ws.fecha(); vaiPara('parado'); }
+    else { usuarioParou = true; clearTimeout(reconT); msg({ type: 'abort' }); ws.fecha(); vaiPara('parado'); balao('Parei de ouvir. Toque em Falar para voltar.'); }
   }
 };
 $('bPara').onclick = () => { if (window.visao) visao.para(); atualizaBotoesCam(); parar().catch(e => legenda('', String(e.message || e))); };
@@ -789,7 +803,7 @@ window.addEventListener('visao-pronta', () => { if (cfg.camLiga) visao.liga().th
 $('bAbre').onclick = () => NV.abreControle('http://' + cfg.tq + '/');
 $('gear').onclick = () => {
   $('iTq').value = cfg.tq; $('iOta').value = cfg.ota; $('iWake').value = cfg.wake; $('iCont').checked = cfg.cont;
-  $('iDist').value = cfg.distMin; $('iVel').value = cfg.velSegue; $('iInv').checked = cfg.camInv; $('iCab').checked = cfg.camCabeca; $('iBoca').checked = cfg.boca;
+  $('iDist').value = cfg.distMin; $('iVel').value = cfg.velSegue; $('iInv').checked = cfg.camInv; $('iCab').checked = cfg.camCabeca; $('iBoca').checked = cfg.boca; $('iAuto').checked = cfg.autoConecta; $('iSempre').checked = cfg.sempreOuve;
   $('vDist').textContent = cfg.distMin + ' cm'; $('vVel').textContent = cfg.velSegue + '%';
   $('idTxt').textContent = 'ID deste celular no XiaoZhi: ' + ids.mac + ' · app ' + VERSAO;
   $('log').textContent = linhas.join('\n');
@@ -802,7 +816,7 @@ $('cfgOk').onclick = () => {
   if (ota !== cfg.ota) { wsUrl = ''; }
   cfg.tq = $('iTq').value.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '') || '192.168.4.1';
   cfg.ota = ota; cfg.wake = $('iWake').value.trim(); cfg.cont = $('iCont').checked;
-  cfg.distMin = +$('iDist').value; cfg.velSegue = +$('iVel').value; cfg.camInv = $('iInv').checked; cfg.camCabeca = $('iCab').checked; cfg.boca = $('iBoca').checked;
+  cfg.distMin = +$('iDist').value; cfg.velSegue = +$('iVel').value; cfg.camInv = $('iInv').checked; cfg.camCabeca = $('iCab').checked; cfg.boca = $('iBoca').checked; cfg.autoConecta = $('iAuto').checked; cfg.sempreOuve = $('iSempre').checked;
   salvaCfg(); fechaCfg(); testaTanque();
 };
 $('cfgTeste').onclick = async () => {
@@ -837,5 +851,6 @@ function escondeUiSeQuieto() {
   mostraUi(false);
 }
 document.addEventListener('pointerdown', e => { if (uiVisivel && e.target !== cv) { clearTimeout(uiT); uiT = setTimeout(escondeUiSeQuieto, 30000); } }, true);
+if (cfg.autoConecta && !pet.dormindo) setTimeout(() => { if (estado === 'parado') comeca(); }, 1500);
 requestAnimationFrame(desenha);
 log('app pronto. ID', ids.mac);
