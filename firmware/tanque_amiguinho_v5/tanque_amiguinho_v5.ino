@@ -15,6 +15,8 @@
 
   CONTROLE DE PS3 (Bluetooth direto no ESP32)
    - Biblioteca: "PS3 Controller Host" (Jeffrey van Pernis) no Gerenciador de Bibliotecas.
+   - Placa ESP32 versao 2.0.17 (Ferramentas > Placa > Gerenciador de Placas > esp32 > escolha 2.0.17 e Instalar):
+     a biblioteca do PS3 ainda nao funciona na versao 3.
    - Ferramentas > Partition Scheme > "Huge APP (3MB No OTA/1MB SPIFFS)" (o Bluetooth ocupa bastante espaco).
    - Uma vez so: ligue o controle no PC pelo cabo USB, abra o SixaxisPairTool e grave o endereco
      do PS3_MAC abaixo (01:02:03:04:05:06) no campo "Change Master" > Update. Depois aperte o botao PS.
