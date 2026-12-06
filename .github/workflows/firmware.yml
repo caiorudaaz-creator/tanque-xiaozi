@@ -12,18 +12,11 @@ jobs:
       - name: Placa ESP32 e bibliotecas
         run: |
           arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
-          arduino-cli core install esp32:esp32 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32@2.0.17 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
           arduino-cli lib install "Adafruit GFX Library" "Adafruit ST7735 and ST7789 Library" "Adafruit NeoPixel" "PS3 Controller Host"
-      - name: Ajusta a biblioteca do PS3 para a placa ESP32 3.x
-        run: |
-          L=~/Arduino/libraries/PS3_Controller_Host
-          sed -i '1i #include "esp_mac.h"' $L/src/ps3.c
-          mkdir -p saida/ps3lib && cp -r $L/* saida/ps3lib/
       - name: Compilar
         run: arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=huge_app --output-dir saida --warnings default firmware/tanque_amiguinho_v5
       - uses: actions/upload-artifact@v4
         with:
           name: firmware-tanque-v5
-          path: |
-            saida/*.bin
-            saida/ps3lib
+          path: saida/*.bin
