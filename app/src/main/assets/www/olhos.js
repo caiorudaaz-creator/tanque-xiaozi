@@ -30,7 +30,9 @@ function desenhaOlhos(g, cx, cy, s, o) {
   g.translate(cx, cy); g.rotate(o.inclina || 0); g.translate(-cx, -cy);
   g.shadowColor = o.cor; g.shadowBlur = s * 0.03; g.fillStyle = o.cor;
   for (const lado of [-1, 1]) {
-    let w = tam * P[0], h = tam * P[1];
+    // pulsar natural: respira devagar parado e pulsa com a voz (dele falando ou da pessoa falando)
+    const resp = o.respira === false ? 1 : 1 + Math.sin(t / 650) * 0.018;
+    let w = tam * P[0] * resp * (1 + voz * 0.05), h = tam * P[1] * resp * (1 + voz * 0.12);
     if (emo === 'amor') { const k = 1 + Math.sin(t / 160) * 0.08; w *= k; h *= k; }
     if (o.olhoMaior) { const k = lado === 1 ? 1 + o.olhoMaior : 1 - o.olhoMaior * 0.4; w *= k; h *= k; }
     const alc = o.alcance === undefined ? 1 : o.alcance;   // quanto os olhos andam pela tela

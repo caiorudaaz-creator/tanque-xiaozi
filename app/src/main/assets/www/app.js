@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.7.1';
+const VERSAO = '1.7.2';
 const OTA_PADRAO = 'https://api.tenclass.net/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -134,7 +134,7 @@ function desenha(t) {
   g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
   const fechado = rosto.pisca > 0 ? 1 - Math.abs(rosto.pisca * 2 - 1) : 0;
   desenhaOlhos(g, cx, cy, s, { emo: rosto.emo, P: A, B: EMOCOES[rosto.emo].b, cor: corOlho(rosto.emo), tam: cfg.olhoTam / 100, alcance: cfg.alcance / 100, olhar: rosto.olhar, olharY: rosto.olharY,
-    fechado, t, nivel: cfg.boca ? rosto.boca : 0, olhoMaior: rosto.olhoMaior, inclina: rosto.inclina, boca: cfg.boca, comendo: agora < rosto.comendoAte });
+    fechado, t, nivel: Math.max(rosto.boca, estado === 'ouvindo' ? Math.min(0.15, micNivel * 0.6) : 0), respira: !dorme, olhoMaior: rosto.olhoMaior, inclina: rosto.inclina, boca: cfg.boca, comendo: agora < rosto.comendoAte });
   // escutando: os olhos ganham um contorno fino
   if (estado === 'ouvindo' && uiVisivel) { g.fillStyle = cor('#2DD4BF', 0.25 + micNivel * 2); g.beginPath(); g.arc(cx, H - 22, 4 + micNivel * 60, 0, 7); g.fill(); }
   requestAnimationFrame(desenha);
