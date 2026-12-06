@@ -27,8 +27,10 @@
            L2 / R2 ajuste fino do alinhamento: se ele puxa pra esquerda aperte R2, se puxa pra direita aperte L2
            (velocidade e alinhamento ficam salvos)
            setas: cima dancinha | baixo zigue-zague | esquerda/direita meia-volta | L3 giro 360 | R3 centraliza a cabeca
-           O para tudo | X fala com o amiguinho | quadrado buzina e careta | triangulo foto
+           O para tudo | X fala com o amiguinho | quadrado liga/desliga o Modo Bebe | triangulo buzina e careta
            START troca o modo automatico | SELECT jokenpo | PS segue voce (liga a camera)
+           Sacudir muito o controle ou girar mais de 3 s sem parar: ele fica tonto (e para um pouquinho).
+           Ir pra frente e pra tras varias vezes em 2 s: ele fica bravo e pede pra parar.
 
   NOVO NA v5 (junto com o app Tanque XiaoZhi)
    - Wi-Fi de casa: a rede "Tanque" continua sempre ligada (para configurar e para usar na rua).
@@ -2222,7 +2224,9 @@ void padEvento(const char* e) {
 volatile bool padNovo = false;
 volatile int8_t padLX = 0, padLY = 0, padRX = 0, padRY = 0;
 volatile uint8_t padL2 = 0, padR2 = 0;
-volatile uint32_t padBotoes = 0;          // bits dos botoes que acabaram de ser apertados (tratados no loop)
+volatile uint32_t padBotoes = 0;
+volatile float padSacode = 0;             // energia do sacolejo (acelerometro do controle)
+volatile int16_t padAx = 0, padAy = 0, padAz = 0;          // bits dos botoes que acabaram de ser apertados (tratados no loop)
 bool padLigado = false; uint32_t padUlt = 0;
 uint8_t padVel = 70;                       // velocidade maxima pelo controle (%), salva
 void padLuzes() { int n = padVel >= 90 ? 4 : padVel >= 70 ? 3 : padVel >= 50 ? 2 : 1; Ps3.setPlayer(n); }
@@ -2231,6 +2235,10 @@ void aoPs3() {   // roda na tarefa do Bluetooth: so guarda os valores
   padLX = Ps3.data.analog.stick.lx; padLY = Ps3.data.analog.stick.ly;
   padRX = Ps3.data.analog.stick.rx; padRY = Ps3.data.analog.stick.ry;
   padL2 = Ps3.data.analog.button.l2; padR2 = Ps3.data.analog.button.r2;
+  int16_t ax = Ps3.data.sensor.accelerometer.x, ay = Ps3.data.sensor.accelerometer.y, az = Ps3.data.sensor.accelerometer.z;
+  float da = abs(ax - padAx) + abs(ay - padAy) + abs(az - padAz);
+  if (padAx || padAy || padAz) padSacode = padSacode * 0.92f + min(da, 400.0f);
+  padAx = ax; padAy = ay; padAz = az;
   uint32_t b = 0;
   if (Ps3.event.button_down.cross) b |= 1 << B_X;
   if (Ps3.event.button_down.circle) b |= 1 << B_O;
@@ -2261,6 +2269,30 @@ void cuidaPs3(uint32_t agora) {
   if (modo != MANUAL) ultComando = agora;     // controle ligado = alguem cuidando: os modos automaticos continuam
   // analogicos: so mandam quando estao fora do centro (ai o celular/app tambem pode dirigir)
   float x = zonaMorta(padRX), y = -zonaMorta(padRY), hy = -zonaMorta(padLY);   // direito anda, esquerdo mexe a cabeca
+  // ---- reacoes: tonto (sacudir o controle / girar sem parar) e bravo (vai e volta)
+  static uint32_t giraDesde = 0, pausaAte = 0, ultReacao = 0, sacodeDesde = 0;
+  static uint32_t trocas[6] = {0}; static uint8_t ti = 0; static int8_t ultSinal = 0;
+  if (padSacode > 900) { if (!sacodeDesde) sacodeDesde = agora; } else sacodeDesde = 0;
+  bool girando = fabsf(x) > 0.6f && fabsf(y) < 0.35f;
+  if (girando) { if (!giraDesde) giraDesde = agora; } else giraDesde = 0;
+  int8_t sinal = y > 0.5f ? 1 : y < -0.5f ? -1 : 0;
+  if (sinal && sinal != ultSinal) { if (ultSinal) { trocas[ti] = agora; ti = (ti + 1) % 6; } ultSinal = sinal; }
+  int nTrocas = 0; for (uint32_t t : trocas) if (t && agora - t < 2000) nTrocas++;
+  if (agora - ultReacao > 6000) {
+    const char* r = nullptr;
+    if ((sacodeDesde && agora - sacodeDesde > 600) || (giraDesde && agora - giraDesde > 3000)) r = "tonto";
+    else if (nTrocas >= 4) r = "bravo";
+    if (r) {
+      ultReacao = agora; pausaAte = agora + (r[0] == 't' ? 2500 : 3000);
+      giraDesde = 0; sacodeDesde = 0; memset(trocas, 0, sizeof(trocas)); padSacode = 0;
+      emoPedida = r[0] == 't' ? ASSUSTADO : BRAVO; emoPedidaAte = agora + 3000;
+      joyX = joyY = 0; movPara();
+      padEvento(r); evento("Controle: ficou %s", r);
+      Ps3.setRumble(r[0] == 't' ? 60 : 100, 600);
+    }
+  }
+  if ((int32_t)(agora - pausaAte) < 0) { x = y = 0; }                 // tonto/bravo: ignora a direcao um pouquinho
+  if (aj.modoBebe && y > 0 && sensorOk && dist < 50) y = 0;           // modo bebe: nao avanca perto de ninguem
   bool usando = x != 0 || y != 0 || hy != 0;
   if (usando) {
     float f = padVel / 100.0f;
@@ -2304,8 +2336,8 @@ void cuidaPs3(uint32_t agora) {
   }
   if (tem(B_R3)) centralizaServos();
   if (tem(B_X)) padEvento("falar");
-  if (tem(B_QUAD)) padEvento("buzina");
-  if (tem(B_TRI)) padEvento("foto");
+  if (tem(B_QUAD)) padEvento("bebe");
+  if (tem(B_TRI)) padEvento("buzina");
   if (tem(B_PS)) padEvento("segue");
 }
 #endif

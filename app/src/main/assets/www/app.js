@@ -1340,7 +1340,19 @@ function controlePad(j) {
 }
 function botaoPad(e) {
   log('controle:', e);
+  if (e === 'bebe') { if (window.bebe) { if (bebe.ativo || document.body.classList.contains('bebeFim')) bebe.sai(); else { mostraUi(false); bebe.entra(); } } return; }
   if (window.bebe && bebe.ativo) return;
+  if (e === 'tonto') {
+    reage('tonto', 3000, false); som('tonto'); balao(sorteia(['Tô tonto! 😵‍💫', 'Tudo girando… 🌀', 'Uôôô, para de girar!']), 3000);
+    puxaConversa('(Te sacudiram e giraram demais com o controle de videogame e você ficou tonto. Diga que está tonto de um jeito engraçado, numa frase curta.)', true) || (NV.fala && NV.fala('Tô tonto!', 1.4, 0.9));
+    return;
+  }
+  if (e === 'bravo') {
+    reage('bravo', 3000, false); som('bravo'); balao(sorteia(['Ei! Para de me controlar! 😠', 'Chega de vai e volta! 😤', 'Assim eu fico enjoado! 😡']), 3000);
+    puxaConversa('(Estão te fazendo ir pra frente e pra trás sem parar com o controle de videogame. Fique bravo, de um jeito engraçado, e peça para pararem de te controlar, numa frase curta.)', true) || (NV.fala && NV.fala('Ei! Para de me controlar!', 1.2, 1));
+    pet.ganha('alegria', -3);
+    return;
+  }
   if (e === 'falar') $('mic').click();
   else if (e.startsWith('vel:')) { const v = +e.slice(4); balao('Velocidade máxima ' + v + '% ' + (v >= 90 ? '🚀' : v >= 60 ? '🚗' : '🐢')); reage(v >= 70 ? 'feliz' : 'normal', 1000, false); }
   else if (e.startsWith('trim:')) { const v = +e.slice(5); balao('Alinhamento ' + (v > 0 ? '+' : '') + v + (v > 0 ? ' (puxa pra direita)' : v < 0 ? ' (puxa pra esquerda)' : ' (reto)')); }
