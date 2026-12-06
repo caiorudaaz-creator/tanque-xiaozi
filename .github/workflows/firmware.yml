@@ -23,6 +23,7 @@ jobs:
       - name: Compilar
         run: |
           if [ "${{ matrix.placa }}" = cam ]; then
+            arduino-cli compile --fqbn esp32:esp32:esp32cam:PartitionScheme=huge_app --warnings default firmware/teste_ps3_esp32cam
             arduino-cli compile --fqbn esp32:esp32:esp32cam:PartitionScheme=huge_app --output-dir saida --warnings default firmware/receptor_ps3_esp32cam
           else
             arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=huge_app --output-dir saida --warnings default firmware/tanque_amiguinho_v5
