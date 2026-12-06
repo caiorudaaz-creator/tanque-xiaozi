@@ -18,7 +18,7 @@
      Se voce instalou "PS3 Controller Host" no Arduino, apague para nao confundir.
    - Ferramentas > Partition Scheme > "Huge APP (3MB No OTA/1MB SPIFFS)" (o Bluetooth ocupa bastante espaco).
    - O controle so conecta no "console" que esta gravado nele. Duas formas:
-     a) abra parear_controle_ps3.html no Chrome do PC, ligue o controle no cabo USB e grave 1a:2b:3c:01:01:10; ou
+     a) abra parear_controle_ps3.html no Chrome do PC, ligue o controle no cabo USB e grave f8:2f:a8:7b:13:56; ou
      b) se ja souber o endereco que esta gravado no controle, coloque no tanque: http://192.168.4.1/ps3?mac=XX:XX:XX:XX:XX:XX
      Depois aperte o botao PS.
    - Para desligar o controle no codigo, mude USA_PS3 para 0.
@@ -68,10 +68,8 @@
 #define USA_PS3 1                                  // 1 = controle de PS3 por Bluetooth; 0 = sem controle
 #if USA_PS3
 #include "src/ps3/Ps3Controller.h"              // copia da biblioteca, ja corrigida para a placa ESP32 3.x/4.x
-String ps3Mac = "1a:2b:3c:01:01:10";
-bool ps3Iniciou = false;
-// a placa ESP32 so mantem a memoria do Bluetooth classico se o programa disser que usa Bluetooth
-extern "C" bool btInUse() { return true; }              // endereco "do console" que o controle procura (muda pelo app ou em /ps3)
+String ps3Mac = "f8:2f:a8:7b:13:56";
+bool ps3Iniciou = false;              // endereco "do console" que o controle procura (muda pelo app ou em /ps3)
 #endif
 #include <WiFiUdp.h>
 #include <esp_system.h>
@@ -2268,6 +2266,13 @@ void aoConectarPs3() { padLigado = true; padLuzes(); evento("Controle PS3 conect
 float zonaMorta(int v) { float f = v / 128.0f; if (fabsf(f) < 0.12f) return 0; return clampf((f - (f > 0 ? 0.12f : -0.12f)) / 0.88f, -1, 1); }
 void cuidaPs3(uint32_t agora) {
   bool lig = Ps3.isConnected();
+  static uint32_t ultAviso = 0;
+  if (!lig && agora - ultAviso > 10000) {
+    ultAviso = agora;
+    uint8_t m[6]; esp_read_mac(m, ESP_MAC_BT);
+    Serial.printf("[PS3] esperando o controle... Bluetooth %s, tanque = %02x:%02x:%02x:%02x:%02x:%02x (aperte o PS)\n",
+                  ps3Iniciou ? "ligado" : "NAO LIGOU", m[0], m[1], m[2], m[3], m[4], m[5]);
+  }
   if (padLigado && !lig) { padLigado = false; evento("Controle PS3 desconectado"); padEvento("desconectou"); joyX = joyY = headY = 0; turboPedido = false; }
   if (!lig) return;
   if (modo != MANUAL) ultComando = agora;     // controle ligado = alguem cuidando: os modos automaticos continuam
