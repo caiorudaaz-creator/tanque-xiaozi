@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.2.0';
+const VERSAO = '1.2.1';
 const OTA_PADRAO = 'https://api.tenclass.com/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -812,6 +812,12 @@ $('cfgTeste').onclick = async () => {
 $('cfgAtiva').onclick = () => { wsUrl = ''; fechaCfg(); comeca(); };
 $('cfgNovoId').onclick = () => { ids = JSON.parse(NV.novoId()); wsUrl = ''; $('idTxt').textContent = 'Novo ID: ' + ids.mac + ' (vai pedir ativação de novo)'; };
 $('atCancela').onclick = cancelaAtivacao;
+$('cfgCopia').onclick = () => {
+  let rede = ''; try { rede = NV.rede(); } catch (e) {}
+  const txt = 'Tanque XiaoZhi ' + VERSAO + ' · ID ' + ids.mac + '\nRedes: ' + rede + '\n\n' + linhas.join('\n');
+  if (NV.copia) NV.copia(txt); else if (navigator.clipboard) navigator.clipboard.writeText(txt);
+  $('cfgCopia').textContent = '✅ Copiado!'; setTimeout(() => { $('cfgCopia').textContent = '📋 Copiar registro'; }, 2000);
+};
 $('iDist').oninput = () => { $('vDist').textContent = $('iDist').value + ' cm'; };
 $('iVel').oninput = () => { $('vVel').textContent = $('iVel').value + '%'; };
 

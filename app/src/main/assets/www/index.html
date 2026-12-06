@@ -43,7 +43,7 @@ body:not(.ui) #top,body:not(.ui) #vida,body:not(.ui) #bar,body:not(.ui) #cam,bod
 .pn button{flex:1;min-width:120px;padding:12px;border-radius:10px;border:1px solid var(--line);background:#1C2530;color:var(--tx);font-size:15px}
 .pn button.pr{background:var(--ac);color:#04201C;border:none;font-weight:700}
 .pn small{display:block;color:var(--mut);font-size:12px;margin-top:4px;line-height:1.4}
-#log{font:12px/1.4 ui-monospace,monospace;color:var(--mut);background:#0F151C;border-radius:10px;padding:8px;max-height:180px;overflow:auto;white-space:pre-wrap;margin-top:12px}
+#log{user-select:text;-webkit-user-select:text;font:12px/1.4 ui-monospace,monospace;color:var(--mut);background:#0F151C;border-radius:10px;padding:8px;max-height:180px;overflow:auto;white-space:pre-wrap;margin-top:12px}
 #codigo{font-size:44px;font-weight:800;letter-spacing:6px;text-align:center;color:var(--ac);margin:10px 0}
 </style>
 </head>
@@ -107,6 +107,7 @@ body:not(.ui) #top,body:not(.ui) #vida,body:not(.ui) #bar,body:not(.ui) #cam,bod
   <label><input type="checkbox" id="iInv" style="width:auto"> Inverter esquerda/direita da câmera (marque se ele virar para o lado errado)</label>
   <div class="row"><button class="pr" id="cfgOk">Salvar</button><button id="cfgTeste">Testar tanque</button></div>
   <div class="row"><button id="cfgAtiva">Ativar de novo</button><button id="cfgNovoId">Novo ID de dispositivo</button></div>
+  <div class="row"><button id="cfgCopia">📋 Copiar registro</button></div>
   <small id="idTxt"></small>
   <div id="log"></div>
 </div></div>

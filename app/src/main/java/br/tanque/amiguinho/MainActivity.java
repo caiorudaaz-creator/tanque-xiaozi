@@ -412,6 +412,16 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void copia(final String texto) {
+            ui.post(() -> {
+                android.content.ClipboardManager cb = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                cb.setPrimaryClip(android.content.ClipData.newPlainText("Registro do Tanque XiaoZhi", texto));
+                if (Build.VERSION.SDK_INT < 33)
+                    android.widget.Toast.makeText(MainActivity.this, "Registro copiado", android.widget.Toast.LENGTH_SHORT).show();
+            });
+        }
+
+        @JavascriptInterface
         public String rede() {
             StringBuilder sb = new StringBuilder();
             for (Network n : cm.getAllNetworks()) sb.append(sb.length() > 0 ? ", " : "").append(descreve(n));
