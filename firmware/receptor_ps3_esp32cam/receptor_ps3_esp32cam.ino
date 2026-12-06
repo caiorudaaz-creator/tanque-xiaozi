@@ -20,10 +20,11 @@
 
   ENDERECO BLUETOOTH: padrao f8:2f:a8:7b:13:56 (o mesmo gravado no controle).
   Pode ser trocado pelo app (Ajustes > Controle de PS3): o app manda para a principal, que manda para ca.
-  O LED vermelho de tras pisca devagar esperando o controle e fica aceso com o controle conectado.
+  O LED vermelho de tras: pisca devagar = esperando o controle | aceso = conectado | pisca rapido = Bluetooth nao ligou.
 */
 #include <Arduino.h>
 #include <Preferences.h>
+#include <esp_mac.h>
 #include "src/ps3/Ps3Controller.h"
 
 #define PINO_TX   14     // -> pino 16 da principal
@@ -103,7 +104,9 @@ void setup() {
   pinMode(PINO_RX, INPUT_PULLUP);           // fio de volta solto nao gera lixo
   { Preferences p; p.begin("ps3", true); String m = p.getString("mac", MAC_PADRAO); p.end(); m.toLowerCase(); if (macValido(m)) mac = m; }
   iniciou = Ps3.begin(mac.c_str());
-  Serial.printf("[CAM] receptor do controle de PS3: Bluetooth %s, endereco %s\n", iniciou ? "ligado" : "FALHOU", mac.c_str());
+  uint8_t m[6]; esp_read_mac(m, ESP_MAC_BT);
+  Serial.printf("[CAM] receptor do controle de PS3: Bluetooth %s, endereco pedido %s, endereco REAL %02x:%02x:%02x:%02x:%02x:%02x\n",
+                iniciou ? "ligado" : "FALHOU", mac.c_str(), m[0], m[1], m[2], m[3], m[4], m[5]);
   Serial.printf("[CAM] tanque: IO%d (TX) -> pino 16 da principal, IO%d (RX) <- pino 17\n", PINO_TX, PINO_RX);
 }
 
@@ -116,10 +119,13 @@ void loop() {
   if (agora - ultMac >= 2000) { ultMac = agora; Ponte.print("\n#MAC " + mac + "\n"); }
   bool lig = iniciou && Ps3.isConnected();
   if (lig != estava) { estava = lig; Serial.println(lig ? "[CAM] controle conectado" : "[CAM] controle desconectado"); }
-  digitalWrite(PINO_LED, lig ? LOW : ((agora / 700) % 2 ? LOW : HIGH));   // aceso = conectado, piscando = esperando
+  // aceso = conectado | pisca devagar = esperando o controle | pisca rapido = o Bluetooth nao ligou
+  digitalWrite(PINO_LED, lig ? LOW : ((agora / (iniciou ? 700 : 100)) % 2 ? LOW : HIGH));
   if (!lig && agora - ultAviso > 10000) {
     ultAviso = agora;
-    Serial.printf("[CAM] esperando o controle (aperte PS). Bluetooth %s, endereco %s\n", iniciou ? "ligado" : "NAO LIGOU", mac.c_str());
+    uint8_t m[6]; esp_read_mac(m, ESP_MAC_BT);
+    Serial.printf("[CAM] esperando o controle (aperte PS). Bluetooth %s, endereco REAL %02x:%02x:%02x:%02x:%02x:%02x\n",
+                  iniciou ? "ligado" : "NAO LIGOU", m[0], m[1], m[2], m[3], m[4], m[5]);
   }
   delay(2);
 }
