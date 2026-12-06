@@ -128,7 +128,13 @@ body:not(.ui) #top,body:not(.ui) #vida,body:not(.ui) #bar,body:not(.ui) #cam,bod
   <label><input type="checkbox" id="iSegRosto" style="width:auto"> Olhos seguem o rosto / alvo que a câmera vê</label>
   <label><input type="checkbox" id="iCamAbre" style="width:auto"> Ligar a câmera ao abrir o app (para os olhos seguirem as pessoas)</label>
   <div class="row"><button id="olhosPadrao">Olhos no padrão</button></div>
-  <h2 style="margin-top:18px">Seguir pessoa 🎯</h2>
+  <h2 style="margin-top:18px">Reconhecer 👀</h2>
+  <label><input type="checkbox" id="iObj" style="width:auto"> Reconhecer coisas (copo, bola, gato…) e comentar</label>
+  <label><input type="checkbox" id="iPes" style="width:auto"> Reconhecer pessoas pelo rosto e lembrar o nome</label>
+  <label><input type="checkbox" id="iPuxa" style="width:auto"> Puxar conversa sozinho quando vê alguém ou alguma coisa</label>
+  <small>Tudo roda no celular, com a câmera ligada. Para ele aprender alguém, a pessoa fica na frente da câmera e diz "eu sou o João". Perguntas como "o que é isso?" mandam uma foto para a IA do XiaoZhi.</small>
+  <div id="pesLista"></div>
+  <h2 style="margin-top:18px">Seguir pessoa ou coisa 🎯</h2>
   <label>Distância mínima do alvo: <b id="vDist"></b></label>
   <input type="range" id="iDist" min="15" max="150" step="5">
   <small>O tanque nunca chega mais perto que isso (usa o sensor de distância). Se a pessoa chegar mais perto, ele dá ré.</small>

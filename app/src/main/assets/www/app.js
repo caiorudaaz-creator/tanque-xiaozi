@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.8.0';
+const VERSAO = '1.9.0';
 const OTA_PADRAO = 'https://api.tenclass.net/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -52,7 +52,7 @@ function achaTanque(manual) {
 
 // ---------------------------------------------------------------- ajustes
 const cfg = Object.assign({ tq: '192.168.4.1', ota: OTA_PADRAO, wake: 'Olá', cont: true, distMin: 40, velSegue: 55, camInv: false, camCabeca: true, camLiga: false, boca: false, autoConecta: true, sempreOuve: true,
-  olhoCor: '#38BDF8', coresEmo: false, olhoTam: 100, piscaSeg: 4, curiosidade: 80, alcance: 80, seguirRosto: true, filtroRuido: false, bipe: true, curvaInv: false, iaOlhos: true, tanqueCurioso: true, vozNativa: true, eco: false, achaTq: true }, JSON.parse(localStorage.getItem('cfg') || '{}'));
+  olhoCor: '#38BDF8', coresEmo: false, olhoTam: 100, piscaSeg: 4, curiosidade: 80, alcance: 80, seguirRosto: true, filtroRuido: false, bipe: true, curvaInv: false, iaOlhos: true, tanqueCurioso: true, vozNativa: true, eco: false, achaTq: true, objetos: true, pessoas: true, puxaConversa: true }, JSON.parse(localStorage.getItem('cfg') || '{}'));
 if (cfg.ota === 'https://api.tenclass.com/xiaozhi/ota/') cfg.ota = OTA_PADRAO;   // endereco errado das versoes 1.0.x
 if (cfg.olhosV !== 2) { cfg.olhosV = 2; cfg.curiosidade = 80; cfg.alcance = 80; cfg.coresEmo = false; cfg.olhoCor = cfg.olhoCor || '#38BDF8'; }
 window.cfg = cfg;
@@ -793,14 +793,27 @@ const FERRAMENTAS = [
     inputSchema: objeto({ acao: { type: 'string', enum: ['comer', 'dormir', 'acordar', 'brincar'] } }, ['acao']),
     run: a => ({ comer: pet.come, dormir: pet.dorme, acordar: () => pet.acorda(false), brincar: pet.brinca }[a.acao] || (() => { throw new Error('ação inválida'); }))() },
   { name: 'self.camera.o_que_vejo',
-    description: 'Olha pela câmera da frente e diz quantos rostos de pessoas você vê, onde estão (esquerda, frente, direita) e se estão perto. Liga a câmera se precisar.',
+    description: 'Resumo rápido da câmera, sem foto: rostos (e nomes de quem você conhece), coisas que reconhece (copo, bola, gato...) e onde estão. Para perguntas detalhadas ("o que é isso?", cor, o que está escrito) use self.camera.take_photo.',
     inputSchema: objeto({}),
     run: async () => { if (!window.visao) return 'câmera indisponível'; if (!visao.ligada) { await visao.liga(); atualizaBotoesCam(); await espera(1500); } return visao.descreve(); } },
+  { name: 'self.camera.take_photo',
+    description: 'Você tem uma câmera. Quando pedirem para ver algo ("o que é isso?", "o que eu tenho na mão?", "de que cor é?"), use para tirar uma foto e explicar. question: a pergunta sobre a foto.',
+    inputSchema: objeto({ question: { type: 'string' } }, ['question']),
+    run: (a, ctx) => tiraFoto(a.question, ctx) },
+  { name: 'self.pessoas.memoria',
+    description: 'Memória de rostos. acao=aprender com nome: grava o rosto de quem está na frente (use quando disserem o nome: "eu sou a Ana", "esse é o Pedro"). acao=esquecer com nome. acao=listar: quem você conhece.',
+    inputSchema: objeto({ acao: { type: 'string', enum: ['aprender', 'esquecer', 'listar'] }, nome: { type: 'string' } }, ['acao']),
+    run: a => memoriaPessoas(a) },
   { name: 'self.tanque.seguir_pessoa',
-    description: 'Liga ou desliga o modo de seguir uma pessoa: a câmera acha o rosto, marca como alvo e o tanque vai atrás, parando na distância mínima. Use quando pedirem "me segue", "vem atrás de mim", "para de me seguir".',
-    inputSchema: objeto({ ligar: { type: 'boolean' } }, ['ligar']),
+    description: 'Liga/desliga seguir com o tanque (esteiras e cabeça), parando na distância mínima. Sem objeto segue a pessoa ("me segue"). Com objeto (em português: bola, copo, garrafa, gato, cachorro, ursinho de pelúcia, celular, livro...) segue essa coisa ("segue a bola").',
+    inputSchema: objeto({ ligar: { type: 'boolean' }, objeto: { type: 'string' } }, ['ligar']),
     run: async a => {
       if (!window.visao) throw new Error('câmera indisponível');
+      if (a.ligar && a.objeto && !/pessoa|rosto|mim|eu/i.test(a.objeto)) {
+        const en = visao.nomeEn(a.objeto);
+        if (!en) return 'não sei reconhecer "' + a.objeto + '". Coisas que eu sei: ' + Object.values(visao.PT).slice(0, 40).join(', ');
+        await visao.segue(en); atualizaBotoesCam(); return 'seguindo: ' + visao.PT[en] + '; ' + visao.descreve();
+      }
       if (a.ligar) { await visao.segue(); atualizaBotoesCam(); return 'seguindo a pessoa; ' + visao.descreve(); }
       visao.para(); atualizaBotoesCam(); return 'parei de seguir';
     } },
@@ -811,6 +824,37 @@ const FERRAMENTAS = [
 ];
 
 const MCP_NOVO = '2026-07-28', MCP_ANTIGO = '2024-11-05';
+let visaoIA = null;   // {url, token} do servidor de visao do XiaoZhi (vem no initialize ou em cada chamada)
+
+// foto para a IA: manda a imagem da camera e a pergunta para o servidor de visao do XiaoZhi
+async function tiraFoto(pergunta, ctx) {
+  if (!window.visao) throw new Error('câmera indisponível');
+  if (!visao.ligada) { await visao.liga(); atualizaBotoesCam(); await espera(1200); }
+  const v = (ctx && ctx.vision && ctx.vision.url) ? ctx.vision : visaoIA;
+  reage('curioso', 2500); olhaPara(0, 0, 2000); som('oi');
+  const jpg = visao.foto(640, 0.8);
+  if (!jpg) throw new Error('a câmera ainda não tem imagem');
+  if (!v || !v.url || !NV.httpFoto) {
+    log('sem servidor de visão: respondendo com o que reconheço no celular');
+    return visao.descreve() + ' (descrição feita pelo celular, sem foto)';
+  }
+  const h = { 'Device-Id': ids.mac, 'Client-Id': ids.uuid };
+  if (v.token) h.Authorization = 'Bearer ' + v.token;
+  const r = await new Promise(res => { const id = N.seq++; N.http[id] = res; NV.httpFoto(id, v.url, JSON.stringify(h), String(pergunta || 'O que é isso?'), jpg); });
+  log('foto para a IA:', r.status, String(r.body).slice(0, 160));
+  if (r.status !== 200) { const loc = visao.descreve(); return 'não consegui mandar a foto (' + r.status + '). Pelo celular: ' + loc; }
+  return r.body;
+}
+
+function memoriaPessoas(a) {
+  if (!window.visao) throw new Error('câmera indisponível');
+  const nome = String(a.nome || '').trim();
+  if (a.acao === 'listar') { const l = visao.conhecidos(); return l.length ? 'conheço: ' + l.join(', ') : 'ainda não conheço ninguém pelo rosto'; }
+  if (a.acao === 'esquecer') return visao.esquece(nome) ? 'esqueci o rosto de ' + nome : 'eu não conhecia ' + nome;
+  if (!nome) throw new Error('falta o nome');
+  reage('curioso', 3500); balao('Deixa eu gravar seu rosto, ' + nome + '! 📸');
+  return visao.aprende(nome).then(n => { reage('feliz', 2500); balao('Prazer, ' + nome + '! 😄'); ultPessoa[nome.toLowerCase()] = Date.now(); return 'aprendi o rosto de ' + nome + ' (' + n + ' fotos). Agora eu reconheço ' + nome + '.'; });
+}
 const INFO = { name: 'tanque-amiguinho', version: VERSAO };
 function responde(id, result, error) {
   const p = { jsonrpc: '2.0', id };
@@ -825,10 +869,14 @@ async function mcp(p) {
   const novo = !!meta;
   if (novo && meta !== MCP_NOVO) return responde(id, null, { code: -32022, message: 'Unsupported protocol version', data: { supported: [MCP_NOVO, MCP_ANTIGO], requested: meta } });
   const extra = r => novo ? Object.assign({ resultType: 'complete' }, r, { _meta: { 'io.modelcontextprotocol/serverInfo': INFO } }) : r;
+  if (metodo === 'initialize') {
+    const v = prm.capabilities && prm.capabilities.vision;
+    if (v && v.url) { visaoIA = { url: v.url, token: v.token || '' }; log('servidor de visão do XiaoZhi disponível'); }
+  }
   if (metodo === 'initialize') return responde(id, { protocolVersion: MCP_ANTIGO, capabilities: { tools: {} }, serverInfo: INFO });
   if (metodo === 'server/discover') {
     if (!novo) return responde(id, null, { code: -32602, message: 'Missing protocol metadata' });
-    return responde(id, extra({ supportedVersions: [MCP_NOVO, MCP_ANTIGO], capabilities: { tools: {} }, ttlMs: 60000, cacheScope: 'private' }));
+    return responde(id, extra({ supportedVersions: [MCP_NOVO, MCP_ANTIGO], capabilities: { tools: {}, extensions: { 'me.xiaozhi/vision': {} } }, ttlMs: 60000, cacheScope: 'private' }));
   }
   if (metodo === 'tools/list') {
     const tools = FERRAMENTAS.filter(f => cfg.iaOlhos || f.name !== 'self.olhos.controlar').map(f => ({ name: f.name, description: f.description, inputSchema: f.inputSchema }));
@@ -839,7 +887,8 @@ async function mcp(p) {
     if (!f) return responde(id, null, { code: -32602, message: 'Unknown tool: ' + prm.name });
     log('ferramenta', prm.name, prm.arguments || {});
     try {
-      const r = await f.run(prm.arguments || {});
+      const caps = prm._meta && prm._meta['io.modelcontextprotocol/clientCapabilities'];
+      const r = await f.run(prm.arguments || {}, { vision: caps && caps.extensions && caps.extensions['me.xiaozhi/vision'] });
       return responde(id, extra({ content: [{ type: 'text', text: typeof r === 'string' ? r : JSON.stringify(r) }], isError: false }));
     } catch (e) {
       log('ferramenta falhou', String(e.message || e));
@@ -1009,11 +1058,71 @@ function aoVerRostos(v) {
   }
   v.chegou = !a;
 }
+// ---- puxar conversa sozinho: manda um aviso para a IA como se fosse uma fala, so quando ele esta ocioso
+let ultPuxa = 0;
+function puxaConversa(texto, forca) {
+  if (!cfg.puxaConversa || pet.dormindo) return false;
+  if (!ws.aberto || estado !== 'ouvindo') return false;           // so quando esta esperando alguem falar
+  if (!forca && Date.now() - ultPuxa < 45000) return false;
+  if (Date.now() - ultConversa < 8000) return false;               // alguem acabou de falar: nao atrapalha
+  ultPuxa = Date.now();
+  log('puxando conversa:', texto);
+  msg({ type: 'listen', state: 'detect', text: texto });
+  return true;
+}
+window.puxaConversa = puxaConversa;
+// ---- coisas que a camera reconhece
+const ultObjeto = {};
+const LEGAIS = ['sports ball', 'cat', 'dog', 'teddy bear', 'cup', 'bottle', 'banana', 'apple', 'orange', 'cell phone', 'book', 'bird', 'cake', 'donut', 'pizza', 'scissors', 'toothbrush', 'umbrella', 'backpack', 'kite', 'remote', 'clock', 'carrot', 'sandwich', 'wine glass', 'bowl', 'spoon'];
+const EMOJI = { 'sports ball': '⚽', cat: '🐱', dog: '🐶', 'teddy bear': '🧸', cup: '🥤', bottle: '🍼', banana: '🍌', apple: '🍎', orange: '🍊', 'cell phone': '📱', book: '📚', bird: '🐦', cake: '🎂', donut: '🍩', pizza: '🍕', umbrella: '☂️', clock: '⏰', carrot: '🥕' };
+function aoVerObjetos(v) {
+  if (!cfg.objetos || pet.dormindo || v.seguindo) return;
+  const agora = Date.now();
+  const o = v.objetos.filter(o => LEGAIS.includes(o.nome) && o.score > 0.55).sort((a, b) => b.w * b.h - a.w * a.h)[0];
+  if (!o) return;
+  const k = o.nome;
+  o.visto = (ultObjeto[k] && agora - ultObjeto[k].fim < 4000) ? ultObjeto[k].desde : agora;
+  const antes = ultObjeto[k];
+  ultObjeto[k] = { desde: o.visto, fim: agora, avisou: antes ? antes.avisou : 0 };
+  if (agora - o.visto < 1200) return;                                 // tem que ficar um pouquinho na frente
+  if (agora - ultObjeto[k].avisou < 5 * 60000) return;                 // ja comentou disso faz pouco
+  ultObjeto[k].avisou = agora;
+  ultConversa = Math.max(ultConversa, 0);
+  reage(['cat', 'dog', 'teddy bear', 'bird'].includes(k) ? 'amor' : 'surpresa', 1800);
+  olhaPara(-(o.x - 0.5) * 2.2, (o.y - 0.45) * 1.8, 2500);
+  balao((EMOJI[k] || '👀') + ' ' + o.pt[0].toUpperCase() + o.pt.slice(1) + '!');
+  puxaConversa('(Você está vendo um(a) ' + o.pt + ' na sua frente pela câmera. Comente isso com a criança, curioso e divertido, numa frase curta.)');
+}
+// ---- pessoas reconhecidas
+const ultPessoa = {};
+let desconhecidoDesde = 0, ultPerguntaNome = 0;
+function aoReconhecer(v) {
+  if (!cfg.pessoas || pet.dormindo) return;
+  const agora = Date.now();
+  for (const p of v.pessoas) {
+    if (!p.nome) continue;
+    const k = p.nome.toLowerCase(), ult = ultPessoa[k] || 0;
+    ultPessoa[k] = agora;
+    if (agora - ult > 10 * 60000) {                                     // nao via essa pessoa faz 10 min: cumprimenta
+      reage('feliz', 2500); som('oi'); balao('Oi, ' + p.nome + '! 👋');
+      puxaConversa('(A pessoa chamada ' + p.nome + ' acabou de aparecer na sua frente. Você reconheceu o rosto. Cumprimente ' + p.nome + ' pelo nome, todo feliz, numa frase curta.)', true);
+    }
+  }
+  const novo = v.pessoas.find(p => !p.nome && p.w > 0.12);
+  if (!novo) { desconhecidoDesde = 0; return; }
+  if (!desconhecidoDesde) desconhecidoDesde = agora;
+  if (agora - desconhecidoDesde > 6000 && agora - ultPerguntaNome > 15 * 60000) {
+    ultPerguntaNome = agora;
+    reage('curioso', 2500);
+    puxaConversa('(Tem uma pessoa na sua frente que você ainda não conhece. Pergunte o nome dela de um jeito simpático. Quando ela disser, use a ferramenta self.pessoas.memoria com acao=aprender e o nome.)', true);
+  }
+}
+window.aoVerObjetos = aoVerObjetos; window.aoReconhecer = aoReconhecer;
 window.addEventListener('visao-pronta', () => { if (cfg.camLiga) visao.liga().then(atualizaBotoesCam); });
 $('bAbre').onclick = () => NV.abreControle('http://' + cfg.tq + '/');
 $('gear').onclick = () => {
   $('iTq').value = cfg.tq; $('iOta').value = cfg.ota; $('iWake').value = cfg.wake; $('iCont').checked = cfg.cont;
-  $('iDist').value = cfg.distMin; $('iVel').value = cfg.velSegue; $('iInv').checked = cfg.camInv; $('iCab').checked = cfg.camCabeca; $('iBoca').checked = cfg.boca; $('iAuto').checked = cfg.autoConecta; $('iSempre').checked = cfg.sempreOuve; $('iFiltro').checked = cfg.filtroRuido; $('iBipe').checked = cfg.bipe; $('iAcha').checked = cfg.achaTq; $('iVozN').checked = cfg.vozNativa; $('iEco').checked = cfg.eco;
+  $('iDist').value = cfg.distMin; $('iVel').value = cfg.velSegue; $('iInv').checked = cfg.camInv; $('iCab').checked = cfg.camCabeca; $('iBoca').checked = cfg.boca; $('iAuto').checked = cfg.autoConecta; $('iSempre').checked = cfg.sempreOuve; $('iFiltro').checked = cfg.filtroRuido; $('iBipe').checked = cfg.bipe; $('iAcha').checked = cfg.achaTq; $('iVozN').checked = cfg.vozNativa; $('iEco').checked = cfg.eco; $('iObj').checked = cfg.objetos; $('iPes').checked = cfg.pessoas; $('iPuxa').checked = cfg.puxaConversa; listaPessoas();
   carregaOlhosCfg();
   $('vDist').textContent = cfg.distMin + ' cm'; $('vVel').textContent = cfg.velSegue + '%';
   $('iMac').value = ids.mac; $('iUuid').value = ids.uuid; $('idTxt').textContent = 'App ' + VERSAO;
@@ -1028,7 +1137,7 @@ $('cfgOk').onclick = () => {
   if (ota !== cfg.ota) { wsUrl = ''; }
   cfg.tq = $('iTq').value.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '') || '192.168.4.1';
   cfg.ota = ota; cfg.wake = $('iWake').value.trim(); cfg.cont = $('iCont').checked;
-  cfg.distMin = +$('iDist').value; cfg.velSegue = +$('iVel').value; cfg.camInv = $('iInv').checked; cfg.camCabeca = $('iCab').checked; cfg.boca = $('iBoca').checked; cfg.autoConecta = $('iAuto').checked; cfg.sempreOuve = $('iSempre').checked; cfg.bipe = $('iBipe').checked; cfg.achaTq = $('iAcha').checked;
+  cfg.distMin = +$('iDist').value; cfg.velSegue = +$('iVel').value; cfg.camInv = $('iInv').checked; cfg.camCabeca = $('iCab').checked; cfg.boca = $('iBoca').checked; cfg.autoConecta = $('iAuto').checked; cfg.sempreOuve = $('iSempre').checked; cfg.bipe = $('iBipe').checked; cfg.achaTq = $('iAcha').checked; cfg.objetos = $('iObj').checked; cfg.pessoas = $('iPes').checked; cfg.puxaConversa = $('iPuxa').checked;
   if (cfg.filtroRuido !== $('iFiltro').checked || cfg.eco !== $('iEco').checked) { cfg.filtroRuido = $('iFiltro').checked; cfg.eco = $('iEco').checked; balao('Feche e abra o app para mudar o microfone'); }
   if (cfg.vozNativa !== $('iVozN').checked) { cfg.vozNativa = $('iVozN').checked; audioSaida.config(audioSaida.sr); }
   salvaOlhosCfg();
@@ -1038,6 +1147,18 @@ $('cfgTeste').onclick = async () => {
   cfg.tq = $('iTq').value.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '') || cfg.tq;
   try { log('tanque:', await estadoTanque()); mudaEmocao('feliz'); } catch (e) { log('tanque não respondeu:', String(e.message || e), JSON.parse(NV.rede())); }
 };
+function listaPessoas() {
+  const el = $('pesLista'); if (!el) return; el.innerHTML = '';
+  const l = window.visao ? visao.conhecidos() : [];
+  if (!l.length) { el.textContent = 'Ainda não conhece ninguém. Diga "eu sou o (seu nome)" na frente da câmera.'; return; }
+  for (const n of l) {
+    const d = document.createElement('div'); d.className = 'wfr';
+    const a = document.createElement('span'); a.textContent = '🙂 ' + n;
+    const b = document.createElement('button'); b.textContent = 'Esquecer'; b.style.cssText = 'flex:none;min-width:0;padding:4px 10px';
+    b.onclick = () => { if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = 'Toque de novo'; return; } visao.esquece(n); listaPessoas(); };
+    d.append(a, b); el.appendChild(d);
+  }
+}
 // ---- Wi-Fi do tanque (rede de casa)
 async function wfVer() {
   const el = $('wfSt');

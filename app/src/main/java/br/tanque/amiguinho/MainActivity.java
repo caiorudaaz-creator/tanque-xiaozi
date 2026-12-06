@@ -332,6 +332,43 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** Manda uma foto (JPEG em base64) e uma pergunta para o servidor de visao do XiaoZhi (multipart, como o firmware oficial). */
+        @JavascriptInterface
+        public void httpFoto(final int id, final String url, final String headers, final String pergunta, final String jpegB64) {
+            pool.execute(() -> {
+                int st = 0; String txt;
+                try {
+                    byte[] jpg = Base64.decode(jpegB64, Base64.NO_WRAP);
+                    RequestBody corpo = new okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
+                            .addFormDataPart("question", pergunta == null ? "" : pergunta)
+                            .addFormDataPart("file", "camera.jpg", RequestBody.create(jpg, MediaType.parse("image/jpeg")))
+                            .build();
+                    Request.Builder rb = new Request.Builder().url(url).post(corpo);
+                    JSONObject h = new JSONObject(headers);
+                    for (Iterator<String> it = h.keys(); it.hasNext(); ) { String k = it.next(); rb.header(k, h.getString(k)); }
+                    Request req = rb.build();
+                    StringBuilder erros = new StringBuilder();
+                    txt = "";
+                    java.util.List<Network> redes = new java.util.ArrayList<>();
+                    if (redeBoa != null) redes.add(redeBoa);
+                    for (Network n : redesInternet()) if (!redes.contains(n)) redes.add(n);
+                    for (Network n : redes) {
+                        try (Response r = cliente(40, n).newCall(req).execute()) {
+                            st = r.code();
+                            txt = r.body() != null ? r.body().string() : "";
+                            break;
+                        } catch (Exception e) {
+                            erros.append(descreve(n)).append(": ").append(e).append("\n");
+                        }
+                    }
+                    if (st == 0) txt = erros.toString();
+                } catch (Exception e) {
+                    txt = e.toString();
+                }
+                js("N.onHttp(" + id + "," + st + "," + q(txt) + ")");
+            });
+        }
+
         /** Procura o tanque na rede Wi-Fi: manda "TANQUE?" em broadcast (porta 4210) e devolve a resposta (JSON com o IP). */
         @JavascriptInterface
         public void acha(final int id) {

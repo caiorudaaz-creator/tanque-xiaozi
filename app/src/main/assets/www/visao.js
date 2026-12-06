@@ -1,13 +1,34 @@
 // Visao do bichinho: acha rostos com a camera da frente (MediaPipe, roda no proprio celular,
 // sem internet), marca o alvo, faz os olhos seguirem a pessoa e, se pedirem, segue com o tanque.
-import { FaceDetector, FilesetResolver } from './mp/vision_bundle.mjs';
+import { FaceDetector, ObjectDetector, FilesetResolver } from './mp/vision_bundle.mjs';
 
 const V = window.visao = {
   ligada: false, ligando: null, seguindo: false,
   rostos: [],          // [{x, y, w, h}] normalizados 0..1, x = direita do ROBO
   alvo: null,          // rosto escolhido
   ultVisto: 0, semNinguemDesde: Date.now(), dist: -1, sensorOk: false,
+  objetos: [],         // [{nome (en), pt, score, x, y, w, h}] coisas que a camera reconhece
+  pessoas: [],         // [{nome|null, x, w, feliz}] rostos reconhecidos (se ligado)
+  segueObj: null,      // nome (en) do objeto que o tanque esta seguindo; null = segue rostos
 };
+// nomes das 80 coisas que o detector conhece, em portugues
+const PT = { person: 'pessoa', bicycle: 'bicicleta', car: 'carro', motorcycle: 'moto', airplane: 'avião', bus: 'ônibus', train: 'trem', truck: 'caminhão', boat: 'barco',
+  'traffic light': 'semáforo', 'fire hydrant': 'hidrante', 'stop sign': 'placa de pare', 'parking meter': 'parquímetro', bench: 'banco', bird: 'passarinho', cat: 'gato', dog: 'cachorro',
+  horse: 'cavalo', sheep: 'ovelha', cow: 'vaca', elephant: 'elefante', bear: 'urso', zebra: 'zebra', giraffe: 'girafa', backpack: 'mochila', umbrella: 'guarda-chuva', handbag: 'bolsa',
+  tie: 'gravata', suitcase: 'mala', frisbee: 'frisbee', skis: 'esqui', snowboard: 'snowboard', 'sports ball': 'bola', kite: 'pipa', 'baseball bat': 'taco', 'baseball glove': 'luva',
+  skateboard: 'skate', surfboard: 'prancha', 'tennis racket': 'raquete', bottle: 'garrafa', 'wine glass': 'taça', cup: 'copo', fork: 'garfo', knife: 'faca', spoon: 'colher', bowl: 'tigela',
+  banana: 'banana', apple: 'maçã', sandwich: 'sanduíche', orange: 'laranja', broccoli: 'brócolis', carrot: 'cenoura', 'hot dog': 'cachorro-quente', pizza: 'pizza', donut: 'rosquinha',
+  cake: 'bolo', chair: 'cadeira', couch: 'sofá', 'potted plant': 'vaso de planta', bed: 'cama', 'dining table': 'mesa', toilet: 'vaso sanitário', tv: 'televisão', laptop: 'notebook',
+  mouse: 'mouse', remote: 'controle remoto', keyboard: 'teclado', 'cell phone': 'celular', microwave: 'micro-ondas', oven: 'forno', toaster: 'torradeira', sink: 'pia',
+  refrigerator: 'geladeira', book: 'livro', clock: 'relógio', vase: 'vaso', scissors: 'tesoura', 'teddy bear': 'ursinho de pelúcia', 'hair drier': 'secador', toothbrush: 'escova de dente' };
+V.PT = PT;
+V.nomeEn = function (pt) {   // 'copo' -> 'cup'
+  pt = String(pt || '').toLowerCase().trim();
+  for (const k in PT) if (PT[k] === pt || k === pt) return k;
+  for (const k in PT) if (PT[k].startsWith(pt) || pt.startsWith(PT[k])) return k;
+  return null;
+};
+let objDet = null, ultObj = 0;
 let video, det, rodando = false, ultFrame = -1, travado = null;
 const pv = document.getElementById('cam'), pg = pv.getContext('2d');
 
@@ -25,6 +46,10 @@ V.liga = function () {
       const opc = d => ({ baseOptions: { modelAssetPath: new URL('mp/face.tflite', location.href).href, delegate: d }, runningMode: 'VIDEO', minDetectionConfidence: 0.6 });
       try { det = await FaceDetector.createFromOptions(fs, opc('GPU')); }
       catch (e) { det = await FaceDetector.createFromOptions(fs, opc('CPU')); }
+      try {   // detector de coisas (copo, bola, gato...): roda mais devagar que o de rostos
+        objDet = await ObjectDetector.createFromOptions(fs, { baseOptions: { modelAssetPath: new URL('mp/objetos.tflite', location.href).href, delegate: 'CPU' },
+          runningMode: 'VIDEO', scoreThreshold: 0.45, maxResults: 6 });
+      } catch (e) { window.appLog && appLog('detector de objetos falhou: ' + (e.message || e)); }
       V.ligada = true; pv.classList.add('vis');
       window.appLog && appLog('câmera ligada ' + video.videoWidth + 'x' + video.videoHeight);
       if (!rodando) { rodando = true; laco(); }
@@ -59,13 +84,121 @@ function laco() {
     if (inv) x = 1 - x;
     return { x, y: (b.originY + b.height / 2) / vh, w: b.width / vw, h: b.height / vh, bx: b.originX / vw, by: b.originY / vh };
   });
+  const agora = performance.now();
+  const querObj = objDet && (!window.cfg || cfg.objetos !== false || V.segueObj);
+  if (querObj && agora - ultObj > (V.segueObj ? 150 : 700)) {
+    ultObj = agora;
+    try {
+      const o = objDet.detectForVideo(video, agora + 0.5);
+      V.objetos = (o.detections || []).map(d => {
+        const c = d.categories[0], b = d.boundingBox;
+        let x = (b.originX + b.width / 2) / vw; if (inv) x = 1 - x;
+        return { nome: c.categoryName, pt: PT[c.categoryName] || c.categoryName, score: c.score, x, y: (b.originY + b.height / 2) / vh, w: b.width / vw, h: b.height / vh, bx: b.originX / vw, by: b.originY / vh };
+      }).filter(o => o.nome !== 'person');
+      V.ultObjetos = Date.now();
+      window.aoVerObjetos && aoVerObjetos(V);
+    } catch (e) { }
+  }
   escolheAlvo();
+  if (pessoasLigado() && agora - ultRec > 1200 && V.rostos.length) reconhece();
   desenhaPrevia();
   window.aoVerRostos && aoVerRostos(V);
 }
 
+// ------------------------------------------------------------ reconhecer pessoas pelo rosto (face-api, no celular)
+let fa = null, faCarregando = null, ultRec = 0, recOcupado = false;
+const pessoasLigado = () => window.cfg && cfg.pessoas !== false;
+function carregaFa() {
+  if (fa) return Promise.resolve(fa);
+  if (faCarregando) return faCarregando;
+  faCarregando = (async () => {
+    const m = await import('./fa/face-api.esm.js');
+    try { await m.tf.setBackend('webgl'); } catch (e) { await m.tf.setBackend('cpu'); }
+    await m.tf.ready();
+    const base = new URL('fa/', location.href).href;
+    await m.nets.tinyFaceDetector.loadFromUri(base);
+    await m.nets.faceLandmark68TinyNet.loadFromUri(base);
+    await m.nets.faceRecognitionNet.loadFromUri(base);
+    await m.nets.faceExpressionNet.loadFromUri(base);
+    fa = m;
+    window.appLog && appLog('reconhecimento de pessoas pronto (' + m.tf.getBackend() + ')');
+    return fa;
+  })().catch(e => { window.appLog && appLog('reconhecimento de pessoas falhou: ' + (e.message || e)); faCarregando = null; ultRec = performance.now() + 60000; return null; });
+  return faCarregando;
+}
+function memoria() { try { return JSON.parse(localStorage.getItem('pessoas') || '[]'); } catch (e) { return []; } }
+function guardaMemoria(l) { localStorage.setItem('pessoas', JSON.stringify(l)); }
+V.conhecidos = () => memoria().map(p => p.nome);
+function dist(a, b) { let s = 0; for (let i = 0; i < a.length; i++) { const d = a[i] - b[i]; s += d * d; } return Math.sqrt(s); }
+function quemE(desc) {
+  let melhor = null, md = 9;
+  for (const p of memoria()) for (const d of p.d) { const x = dist(desc, d); if (x < md) { md = x; melhor = p.nome; } }
+  return md < 0.5 ? { nome: melhor, dist: md } : { nome: null, dist: md };
+}
+async function leRostos() {
+  const m = await carregaFa(); if (!m || !V.ligada) return [];
+  const r = await m.detectAllFaces(video, new m.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 })).withFaceLandmarks(true).withFaceDescriptors().withFaceExpressions();
+  const vw = video.videoWidth, inv = window.cfg && cfg.camInv;
+  return r.map(f => {
+    const b = f.detection.box; let x = (b.x + b.width / 2) / vw; if (inv) x = 1 - x;
+    return { x, w: b.width / vw, desc: Array.from(f.descriptor), feliz: f.expressions.happy || 0, surpreso: f.expressions.surprised || 0 };
+  });
+}
+async function reconhece() {
+  if (recOcupado) return; recOcupado = true; ultRec = performance.now();
+  try {
+    const l = await leRostos();
+    V.pessoas = l.map(f => Object.assign({ x: f.x, w: f.w, feliz: f.feliz, surpreso: f.surpreso }, quemE(f.desc)));
+    V.ultPessoas = Date.now();
+    window.aoReconhecer && aoReconhecer(V);
+  } catch (e) { } finally { recOcupado = false; }
+}
+// aprende o rosto mais perto com esse nome (junta algumas fotos em ~3 s)
+V.aprende = async function (nome) {
+  nome = String(nome || '').trim(); if (!nome) throw new Error('falta o nome');
+  if (!await V.liga()) throw new Error('não consegui ligar a câmera');
+  if (!await carregaFa()) throw new Error('o reconhecimento de pessoas não carregou');
+  const amostras = [];
+  for (let i = 0; i < 8 && amostras.length < 5; i++) {
+    recOcupado = true;
+    try { const l = await leRostos(); if (l.length) amostras.push(l.reduce((a, b) => a.w > b.w ? a : b).desc); } catch (e) { }
+    recOcupado = false;
+    await new Promise(r => setTimeout(r, 350));
+  }
+  if (!amostras.length) throw new Error('não estou vendo nenhum rosto para aprender');
+  const mem = memoria();
+  let p = mem.find(x => x.nome.toLowerCase() === nome.toLowerCase());
+  if (!p) { p = { nome, d: [] }; mem.push(p); }
+  p.d = p.d.concat(amostras).slice(-12);
+  guardaMemoria(mem);
+  window.appLog && appLog('aprendi o rosto de ' + nome + ' (' + p.d.length + ' fotos)');
+  return amostras.length;
+};
+V.esquece = function (nome) {
+  const mem = memoria(), n = mem.length;
+  const resto = mem.filter(p => p.nome.toLowerCase() !== String(nome).toLowerCase());
+  guardaMemoria(resto); return resto.length < n;
+};
+
+// foto da camera (sem espelhar) em JPEG base64, para mandar para a IA ver
+V.foto = function (lado = 640, q = 0.8) {
+  if (!V.ligada || !video || video.readyState < 2) return null;
+  const vw = video.videoWidth, vh = video.videoHeight, k = Math.min(1, lado / Math.max(vw, vh));
+  const c = document.createElement('canvas'); c.width = Math.round(vw * k); c.height = Math.round(vh * k);
+  c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', q).split(',')[1];
+};
+
 function escolheAlvo() {
   const agora = Date.now();
+  if (V.segueObj) {   // seguindo uma coisa: o alvo e o objeto desse tipo mais perto do anterior (ou o maior)
+    const l = V.objetos.filter(o => o.nome === V.segueObj);
+    if (!l.length) { if (V.alvo && agora - V.ultVisto > 1500) V.alvo = null; return; }
+    let m = V.alvo && V.alvo.nome ? l.reduce((a, b) => Math.abs(a.x - V.alvo.x) < Math.abs(b.x - V.alvo.x) ? a : b) : l.reduce((a, b) => a.w * a.h > b.w * b.h ? a : b);
+    V.alvo = m; V.ultVisto = agora; V.semNinguemDesde = 0;
+    return;
+  }
+  if (V.alvo && V.alvo.nome) V.alvo = null;
   if (!V.rostos.length) {
     if (V.alvo && agora - V.ultVisto > 1500) V.alvo = null;
     if (!V.alvo && !V.semNinguemDesde) V.semNinguemDesde = agora;
@@ -92,6 +225,16 @@ function desenhaPrevia() {
   pg.translate(W, 0); pg.scale(-1, 1);
   pg.drawImage(video, 0, 0, W, H);
   pg.restore();
+  pg.font = 'bold 11px system-ui';
+  for (const o of V.objetos) {
+    const cxp = inv ? o.x : 1 - o.x, px = (cxp - o.w / 2) * W, py = o.by * H, eAlvo = o === V.alvo;
+    pg.lineWidth = eAlvo ? 3 : 1.5; pg.strokeStyle = eAlvo ? (V.seguindo ? '#F87171' : '#FBBF24') : 'rgba(251,191,36,.8)';
+    pg.strokeRect(px, py, o.w * W, o.h * H);
+    pg.fillStyle = pg.strokeStyle; pg.fillText((eAlvo && V.seguindo ? 'SEGUINDO ' : '') + o.pt, px + 2, Math.max(10, py + 11));
+  }
+  for (const p of V.pessoas) if (p.nome && Date.now() - (V.ultPessoas || 0) < 3000) {
+    const cxp = inv ? p.x : 1 - p.x; pg.fillStyle = '#A7F3D0'; pg.fillText(p.nome, (cxp - p.w / 2) * W, H - 4);
+  }
   for (const f of V.rostos) {
     // a previa e espelhada: um rosto na direita do robo aparece na esquerda da previa
     const cxp = inv ? f.x : 1 - f.x;            // centro do rosto na previa espelhada
@@ -114,15 +257,17 @@ pv.addEventListener('click', e => {   // toque num rosto da previa: marca esse c
 
 // ------------------------------------------------------------ seguir com o tanque
 let segueT = 0, cabV = 50, cabEnviada = 50, cabT = 0, perdeuAvisado = false;
-V.segue = async function () {
+let tamRef = 0;
+V.segue = async function (objeto) {
   if (!await V.liga()) throw new Error('não consegui ligar a câmera');
+  V.segueObj = objeto || null; V.alvo = null; tamRef = 0;
   V.seguindo = true; perdeuAvisado = false;
   clearInterval(segueT); segueT = setInterval(passo, 160);
   return true;
 };
 V.para = function () {
   if (!V.seguindo) return;
-  V.seguindo = false; clearInterval(segueT);
+  V.seguindo = false; V.segueObj = null; clearInterval(segueT);
   tankGet('/j?x=0&y=0').catch(() => {});
 };
 async function passo() {
@@ -138,6 +283,10 @@ async function passo() {
       const d = V.dist;
       if (d < distMin - 8) y = -35;                                  // perto demais: da re
       else if (d > distMin + 12) y = Math.min(1, (d - distMin) / 60) * velMax;
+    } else if (a.nome) {                                              // objeto sem sensor: mantem o tamanho que tinha no comeco
+      if (!tamRef) tamRef = Math.min(0.5, Math.max(0.12, a.w));
+      if (a.w > tamRef * 1.5) y = -30;
+      else if (a.w < tamRef * 0.8) y = Math.min(1, (tamRef - a.w) * 5) * velMax;
     } else {
       const alvoTam = 0.22;
       if (a.w > alvoTam * 1.6) y = -30;
@@ -152,7 +301,7 @@ async function passo() {
     }
   } else if (!perdeuAvisado && agora - V.ultVisto > 1500) {
     perdeuAvisado = true;
-    window.reage && reage('triste', 1800); window.balao && balao('Cadê você? 🔍');
+    window.reage && reage('triste', 1800); window.balao && balao(V.segueObj ? 'Cadê o ' + (PT[V.segueObj] || V.segueObj) + '? 🔍' : 'Cadê você? 🔍');
   }
   try {
     const j = await tankGet('/j?x=' + Math.round(x) + '&y=' + Math.round(y));
@@ -170,12 +319,22 @@ async function passo() {
 V.descreve = function () {
   if (!V.ligada) return 'câmera desligada';
   const n = V.rostos.length;
-  if (!n) return 'não estou vendo nenhum rosto agora' + (V.seguindo ? ' (estou procurando a pessoa que eu seguia)' : '');
   const lado = f => f.x < 0.38 ? 'à minha esquerda' : f.x > 0.62 ? 'à minha direita' : 'bem na minha frente';
   const perto = f => f.w > 0.35 ? 'bem perto' : f.w > 0.18 ? 'perto' : 'longe';
-  const lista = V.rostos.map(f => lado(f) + ', ' + perto(f));
-  return 'vejo ' + n + (n === 1 ? ' rosto: ' : ' rostos: ') + lista.join('; ') +
-    (V.seguindo ? '. Estou seguindo o alvo' : '') + '.' + (V.sensorOk && V.dist > 0 ? ' Sensor de distância: ' + Math.round(V.dist) + ' cm.' : '');
+  let t;
+  if (!n) t = 'não estou vendo nenhum rosto agora' + (V.seguindo && !V.segueObj ? ' (estou procurando a pessoa que eu seguia)' : '') + '.';
+  else {
+    const recentes = Date.now() - (V.ultPessoas || 0) < 3000 ? V.pessoas : [];
+    const nomes = recentes.filter(p => p.nome).map(p => p.nome), novos = recentes.filter(p => !p.nome).length;
+    t = 'vejo ' + n + (n === 1 ? ' rosto: ' : ' rostos: ') + V.rostos.map(f => lado(f) + ', ' + perto(f)).join('; ') + '.';
+    if (nomes.length) t += ' Reconheço: ' + nomes.join(', ') + '.';
+    if (novos) t += ' ' + novos + (novos === 1 ? ' pessoa que não conheço' : ' pessoas que não conheço') + ' (pergunte o nome e use self.pessoas.memoria para aprender).';
+    if (recentes.some(p => p.feliz > 0.7)) t += ' Alguém está sorrindo.';
+  }
+  if (V.objetos.length) t += ' Coisas que reconheço: ' + V.objetos.map(o => o.pt + ' ' + lado(o)).join('; ') + '.';
+  if (V.seguindo) t += V.segueObj ? ' Estou seguindo: ' + (PT[V.segueObj] || V.segueObj) + '.' : ' Estou seguindo a pessoa.';
+  if (V.sensorOk && V.dist > 0) t += ' Sensor de distância: ' + Math.round(V.dist) + ' cm.';
+  return t;
 };
 
 window.dispatchEvent(new Event('visao-pronta'));
