@@ -1258,7 +1258,13 @@ $('wfEsquece').onclick = async () => {
   try { await tankGet('/wifi/set?s=&p='); $('wfS').value = ''; $('wfP').value = ''; wfVer(); } catch (e) { $('wfSt').textContent = 'O tanque não respondeu.'; }
 };
 async function psVer() {
-  try { const j = await tankGet('/ps3'); $('psSt').textContent = (j.ligado ? 'Controle conectado ✅' : 'Controle não conectado') + ' · tanque usa ' + j.mac; if (!$('psMac').value) $('psMac').value = j.mac; }
+  try {
+    const j = await tankGet('/ps3');
+    let t = (j.ligado ? 'Controle conectado ✅' : 'Controle não conectado') + ' · endereço escolhido ' + j.mac;
+    if (j.bt) t += ' · Bluetooth do tanque agora: ' + j.bt + (j.bt === j.mac ? ' ✅' : ' ⚠️ (diferente: o tanque não conseguiu trocar)');
+    if (j.iniciou === 0) t += ' · ⚠️ o Bluetooth do tanque não ligou';
+    $('psSt').textContent = t; if (!$('psMac').value) $('psMac').value = j.mac;
+  }
   catch (e) { $('psSt').textContent = 'O tanque não respondeu (precisa do programa com controle de PS3).'; }
 }
 $('psManda').onclick = async () => {

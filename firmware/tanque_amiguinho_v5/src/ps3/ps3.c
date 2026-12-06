@@ -3,6 +3,7 @@
 #include <string.h>
 #include <esp_system.h>
 #include "esp_mac.h"
+#include "esp_idf_version.h"
 #include "include/ps3.h"
 #include "include/ps3_int.h"
 
@@ -282,10 +283,15 @@ void ps3SetBluetoothMacAddress( const uint8_t *mac )
 {
     // The bluetooth MAC address is derived from the base MAC address
     // https://docs.espressif.com/projects/esp-idf/en/stable/api-reference/system/system.html#mac-address
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 1, 0)
+    // placa ESP32 3.x/4.x: troca so o endereco do Bluetooth (o Wi-Fi continua com o dele)
+    esp_iface_mac_addr_set(mac, ESP_MAC_BT);
+#else
     uint8_t base_mac[6];
     memcpy(base_mac, mac, 6);
     base_mac[5] -= 2;
     esp_base_mac_addr_set(base_mac);
+#endif
 }
 
 

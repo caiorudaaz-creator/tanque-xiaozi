@@ -64,10 +64,14 @@
 #include <WebServer.h>
 #include <Preferences.h>
 #include <ESPmDNS.h>
+#include <esp_mac.h>
 #define USA_PS3 1                                  // 1 = controle de PS3 por Bluetooth; 0 = sem controle
 #if USA_PS3
 #include "src/ps3/Ps3Controller.h"              // copia da biblioteca, ja corrigida para a placa ESP32 3.x/4.x
-String ps3Mac = "1a:2b:3c:01:01:10";              // endereco "do console" que o controle procura (muda pelo app ou em /ps3)
+String ps3Mac = "1a:2b:3c:01:01:10";
+bool ps3Iniciou = false;
+// a placa ESP32 so mantem a memoria do Bluetooth classico se o programa disser que usa Bluetooth
+extern "C" bool btInUse() { return true; }              // endereco "do console" que o controle procura (muda pelo app ou em /ps3)
 #endif
 #include <WiFiUdp.h>
 #include <esp_system.h>
@@ -2506,8 +2510,10 @@ void setup() {
   { Preferences p; p.begin("ps3", true); ps3Mac = p.getString("mac", ps3Mac); padVel = p.getUChar("vel", padVel); p.end(); }
   Ps3.attach(aoPs3);
   Ps3.attachOnConnect(aoConectarPs3);
-  Ps3.begin(ps3Mac.c_str());          // antes do Wi-Fi: o endereco do Bluetooth precisa ser trocado primeiro
-  Serial.printf("[TANQUE] controle PS3: o controle precisa ter gravado %s\n", ps3Mac.c_str());
+  ps3Iniciou = Ps3.begin(ps3Mac.c_str());   // antes do Wi-Fi: o endereco do Bluetooth precisa ser trocado primeiro
+  { uint8_t m[6]; esp_read_mac(m, ESP_MAC_BT);
+    Serial.printf("[TANQUE] controle PS3: Bluetooth %s, endereco do tanque %02x:%02x:%02x:%02x:%02x:%02x (o controle precisa ter gravado %s)\n",
+                  ps3Iniciou ? "ligado" : "FALHOU", m[0], m[1], m[2], m[3], m[4], m[5], ps3Mac.c_str()); }
 #endif
   WiFi.mode(WIFI_AP_STA);             // rede "Tanque" sempre + rede de casa (se tiver)
   WiFi.setHostname("tanque");
@@ -2529,7 +2535,8 @@ void setup() {
       server.send(200, "application/json", "{\"ok\":1,\"reinicia\":1}");
       delay(300); ESP.restart();
     }
-    String j = "{\"mac\":\"" + ps3Mac + "\",\"ligado\":" + String(Ps3.isConnected() ? 1 : 0) + "}";
+    uint8_t m[6]; esp_read_mac(m, ESP_MAC_BT); char bt[18]; snprintf(bt, sizeof(bt), "%02x:%02x:%02x:%02x:%02x:%02x", m[0], m[1], m[2], m[3], m[4], m[5]);
+    String j = "{\"mac\":\"" + ps3Mac + "\",\"bt\":\"" + String(bt) + "\",\"iniciou\":" + String(ps3Iniciou ? 1 : 0) + ",\"ligado\":" + String(Ps3.isConnected() ? 1 : 0) + "}";
     server.send(200, "application/json", j);
   });
 #endif
