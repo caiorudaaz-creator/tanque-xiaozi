@@ -10,6 +10,10 @@
     padrao                   volta para f8:2f:a8:7b:13:56 e reinicia
     ajuda                    mostra os comandos
   Com o controle conectado aparecem os botoes e analogicos na tela, e o controle vibra.
+  Linhas "[BT]" mostram o que o Bluetooth faz. Quando o controle tenta conectar aparece
+  "*** O CONTROLE xx:xx:... TENTOU CONECTAR ***". Se apertar PS e NADA aparecer, o controle
+  nao esta chamando este endereco (o endereco gravado nele e outro).
+  Letras estranhas logo ao ligar sao normais (mensagem da propria placa em outra velocidade).
   LED vermelho de tras: pisca devagar = esperando | aceso = conectado | pisca rapido = Bluetooth nao ligou.
 */
 #include <Arduino.h>
@@ -70,7 +74,7 @@ void setup() {
   Ps3.attachOnConnect(aoConectar);
   iniciou = Ps3.begin(mac.c_str());
   mostraMac();
-  if (iniciou) Serial.println("Agora aperte o botao PS do controle (sem cabo USB).");
+  if (iniciou) Serial.println("Agora aperte o botao PS do controle (sem cabo USB). Se ele tentar conectar, aparece *** O CONTROLE ... TENTOU CONECTAR ***");
   else Serial.println("ERRO: o Bluetooth nao ligou. Confira se a placa e a 2.0.17 e se o ESP32-CAM e original (ESP32 com Bluetooth).");
   ajuda();
 }

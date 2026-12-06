@@ -15,6 +15,19 @@
 #include "esp_bt_device.h"
 #include "esp_spp_api.h"
 #include "esp_idf_version.h"
+/* teste de bancada: mostra tudo que o Bluetooth faz no Monitor Serial */
+#include <stdio.h>
+#undef ESP_LOGE
+#undef ESP_LOGW
+#undef ESP_LOGI
+#undef ESP_LOGD
+#undef ESP_LOGV
+#define ESP_LOGE(tag, fmt, ...) printf("[BT erro] " fmt "\n", ##__VA_ARGS__)
+#define ESP_LOGW(tag, fmt, ...) printf("[BT aviso] " fmt "\n", ##__VA_ARGS__)
+#define ESP_LOGI(tag, fmt, ...) printf("[BT] " fmt "\n", ##__VA_ARGS__)
+#define ESP_LOGD(tag, fmt, ...) do {} while (0)
+#define ESP_LOGV(tag, fmt, ...) do {} while (0)
+
 
 #define PS3_TAG "PS3_SPP"
 #define PS3_DEVICE_NAME "PS3 Host"

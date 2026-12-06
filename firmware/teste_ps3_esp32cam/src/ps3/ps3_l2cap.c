@@ -12,6 +12,19 @@
 #include "stack/bt_types.h"
 #include "stack/l2c_api.h"
 #include "osi/allocator.h"
+/* teste de bancada: mostra tudo que o Bluetooth faz no Monitor Serial */
+#include <stdio.h>
+#undef ESP_LOGE
+#undef ESP_LOGW
+#undef ESP_LOGI
+#undef ESP_LOGD
+#undef ESP_LOGV
+#define ESP_LOGE(tag, fmt, ...) printf("[BT erro] " fmt "\n", ##__VA_ARGS__)
+#define ESP_LOGW(tag, fmt, ...) printf("[BT aviso] " fmt "\n", ##__VA_ARGS__)
+#define ESP_LOGI(tag, fmt, ...) printf("[BT] " fmt "\n", ##__VA_ARGS__)
+#define ESP_LOGD(tag, fmt, ...) do {} while (0)
+#define ESP_LOGV(tag, fmt, ...) do {} while (0)
+
 
 #define  PS3_TAG "PS3_L2CAP"
 
@@ -191,7 +204,7 @@ static void ps3_l2cap_deinit_service( char *name, uint16_t psm )
 *******************************************************************************/
 static void ps3_l2cap_connect_ind_cback (BD_ADDR  bd_addr, uint16_t l2cap_cid, uint16_t psm, uint8_t l2cap_id)
 {
-    ESP_LOGI(PS3_TAG, "[%s] bd_addr: %s\n  l2cap_cid: 0x%02x\n  psm: %d\n  id: %d", __func__, bd_addr, l2cap_cid, psm, l2cap_id );
+    ESP_LOGI(PS3_TAG, "*** O CONTROLE %02x:%02x:%02x:%02x:%02x:%02x TENTOU CONECTAR (psm %d) ***", bd_addr[0], bd_addr[1], bd_addr[2], bd_addr[3], bd_addr[4], bd_addr[5], psm);
 
     /* Send connection pending response to the L2CAP layer. */
     L2CA_CONNECT_RSP (bd_addr, l2cap_id, l2cap_cid, L2CAP_CONN_PENDING, L2CAP_CONN_PENDING, NULL, NULL);
