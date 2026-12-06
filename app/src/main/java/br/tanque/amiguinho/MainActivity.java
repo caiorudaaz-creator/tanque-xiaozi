@@ -332,6 +332,40 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** Procura o tanque na rede Wi-Fi: manda "TANQUE?" em broadcast (porta 4210) e devolve a resposta (JSON com o IP). */
+        @JavascriptInterface
+        public void acha(final int id) {
+            pool.execute(() -> {
+                String res = "";
+                java.net.DatagramSocket ds = null;
+                try {
+                    ds = new java.net.DatagramSocket();
+                    Network w = wifi;
+                    if (w != null) w.bindSocket(ds);
+                    ds.setBroadcast(true);
+                    ds.setSoTimeout(700);
+                    byte[] msg = "TANQUE?".getBytes("US-ASCII");
+                    String[] alvos = { "255.255.255.255", "192.168.4.255", "192.168.4.1" };
+                    for (int volta = 0; volta < 3 && res.isEmpty(); volta++) {
+                        for (String a : alvos) {
+                            try { ds.send(new java.net.DatagramPacket(msg, msg.length, java.net.InetAddress.getByName(a), 4210)); } catch (Exception ignored) { }
+                        }
+                        try {
+                            byte[] buf = new byte[512];
+                            java.net.DatagramPacket pk = new java.net.DatagramPacket(buf, buf.length);
+                            ds.receive(pk);
+                            res = new String(pk.getData(), 0, pk.getLength(), "UTF-8");
+                        } catch (java.net.SocketTimeoutException ignored) { }
+                    }
+                } catch (Exception e) {
+                    res = "";
+                } finally {
+                    if (ds != null) ds.close();
+                }
+                js("N.onAcha(" + id + "," + q(res) + ")");
+            });
+        }
+
         /** Comando para o ESP32, sempre pelo Wi-Fi (mesmo que o Android ache que ele "nao tem internet"). */
         @JavascriptInterface
         public void tank(final int id, final String url) {

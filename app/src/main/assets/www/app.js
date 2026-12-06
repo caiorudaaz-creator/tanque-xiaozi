@@ -15,6 +15,8 @@ const N = window.N = { http: {}, tank: {}, seq: 1 };
 N.onHttp = (id, status, body) => { const f = N.http[id]; delete N.http[id]; if (f) f({ status, body }); };
 N.onTank = (id, status, body) => { const f = N.tank[id]; delete N.tank[id]; if (f) f({ status, body }); };
 N.onWs = (tipo, dado) => ws.evento(tipo, dado);
+N.acha = {};
+N.onAcha = (id, txt) => { const f = N.acha[id]; delete N.acha[id]; if (f) f(txt); };
 N.onVolta = () => { if ($('sCfg').classList.contains('vis')) fechaCfg(); else if ($('sAt').classList.contains('vis')) cancelaAtivacao(); };
 
 function httpNet(method, url, headers, body) {
@@ -31,9 +33,26 @@ function tankGet(caminho) {
   });
 }
 
+// procura o tanque na rede (o firmware v5 responde ao broadcast "TANQUE?" com o IP dele)
+let achando = null, ultAcha = 0;
+function achaTanque(manual) {
+  if (!NV.acha) return Promise.resolve(null);
+  if (achando) return achando;
+  ultAcha = Date.now();
+  achando = new Promise(res => { const id = N.seq++; N.acha[id] = res; NV.acha(id); }).then(txt => {
+    achando = null;
+    let j = null; try { j = JSON.parse(txt || 'null'); } catch (e) {}
+    if (!j || !j.ip) { if (manual) log('não achei o tanque na rede'); return null; }
+    if (j.ip !== cfg.tq) { log('tanque achado em', j.ip, '(antes ' + cfg.tq + ')'); cfg.tq = j.ip; salvaCfg(); }
+    else if (manual) log('tanque está em', j.ip);
+    return j;
+  });
+  return achando;
+}
+
 // ---------------------------------------------------------------- ajustes
 const cfg = Object.assign({ tq: '192.168.4.1', ota: OTA_PADRAO, wake: 'Olá', cont: true, distMin: 40, velSegue: 55, camInv: false, camCabeca: true, camLiga: false, boca: false, autoConecta: true, sempreOuve: true,
-  olhoCor: '#38BDF8', coresEmo: false, olhoTam: 100, piscaSeg: 4, curiosidade: 80, alcance: 80, seguirRosto: true, filtroRuido: false, bipe: true, curvaInv: false, iaOlhos: true, tanqueCurioso: true, vozNativa: true, eco: false }, JSON.parse(localStorage.getItem('cfg') || '{}'));
+  olhoCor: '#38BDF8', coresEmo: false, olhoTam: 100, piscaSeg: 4, curiosidade: 80, alcance: 80, seguirRosto: true, filtroRuido: false, bipe: true, curvaInv: false, iaOlhos: true, tanqueCurioso: true, vozNativa: true, eco: false, achaTq: true }, JSON.parse(localStorage.getItem('cfg') || '{}'));
 if (cfg.ota === 'https://api.tenclass.com/xiaozhi/ota/') cfg.ota = OTA_PADRAO;   // endereco errado das versoes 1.0.x
 if (cfg.olhosV !== 2) { cfg.olhosV = 2; cfg.curiosidade = 80; cfg.alcance = 80; cfg.coresEmo = false; cfg.olhoCor = cfg.olhoCor || '#38BDF8'; }
 window.cfg = cfg;
@@ -173,12 +192,12 @@ async function tanqueEspia(l) {
   // l > 0: olhos pra direita da tela = esquerda do robo (a tela esta virada pra frente)
   const ladoRobo = -l;                                  // +1 = direita do robo
   try {
-    if (Math.random() < 0.5) {                          // so a cabeca
-      await tankGet('/ant?v=' + (ladoRobo > 0 ? 80 : 20));
+    if (Math.random() < 0.5) {                          // so a cabeca: levanta um pouco, como quem espia, e volta
+      await tankGet('/cab?v=68');
       await espera(1100);
-      await tankGet('/ant?v=' + (ladoRobo > 0 ? 20 : 80));
-      await espera(1100);
-      await tankGet('/ant?v=50');
+      await tankGet('/cab?v=42');
+      await espera(900);
+      await tankGet('/cab?v=50');
     } else {                                            // viradinha do corpo e volta
       for (const dir of [ladoRobo, -ladoRobo]) {
         for (let i = 0; i < 3; i++) { await tankGet('/j?x=' + dir * 45 + '&y=0'); await espera(120); }
@@ -741,7 +760,7 @@ const FERRAMENTAS = [
     inputSchema: objeto({ expressao: { type: 'string', enum: Object.keys(EMOCOES) } }, ['expressao']),
     run: a => { mudaEmocao(a.expressao); emoTanqueT = 0; return 'ok'; } },
   { name: 'self.tanque.olhar',
-    description: 'Mexe a cabeça (pan-tilt). horizontal: 0 = toda para a esquerda, 50 = meio, 100 = toda para a direita. vertical: 0 = para baixo, 50 = meio, 100 = para cima. Use centralizar=true para voltar ao meio.',
+    description: 'Mexe a cabeça para cima e para baixo (vertical: 0 = para baixo, 50 = meio, 100 = para cima) e os olhos para os lados (horizontal: 0 = esquerda, 50 = meio, 100 = direita; o corpo dá uma viradinha se for bem para o lado). centralizar=true volta ao meio.',
     inputSchema: objeto({ horizontal: { type: 'integer', minimum: 0, maximum: 100 }, vertical: { type: 'integer', minimum: 0, maximum: 100 }, centralizar: { type: 'boolean' } }),
     run: a => olhar(a) },
   { name: 'self.tanque.lanterna',
@@ -915,7 +934,14 @@ async function manobra(nome) {
 }
 async function olhar(a) {
   if (a.centralizar) { await tankGet('/cen'); return 'cabeça no meio'; }
-  if (a.horizontal !== undefined) await tankGet('/ant?v=' + Math.max(0, Math.min(100, a.horizontal | 0)));
+  if (a.horizontal !== undefined) {               // o tanque nao tem servo de lado: os olhos olham e o corpo vira um pouco
+    const h = (Math.max(0, Math.min(100, a.horizontal | 0)) - 50) / 50;   // -1 esquerda .. +1 direita (do robo)
+    olhaPara(-h * (cfg.curvaInv ? -1 : 1), 0, 2500);
+    if (Math.abs(h) > 0.5 && !movendo) {
+      for (let i = 0; i < Math.round(Math.abs(h) * 3); i++) { await tankGet('/j?x=' + Math.sign(h) * 45 + '&y=0'); await espera(120); }
+      await tankGet('/j?x=0&y=0');
+    }
+  }
   if (a.vertical !== undefined) await tankGet('/cab?v=' + Math.max(0, Math.min(100, a.vertical | 0)));
   return 'ok';
 }
@@ -987,12 +1013,13 @@ window.addEventListener('visao-pronta', () => { if (cfg.camLiga) visao.liga().th
 $('bAbre').onclick = () => NV.abreControle('http://' + cfg.tq + '/');
 $('gear').onclick = () => {
   $('iTq').value = cfg.tq; $('iOta').value = cfg.ota; $('iWake').value = cfg.wake; $('iCont').checked = cfg.cont;
-  $('iDist').value = cfg.distMin; $('iVel').value = cfg.velSegue; $('iInv').checked = cfg.camInv; $('iCab').checked = cfg.camCabeca; $('iBoca').checked = cfg.boca; $('iAuto').checked = cfg.autoConecta; $('iSempre').checked = cfg.sempreOuve; $('iFiltro').checked = cfg.filtroRuido; $('iBipe').checked = cfg.bipe; $('iVozN').checked = cfg.vozNativa; $('iEco').checked = cfg.eco;
+  $('iDist').value = cfg.distMin; $('iVel').value = cfg.velSegue; $('iInv').checked = cfg.camInv; $('iCab').checked = cfg.camCabeca; $('iBoca').checked = cfg.boca; $('iAuto').checked = cfg.autoConecta; $('iSempre').checked = cfg.sempreOuve; $('iFiltro').checked = cfg.filtroRuido; $('iBipe').checked = cfg.bipe; $('iAcha').checked = cfg.achaTq; $('iVozN').checked = cfg.vozNativa; $('iEco').checked = cfg.eco;
   carregaOlhosCfg();
   $('vDist').textContent = cfg.distMin + ' cm'; $('vVel').textContent = cfg.velSegue + '%';
   $('iMac').value = ids.mac; $('iUuid').value = ids.uuid; $('idTxt').textContent = 'App ' + VERSAO;
   $('log').textContent = linhas.join('\n');
   $('sCfg').classList.add('vis');
+  wfVer();
 };
 function fechaCfg() { $('sCfg').classList.remove('vis'); }
 $('sCfg').onclick = e => { if (e.target.id === 'sCfg') fechaCfg(); };
@@ -1001,7 +1028,7 @@ $('cfgOk').onclick = () => {
   if (ota !== cfg.ota) { wsUrl = ''; }
   cfg.tq = $('iTq').value.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '') || '192.168.4.1';
   cfg.ota = ota; cfg.wake = $('iWake').value.trim(); cfg.cont = $('iCont').checked;
-  cfg.distMin = +$('iDist').value; cfg.velSegue = +$('iVel').value; cfg.camInv = $('iInv').checked; cfg.camCabeca = $('iCab').checked; cfg.boca = $('iBoca').checked; cfg.autoConecta = $('iAuto').checked; cfg.sempreOuve = $('iSempre').checked; cfg.bipe = $('iBipe').checked;
+  cfg.distMin = +$('iDist').value; cfg.velSegue = +$('iVel').value; cfg.camInv = $('iInv').checked; cfg.camCabeca = $('iCab').checked; cfg.boca = $('iBoca').checked; cfg.autoConecta = $('iAuto').checked; cfg.sempreOuve = $('iSempre').checked; cfg.bipe = $('iBipe').checked; cfg.achaTq = $('iAcha').checked;
   if (cfg.filtroRuido !== $('iFiltro').checked || cfg.eco !== $('iEco').checked) { cfg.filtroRuido = $('iFiltro').checked; cfg.eco = $('iEco').checked; balao('Feche e abra o app para mudar o microfone'); }
   if (cfg.vozNativa !== $('iVozN').checked) { cfg.vozNativa = $('iVozN').checked; audioSaida.config(audioSaida.sr); }
   salvaOlhosCfg();
@@ -1010,6 +1037,56 @@ $('cfgOk').onclick = () => {
 $('cfgTeste').onclick = async () => {
   cfg.tq = $('iTq').value.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '') || cfg.tq;
   try { log('tanque:', await estadoTanque()); mudaEmocao('feliz'); } catch (e) { log('tanque não respondeu:', String(e.message || e), JSON.parse(NV.rede())); }
+};
+// ---- Wi-Fi do tanque (rede de casa)
+async function wfVer() {
+  const el = $('wfSt');
+  try {
+    const j = await tankGet('/wifi/st');
+    if (!j || typeof j !== 'object') throw new Error('sem resposta');
+    el.innerHTML = j.ok ? 'Tanque (' + (j.fw || '') + ') conectado em <b></b><br>IP na rede de casa: <b>' + j.ip + '</b> · sinal ' + j.rssi + ' dBm'
+      : j.salvo ? (j.tentando ? 'Conectando em <b></b>…' : 'Sem conexão com <b></b> (senha errada ou longe do roteador?)') : 'Nenhuma rede de casa guardada no tanque.';
+    const b = el.querySelector('b'); if (b) b.textContent = j.salvo;
+    if (j.salvo && !$('wfS').value) $('wfS').value = j.salvo;
+    return j;
+  } catch (e) {
+    el.textContent = 'O tanque não respondeu em ' + cfg.tq + '. Se ele está com o programa antigo (v4), grave o v5. Se está ligado, toque em "Achar tanque".';
+    return null;
+  }
+}
+$('wfVer').onclick = wfVer;
+$('wfAcha').onclick = async () => { $('wfSt').textContent = 'Procurando o tanque…'; const j = await achaTanque(true); $('iTq').value = cfg.tq; if (j) wfVer(); else $('wfSt').textContent = 'Não achei o tanque. Confira se o celular está na rede "Tanque" ou no mesmo Wi-Fi que ele.'; };
+$('wfBusca').onclick = async () => {
+  const L = $('wfLista'); L.textContent = 'Procurando redes (o tanque pode piscar a conexão)…';
+  try {
+    await tankGet('/wifi/scan?nova=1');
+    let j = null;
+    for (let i = 0; i < 12; i++) { await espera(1200); try { j = await tankGet('/wifi/scan'); } catch (e) { j = null; } if (j && j.redes) break; }
+    if (!j || !j.redes) throw new Error('sem lista');
+    L.innerHTML = '';
+    j.redes.sort((a, b) => b.r - a.r).forEach(n => {
+      const d = document.createElement('div'); d.className = 'wfr';
+      const a = document.createElement('span'); a.textContent = n.s;
+      const b = document.createElement('small'); b.textContent = (n.a ? '🔒 ' : '') + (n.r > -60 ? 'forte' : n.r > -75 ? 'bom' : 'fraco');
+      d.append(a, b);
+      d.onclick = () => { $('wfS').value = n.s; L.querySelectorAll('.wfr').forEach(x => x.classList.remove('esc')); d.classList.add('esc'); $('wfP').focus(); };
+      L.appendChild(d);
+    });
+    if (!j.redes.length) L.textContent = 'Nenhuma rede encontrada.';
+  } catch (e) { L.textContent = 'Não consegui a lista de redes do tanque (precisa do programa v5).'; }
+};
+$('wfLiga').onclick = async () => {
+  const s = $('wfS').value.trim(); if (!s) { $('wfSt').textContent = 'Escolha a rede de casa.'; return; }
+  try {
+    await tankGet('/wifi/set?s=' + encodeURIComponent(s) + '&p=' + encodeURIComponent($('wfP').value));
+    $('wfSt').textContent = 'Tanque conectando em ' + s + '…';
+    for (let i = 0; i < 10; i++) { await espera(2500); const j = await wfVer(); if (j && j.ok) { $('wfSt').append(' Pronto! Agora ligue o celular no Wi-Fi "' + s + '": o app acha o tanque sozinho.'); log('tanque na rede de casa', s, j.ip); return; } if (j && !j.tentando && i > 3) break; }
+  } catch (e) { $('wfSt').textContent = 'O tanque não respondeu. ' + String(e.message || e); }
+};
+$('wfEsquece').onclick = async () => {
+  if (!$('wfEsquece').dataset.ok) { $('wfEsquece').dataset.ok = 1; $('wfEsquece').textContent = 'Toque de novo para esquecer'; setTimeout(() => { delete $('wfEsquece').dataset.ok; $('wfEsquece').textContent = 'Esquecer'; }, 4000); return; }
+  delete $('wfEsquece').dataset.ok; $('wfEsquece').textContent = 'Esquecer';
+  try { await tankGet('/wifi/set?s=&p='); $('wfS').value = ''; $('wfP').value = ''; wfVer(); } catch (e) { $('wfSt').textContent = 'O tanque não respondeu.'; }
 };
 $('cfgAtiva').onclick = () => { wsUrl = ''; fechaCfg(); comeca(); };
 let novoIdConfirma = 0;
@@ -1083,7 +1160,10 @@ async function lerTanque() {
       // no modo automatico, mostra as reacoes do proprio tanque (susto com obstaculo etc.)
       ultEmoTq = j.e; tqUlt = j;
     }
-  } catch (e) { prox = 5000; }
+  } catch (e) {
+    prox = 5000;
+    if (cfg.achaTq && Date.now() - ultAcha > 15000 && (await achaTanque())) prox = 300;   // mudou de rede? procura o tanque
+  }
   setTimeout(lerTanque, prox);
 }
 lerTanque();

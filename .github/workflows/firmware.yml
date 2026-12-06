@@ -1,0 +1,22 @@
+name: Firmware do tanque
+on:
+  push:
+    paths: ['firmware/**', '.github/workflows/firmware.yml']
+  workflow_dispatch:
+jobs:
+  compila:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Placa ESP32 e bibliotecas
+        run: |
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli lib install "Adafruit GFX Library" "Adafruit ST7735 and ST7789 Library" "Adafruit NeoPixel"
+      - name: Compilar
+        run: arduino-cli compile --fqbn esp32:esp32:esp32 --output-dir saida --warnings default firmware/tanque_amiguinho_v5
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-tanque-v5
+          path: saida/*.bin
