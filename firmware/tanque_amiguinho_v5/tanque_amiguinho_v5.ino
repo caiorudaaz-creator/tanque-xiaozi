@@ -22,10 +22,13 @@
      b) se ja souber o endereco que esta gravado no controle, coloque no tanque: http://192.168.4.1/ps3?mac=XX:XX:XX:XX:XX:XX
      Depois aperte o botao PS.
    - Para desligar o controle no codigo, mude USA_PS3 para 0.
-   Botoes: analogico esquerdo anda | direito sobe/desce a cabeca | R2 turbo | L2 devagar
-           O para tudo | X fala com o amiguinho | quadrado buzina | triangulo foto
-           L1 dancinha | R1 giro 360 | seta esq/dir meia-volta | seta cima troca o modo | seta baixo zigue-zague
-           START jokenpo | SELECT liga/desliga a camera | PS segue voce | L3 centraliza a cabeca | R3 careta
+   Botoes: analogico DIREITO anda | analogico ESQUERDO sobe/desce a cabeca
+           L1 / R1 diminui / aumenta a velocidade maxima (as luzes 1-4 do controle mostram o nivel)
+           L2 / R2 ajuste fino do alinhamento: se ele puxa pra esquerda aperte R2, se puxa pra direita aperte L2
+           (velocidade e alinhamento ficam salvos)
+           setas: cima dancinha | baixo zigue-zague | esquerda/direita meia-volta | L3 giro 360 | R3 centraliza a cabeca
+           O para tudo | X fala com o amiguinho | quadrado buzina e careta | triangulo foto
+           START troca o modo automatico | SELECT jokenpo | PS segue voce (liga a camera)
 
   NOVO NA v5 (junto com o app Tanque XiaoZhi)
    - Wi-Fi de casa: a rede "Tanque" continua sempre ligada (para configurar e para usar na rua).
@@ -2221,7 +2224,9 @@ volatile int8_t padLX = 0, padLY = 0, padRX = 0, padRY = 0;
 volatile uint8_t padL2 = 0, padR2 = 0;
 volatile uint32_t padBotoes = 0;          // bits dos botoes que acabaram de ser apertados (tratados no loop)
 bool padLigado = false; uint32_t padUlt = 0;
-enum { B_X, B_O, B_QUAD, B_TRI, B_L1, B_R1, B_ESQ, B_DIR, B_CIMA, B_BAIXO, B_START, B_SELECT, B_PS, B_L3, B_R3 };
+uint8_t padVel = 70;                       // velocidade maxima pelo controle (%), salva
+void padLuzes() { int n = padVel >= 90 ? 4 : padVel >= 70 ? 3 : padVel >= 50 ? 2 : 1; Ps3.setPlayer(n); }
+enum { B_X, B_O, B_QUAD, B_TRI, B_L1, B_R1, B_ESQ, B_DIR, B_CIMA, B_BAIXO, B_START, B_SELECT, B_PS, B_L3, B_R3, B_L2, B_R2 };
 void aoPs3() {   // roda na tarefa do Bluetooth: so guarda os valores
   padLX = Ps3.data.analog.stick.lx; padLY = Ps3.data.analog.stick.ly;
   padRX = Ps3.data.analog.stick.rx; padRY = Ps3.data.analog.stick.ry;
@@ -2242,10 +2247,12 @@ void aoPs3() {   // roda na tarefa do Bluetooth: so guarda os valores
   if (Ps3.event.button_down.ps) b |= 1 << B_PS;
   if (Ps3.event.button_down.l3) b |= 1 << B_L3;
   if (Ps3.event.button_down.r3) b |= 1 << B_R3;
+  if (Ps3.event.button_down.l2) b |= 1 << B_L2;
+  if (Ps3.event.button_down.r2) b |= 1 << B_R2;
   padBotoes |= b;
   padNovo = true;
 }
-void aoConectarPs3() { padLigado = true; Ps3.setPlayer(1); evento("Controle PS3 conectado"); padEvento("conectou"); }
+void aoConectarPs3() { padLigado = true; padLuzes(); evento("Controle PS3 conectado"); padEvento("conectou"); }
 float zonaMorta(int v) { float f = v / 128.0f; if (fabsf(f) < 0.12f) return 0; return clampf((f - (f > 0 ? 0.12f : -0.12f)) / 0.88f, -1, 1); }
 void cuidaPs3(uint32_t agora) {
   bool lig = Ps3.isConnected();
@@ -2253,13 +2260,13 @@ void cuidaPs3(uint32_t agora) {
   if (!lig) return;
   if (modo != MANUAL) ultComando = agora;     // controle ligado = alguem cuidando: os modos automaticos continuam
   // analogicos: so mandam quando estao fora do centro (ai o celular/app tambem pode dirigir)
-  float x = zonaMorta(padLX), y = -zonaMorta(padLY), hy = -zonaMorta(padRY);
-  bool usando = x != 0 || y != 0 || hy != 0 || padR2 > 40;
+  float x = zonaMorta(padRX), y = -zonaMorta(padRY), hy = -zonaMorta(padLY);   // direito anda, esquerdo mexe a cabeca
+  bool usando = x != 0 || y != 0 || hy != 0;
   if (usando) {
-    float f = padL2 > 40 ? 0.5f : 1.0f;                 // L2 = devagar
+    float f = padVel / 100.0f;
     if (modo != MANUAL && (fabsf(x) > 0.2f || fabsf(y) > 0.2f)) { modo = MANUAL; movPara(); subTxt = ""; evento("Modo: Manual (controle)"); }
     joyX = x * f; joyY = y * f; headY = hy; headX = 0;
-    turboPedido = padR2 > 100;
+    turboPedido = false;
     ultComando = agora; ultAtividade = agora; padUlt = agora;
   } else if (agora - padUlt < 300) { joyX = joyY = headY = 0; turboPedido = false; ultComando = agora; }
   uint32_t b = padBotoes; padBotoes = 0;
@@ -2267,29 +2274,39 @@ void cuidaPs3(uint32_t agora) {
   nCmd++; ultAtividade = agora; ultComando = agora;
   auto tem = [&](int k) { return (b >> k) & 1; };
   if (tem(B_O)) { jkEst = 0; if (cal.tipo) calPara("controle"); if (modo != MANUAL) paraModo("Controle: para"); movPara(); joyX = joyY = 0; evento("Controle: PARA"); }
-  if (parado) { if (b & ~(1u << B_O)) avisa("Solte o PARAR antes"); }
+  // velocidade maxima (L1 menos, R1 mais) e alinhamento (L2 puxa pra esquerda, R2 pra direita): ficam salvos
+  if (tem(B_L1) || tem(B_R1)) {
+    padVel = constrain((int)padVel + (tem(B_R1) ? 10 : -10), 20, 100);
+    Preferences p; p.begin("ps3", false); p.putUChar("vel", padVel); p.end();
+    padLuzes(); evento("Controle: velocidade maxima %d%%", padVel);
+    char e[16]; snprintf(e, sizeof(e), "vel:%d", padVel); padEvento(e);
+  }
+  if (tem(B_L2) || tem(B_R2)) {
+    aj.trim = constrain((int)aj.trim + (tem(B_R2) ? 1 : -1), -30, 30);
+    marcaMudou(); evento("Controle: alinhamento %d", aj.trim);
+    char e[16]; snprintf(e, sizeof(e), "trim:%d", aj.trim); padEvento(e);
+  }
+  if (parado) { if (b & ~((1u << B_O) | (1u << B_L1) | (1u << B_R1) | (1u << B_L2) | (1u << B_R2))) avisa("Solte o PARAR antes"); }
   else {
-    if (tem(B_L1)) iniciaManobra(4);
-    if (tem(B_R1)) iniciaManobra(2);
-    if (tem(B_ESQ)) iniciaManobra(0);
-    if (tem(B_DIR)) iniciaManobra(1);
-    if (tem(B_BAIXO)) iniciaManobra(3);
-    if (tem(B_CIMA)) {
+    if (tem(B_CIMA)) iniciaManobra(4);      // dancinha
+    if (tem(B_BAIXO)) iniciaManobra(3);     // zigue-zague
+    if (tem(B_ESQ)) iniciaManobra(0);       // meia-volta pra esquerda
+    if (tem(B_DIR)) iniciaManobra(1);       // meia-volta pra direita
+    if (tem(B_L3)) iniciaManobra(2);        // giro 360
+    if (tem(B_START)) {
       static const Modo CICLO[] = {EXPLORAR, BRINCAR, SIGA, FUJA, RADAR, MANUAL};
       static uint8_t i = 0;
       Modo m = CICLO[i++ % 6];
       if (m == MANUAL) paraModo("Controle: manual"); else entraModo(m);
       char e[24]; snprintf(e, sizeof(e), "modo:%d", (int)m); padEvento(e);
     }
-    if (tem(B_START) && !jkEst) jokenpoInicia(0);
+    if (tem(B_SELECT) && !jkEst) jokenpoInicia(0);
   }
-  if (tem(B_L3)) centralizaServos();
+  if (tem(B_R3)) centralizaServos();
   if (tem(B_X)) padEvento("falar");
   if (tem(B_QUAD)) padEvento("buzina");
   if (tem(B_TRI)) padEvento("foto");
-  if (tem(B_SELECT)) padEvento("camera");
   if (tem(B_PS)) padEvento("segue");
-  if (tem(B_R3)) padEvento("careta");
 }
 #endif
 
@@ -2454,7 +2471,7 @@ void setup() {
   if (rr == ESP_RST_BROWNOUT) evento("ATENCAO: reiniciou por queda de tensao");
 
 #if USA_PS3
-  { Preferences p; p.begin("ps3", true); ps3Mac = p.getString("mac", ps3Mac); p.end(); }
+  { Preferences p; p.begin("ps3", true); ps3Mac = p.getString("mac", ps3Mac); padVel = p.getUChar("vel", padVel); p.end(); }
   Ps3.attach(aoPs3);
   Ps3.attachOnConnect(aoConectarPs3);
   Ps3.begin(ps3Mac.c_str());          // antes do Wi-Fi: o endereco do Bluetooth precisa ser trocado primeiro

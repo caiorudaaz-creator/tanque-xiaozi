@@ -1342,7 +1342,9 @@ function botaoPad(e) {
   log('controle:', e);
   if (window.bebe && bebe.ativo) return;
   if (e === 'falar') $('mic').click();
-  else if (e === 'buzina') { reage('rindo', 1500, false); som(sorteia(['risada', 'feliz', 'oi', 'tonto'])); balao(sorteia(['Bi bi! 🚗', 'Fom fom! 📯', 'Sai da frente! 😆', 'Tô passando!'])); }
+  else if (e.startsWith('vel:')) { const v = +e.slice(4); balao('Velocidade máxima ' + v + '% ' + (v >= 90 ? '🚀' : v >= 60 ? '🚗' : '🐢')); reage(v >= 70 ? 'feliz' : 'normal', 1000, false); }
+  else if (e.startsWith('trim:')) { const v = +e.slice(5); balao('Alinhamento ' + (v > 0 ? '+' : '') + v + (v > 0 ? ' (puxa pra direita)' : v < 0 ? ' (puxa pra esquerda)' : ' (reto)')); }
+  else if (e === 'buzina') { const c = sorteia(['rindo', 'surpresa', 'piscadinha', 'tonto', 'bravo', 'amor']); reage(c, 1600, false); som(sorteia(['risada', 'feliz', 'oi', 'tonto'])); balao(sorteia(['Bi bi! 🚗', 'Fom fom! 📯', 'Sai da frente! 😆', 'Tô passando!'])); }
   else if (e === 'foto') { if (window.autonomia) FERRAMENTAS.find(f => f.name === 'self.camera.guardar_foto').run({}).then(r => balao(/guardada/.test(r) ? 'Foto guardada! 📸' : r)).catch(er => balao(String(er.message || er))); }
   else if (e === 'camera') { if (window.visao) { const lig = visao.ligada; (lig ? Promise.resolve(visao.desliga()) : visao.liga()).then(atualizaBotoesCam); balao(lig ? 'Câmera desligada' : 'Câmera ligada 👀'); } }
   else if (e === 'segue') { if (window.visao) { if (visao.seguindo) { visao.para(); balao('Parei de seguir'); } else visao.segue().then(() => balao('Vou atrás de você! 🎯')); atualizaBotoesCam(); } }
