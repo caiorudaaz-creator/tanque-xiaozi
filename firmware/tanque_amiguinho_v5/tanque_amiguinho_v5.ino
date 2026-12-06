@@ -2282,12 +2282,17 @@ bool ligaBluetooth() {
   Serial.printf("[PS3] 2) trocar endereco do tanque para %s: %s\n", ps3Mac.c_str(), esp_err_to_name(r));
   Serial.printf("[PS3] 3) controlador antes: estado %d (0=parado 1=pronto 2=ligado)\n", (int)esp_bt_controller_get_status());
   if (!btStarted()) {
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
     bool ok = btStartMode(BT_MODE_CLASSIC_BT);
     Serial.printf("[PS3] 3a) ligar controlador so Classic: %s (estado %d)\n", ok ? "ok" : "FALHOU", (int)esp_bt_controller_get_status());
     if (!ok) {
       ok = btStartMode(BT_MODE_BTDM);
       Serial.printf("[PS3] 3b) ligar controlador Classic+BLE: %s (estado %d)\n", ok ? "ok" : "FALHOU", (int)esp_bt_controller_get_status());
     }
+#else
+    bool ok = btStart();
+    Serial.printf("[PS3] 3a) ligar controlador: %s (estado %d)\n", ok ? "ok" : "FALHOU", (int)esp_bt_controller_get_status());
+#endif
     if (!ok) {
       btErro = "o controlador Bluetooth nao ligou (btStart). A memoria do Bluetooth pode ter sido liberada ou a placa nao tem Bluetooth Classic";
       Serial.println("[PS3] ERRO: " + btErro); return false;
