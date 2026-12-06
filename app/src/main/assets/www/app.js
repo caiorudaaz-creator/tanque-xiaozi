@@ -52,7 +52,7 @@ function achaTanque(manual) {
 
 // ---------------------------------------------------------------- ajustes
 const cfg = Object.assign({ tq: '192.168.4.1', ota: OTA_PADRAO, wake: 'Olá', cont: true, distMin: 40, velSegue: 55, camInv: false, camCabeca: true, camLiga: false, boca: false, autoConecta: true, sempreOuve: true,
-  olhoCor: '#38BDF8', coresEmo: false, olhoTam: 100, piscaSeg: 4, curiosidade: 80, alcance: 80, seguirRosto: true, filtroRuido: false, bipe: true, curvaInv: false, iaOlhos: true, tanqueCurioso: true, vozNativa: true, eco: false, achaTq: true, objetos: true, pessoas: true, puxaConversa: true }, JSON.parse(localStorage.getItem('cfg') || '{}'));
+  olhoCor: '#38BDF8', coresEmo: false, olhoTam: 100, piscaSeg: 4, curiosidade: 80, alcance: 80, seguirRosto: true, filtroRuido: false, bipe: true, curvaInv: false, iaOlhos: true, tanqueCurioso: true, vozNativa: true, eco: false, achaTq: true, objetos: true, pessoas: true, puxaConversa: true, autonomo: true, carenteMin: 10, rotina: true, horaDormir: 21.5, horaAcordar: 7 }, JSON.parse(localStorage.getItem('cfg') || '{}'));
 if (cfg.ota === 'https://api.tenclass.com/xiaozhi/ota/') cfg.ota = OTA_PADRAO;   // endereco errado das versoes 1.0.x
 if (cfg.olhosV !== 2) { cfg.olhosV = 2; cfg.curiosidade = 80; cfg.alcance = 80; cfg.coresEmo = false; cfg.olhoCor = cfg.olhoCor || '#38BDF8'; }
 window.cfg = cfg;
@@ -786,8 +786,8 @@ const FERRAMENTAS = [
     }),
     run: a => { if (!cfg.iaOlhos) throw new Error('O controle dos olhos pelo XiaoZhi está desligado nos Ajustes do app.'); return olhosIA(a); } },
   { name: 'self.bichinho.como_estou',
-    description: 'Você é um bichinho virtual: tem fome, sono e alegria. Use para saber como você está se sentindo antes de responder sobre isso.',
-    inputSchema: objeto({}), run: () => pet.estado() },
+    description: 'Você é um bichinho virtual: tem fome, sono e alegria. Diz como você está e o seu diário de hoje (quem viu, o que viu, brincadeiras). Use para falar como se sente ou contar como foi o dia.',
+    inputSchema: objeto({}), run: () => { const d = window.autonomia ? autonomia.leDiario() : []; return pet.estado() + (d.length ? ' Diário de hoje: ' + d.slice(-25).join('; ') : ' Hoje ainda não aconteceu nada de especial.') + ' Agora são ' + new Date().toTimeString().slice(0, 5) + '.'; } },
   { name: 'self.bichinho.cuidar',
     description: 'Cuida do bichinho (você): comer (quando te derem comida), dormir, acordar ou brincar.',
     inputSchema: objeto({ acao: { type: 'string', enum: ['comer', 'dormir', 'acordar', 'brincar'] } }, ['acao']),
@@ -853,7 +853,7 @@ function memoriaPessoas(a) {
   if (a.acao === 'esquecer') return visao.esquece(nome) ? 'esqueci o rosto de ' + nome : 'eu não conhecia ' + nome;
   if (!nome) throw new Error('falta o nome');
   reage('curioso', 3500); balao('Deixa eu gravar seu rosto, ' + nome + '! 📸');
-  return visao.aprende(nome).then(n => { reage('feliz', 2500); balao('Prazer, ' + nome + '! 😄'); ultPessoa[nome.toLowerCase()] = Date.now(); return 'aprendi o rosto de ' + nome + ' (' + n + ' fotos). Agora eu reconheço ' + nome + '.'; });
+  return visao.aprende(nome).then(n => { window.diario && diario('conheceu ' + nome); reage('feliz', 2500); balao('Prazer, ' + nome + '! 😄'); ultPessoa[nome.toLowerCase()] = Date.now(); return 'aprendi o rosto de ' + nome + ' (' + n + ' fotos). Agora eu reconheço ' + nome + '.'; });
 }
 const INFO = { name: 'tanque-amiguinho', version: VERSAO };
 function responde(id, result, error) {
@@ -1063,7 +1063,8 @@ let ultPuxa = 0;
 function puxaConversa(texto, forca) {
   if (!cfg.puxaConversa || pet.dormindo) return false;
   if (!ws.aberto || estado !== 'ouvindo') return false;           // so quando esta esperando alguem falar
-  if (!forca && Date.now() - ultPuxa < 45000) return false;
+  if (window.autonomia && autonomia.jogo && !/brincadeira terminou/.test(texto)) return false;   // no meio da brincadeira, nao
+  if (Date.now() - ultPuxa < (forca ? 15000 : 45000)) return false;
   if (Date.now() - ultConversa < 8000) return false;               // alguem acabou de falar: nao atrapalha
   ultPuxa = Date.now();
   log('puxando conversa:', texto);
@@ -1090,7 +1091,7 @@ function aoVerObjetos(v) {
   ultConversa = Math.max(ultConversa, 0);
   reage(['cat', 'dog', 'teddy bear', 'bird'].includes(k) ? 'amor' : 'surpresa', 1800);
   olhaPara(-(o.x - 0.5) * 2.2, (o.y - 0.45) * 1.8, 2500);
-  balao((EMOJI[k] || '👀') + ' ' + o.pt[0].toUpperCase() + o.pt.slice(1) + '!');
+  balao((EMOJI[k] || '👀') + ' ' + o.pt[0].toUpperCase() + o.pt.slice(1) + '!'); window.diario && diario('viu um(a) ' + o.pt);
   puxaConversa('(Você está vendo um(a) ' + o.pt + ' na sua frente pela câmera. Comente isso com a criança, curioso e divertido, numa frase curta.)');
 }
 // ---- pessoas reconhecidas
@@ -1104,7 +1105,7 @@ function aoReconhecer(v) {
     const k = p.nome.toLowerCase(), ult = ultPessoa[k] || 0;
     ultPessoa[k] = agora;
     if (agora - ult > 10 * 60000) {                                     // nao via essa pessoa faz 10 min: cumprimenta
-      reage('feliz', 2500); som('oi'); balao('Oi, ' + p.nome + '! 👋');
+      reage('feliz', 2500); som('oi'); balao('Oi, ' + p.nome + '! 👋'); window.diario && diario('viu ' + p.nome);
       puxaConversa('(A pessoa chamada ' + p.nome + ' acabou de aparecer na sua frente. Você reconheceu o rosto. Cumprimente ' + p.nome + ' pelo nome, todo feliz, numa frase curta.)', true);
     }
   }
@@ -1123,6 +1124,8 @@ $('bAbre').onclick = () => NV.abreControle('http://' + cfg.tq + '/');
 $('gear').onclick = () => {
   $('iTq').value = cfg.tq; $('iOta').value = cfg.ota; $('iWake').value = cfg.wake; $('iCont').checked = cfg.cont;
   $('iDist').value = cfg.distMin; $('iVel').value = cfg.velSegue; $('iInv').checked = cfg.camInv; $('iCab').checked = cfg.camCabeca; $('iBoca').checked = cfg.boca; $('iAuto').checked = cfg.autoConecta; $('iSempre').checked = cfg.sempreOuve; $('iFiltro').checked = cfg.filtroRuido; $('iBipe').checked = cfg.bipe; $('iAcha').checked = cfg.achaTq; $('iVozN').checked = cfg.vozNativa; $('iEco').checked = cfg.eco; $('iObj').checked = cfg.objetos; $('iPes').checked = cfg.pessoas; $('iPuxa').checked = cfg.puxaConversa; listaPessoas();
+  $('iAuton').checked = cfg.autonomo; $('iCar').value = cfg.carenteMin; $('vCar').textContent = cfg.carenteMin + ' min'; $('iRot').checked = cfg.rotina;
+  $('iDorme').value = hhmm(cfg.horaDormir); $('iAcorda').value = hhmm(cfg.horaAcordar);
   carregaOlhosCfg();
   $('vDist').textContent = cfg.distMin + ' cm'; $('vVel').textContent = cfg.velSegue + '%';
   $('iMac').value = ids.mac; $('iUuid').value = ids.uuid; $('idTxt').textContent = 'App ' + VERSAO;
@@ -1138,6 +1141,8 @@ $('cfgOk').onclick = () => {
   cfg.tq = $('iTq').value.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '') || '192.168.4.1';
   cfg.ota = ota; cfg.wake = $('iWake').value.trim(); cfg.cont = $('iCont').checked;
   cfg.distMin = +$('iDist').value; cfg.velSegue = +$('iVel').value; cfg.camInv = $('iInv').checked; cfg.camCabeca = $('iCab').checked; cfg.boca = $('iBoca').checked; cfg.autoConecta = $('iAuto').checked; cfg.sempreOuve = $('iSempre').checked; cfg.bipe = $('iBipe').checked; cfg.achaTq = $('iAcha').checked; cfg.objetos = $('iObj').checked; cfg.pessoas = $('iPes').checked; cfg.puxaConversa = $('iPuxa').checked;
+  cfg.autonomo = $('iAuton').checked; cfg.carenteMin = +$('iCar').value; cfg.rotina = $('iRot').checked;
+  cfg.horaDormir = deHhmm($('iDorme').value, cfg.horaDormir); cfg.horaAcordar = deHhmm($('iAcorda').value, cfg.horaAcordar);
   if (cfg.filtroRuido !== $('iFiltro').checked || cfg.eco !== $('iEco').checked) { cfg.filtroRuido = $('iFiltro').checked; cfg.eco = $('iEco').checked; balao('Feche e abra o app para mudar o microfone'); }
   if (cfg.vozNativa !== $('iVozN').checked) { cfg.vozNativa = $('iVozN').checked; audioSaida.config(audioSaida.sr); }
   salvaOlhosCfg();
@@ -1147,6 +1152,9 @@ $('cfgTeste').onclick = async () => {
   cfg.tq = $('iTq').value.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '') || cfg.tq;
   try { log('tanque:', await estadoTanque()); mudaEmocao('feliz'); } catch (e) { log('tanque não respondeu:', String(e.message || e), JSON.parse(NV.rede())); }
 };
+const hhmm = h => String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.round((h % 1) * 60)).padStart(2, '0');
+const deHhmm = (t, padrao) => { const m = /^(\d{1,2}):(\d{2})/.exec(t || ''); return m ? +m[1] + m[2] / 60 : padrao; };
+$('iCar').oninput = () => { $('vCar').textContent = $('iCar').value + ' min'; };
 function listaPessoas() {
   const el = $('pesLista'); if (!el) return; el.innerHTML = '';
   const l = window.visao ? visao.conhecidos() : [];

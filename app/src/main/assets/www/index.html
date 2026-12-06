@@ -128,6 +128,12 @@ body:not(.ui) #top,body:not(.ui) #vida,body:not(.ui) #bar,body:not(.ui) #cam,bod
   <label><input type="checkbox" id="iSegRosto" style="width:auto"> Olhos seguem o rosto / alvo que a câmera vê</label>
   <label><input type="checkbox" id="iCamAbre" style="width:auto"> Ligar a câmera ao abrir o app (para os olhos seguirem as pessoas)</label>
   <div class="row"><button id="olhosPadrao">Olhos no padrão</button></div>
+  <h2 style="margin-top:18px">Jeito de ser 🐾</h2>
+  <label><input type="checkbox" id="iAuton" style="width:auto"> Agir sozinho pelo humor (chama pra brincar, fica carente, cochila, pede comida)</label>
+  <label>Fica carente depois de: <b id="vCar"></b></label>
+  <input type="range" id="iCar" min="2" max="60" step="1">
+  <label><input type="checkbox" id="iRot" style="width:auto"> Rotina do dia (bom dia, boa tarde, dorme à noite e acorda de manhã)</label>
+  <div class="row"><label style="flex:1">Dorme às <input id="iDorme" type="time"></label><label style="flex:1">Acorda às <input id="iAcorda" type="time"></label></div>
   <h2 style="margin-top:18px">Reconhecer 👀</h2>
   <label><input type="checkbox" id="iObj" style="width:auto"> Reconhecer coisas (copo, bola, gato…) e comentar</label>
   <label><input type="checkbox" id="iPes" style="width:auto"> Reconhecer pessoas pelo rosto e lembrar o nome</label>
@@ -168,6 +174,7 @@ body:not(.ui) #top,body:not(.ui) #vida,body:not(.ui) #bar,body:not(.ui) #cam,bod
 
 <script src="olhos.js"></script>
 <script src="app.js"></script>
+<script src="autonomia.js"></script>
 <script type="module" src="visao.js"></script>
 </body>
 </html>
