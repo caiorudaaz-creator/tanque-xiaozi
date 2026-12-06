@@ -1337,6 +1337,14 @@ const EMO_DO_TANQUE = ['normal', 'feliz', 'triste', 'surpresa', 'bravo', 'sono',
 // ---- controle de PS3 ligado no tanque: os botoes do celular chegam como eventos em /rs
 let padSeq = null, padLig = null;
 const NOME_MODO_TQ = ['manual', 'explorar', 'siga', 'vai e volta', 'radar', 'fuja', 'brincar'];
+// ---- camera do carrinho no navegador do PC (o app serve http://IP-DO-CELULAR:8080)
+setInterval(() => {
+  if (!NV.camQuer) return;
+  const lig = !!(window.visao && visao.ligada);
+  if (NV.camQuer(lig) > 0 && lig) { const f = visao.foto(480, 0.6); if (f) NV.camQuadro(f); }
+}, 150);
+function mostraCamPc() { const el = $('camPc'); if (el && NV.camEndereco) { const u = NV.camEndereco(); el.textContent = u ? u : 'O celular não está em nenhum Wi-Fi'; } }
+mostraCamPc(); setInterval(mostraCamPc, 5000);
 let camLig = null;
 function indicadorPs(j) {   // cantinho da tela: ESP32-CAM e controle ligados ou nao
   const el = $('psInd'); if (!el) return;

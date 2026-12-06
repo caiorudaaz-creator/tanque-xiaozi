@@ -95,6 +95,12 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(false);
         web.addJavascriptInterface(new Ponte(), "Android");
+        camWeb = new CameraWeb(new CameraWeb.Acoes() {   // camera do carrinho no navegador do PC (porta 8080)
+            public void liga() { js("window.visao && !visao.ligada && visao.liga().then(function(){ window.atualizaBotoesCam && atualizaBotoesCam(); })"); }
+            public void desliga() { js("window.visao && visao.ligada && (visao.desliga(), window.atualizaBotoesCam && atualizaBotoesCam())"); }
+            public boolean ligada() { return camLigada; }
+        });
+        camWeb.inicia();
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
@@ -208,6 +214,7 @@ public class MainActivity extends Activity {
         if (ws != null) ws.close(1000, "fim");
         try { if (tts != null) tts.shutdown(); } catch (Exception ignored) { }
         if (voz != null) voz.fim();
+        if (camWeb != null) camWeb.para();
         try { if (cbWifi != null) cm.unregisterNetworkCallback(cbWifi); } catch (Exception ignored) { }
         try { if (cbCel != null) cm.unregisterNetworkCallback(cbCel); } catch (Exception ignored) { }
         web.destroy();
@@ -291,6 +298,8 @@ public class MainActivity extends Activity {
         return b.build();
     }
 
+    private CameraWeb camWeb;
+    private volatile boolean camLigada = false;
     private volatile Network redeBoa;   // a ultima rede em que o servidor respondeu
 
     // ------------------------------------------------------------ chamar a pagina
@@ -305,6 +314,16 @@ public class MainActivity extends Activity {
     private volatile boolean vozNativa = false;
 
     private class Ponte {
+        /** Camera no PC: quantas pessoas estao assistindo (a pagina so manda fotos se tiver alguem). */
+        @JavascriptInterface
+        public int camQuer(boolean ligada) { camLigada = ligada; return camWeb == null ? 0 : camWeb.assistindo.get(); }
+        @JavascriptInterface
+        public void camQuadro(String b64) {
+            if (camWeb == null || b64 == null) return;
+            try { camWeb.novoQuadro(Base64.decode(b64, Base64.DEFAULT)); } catch (Exception ignored) { }
+        }
+        @JavascriptInterface
+        public String camEndereco() { return CameraWeb.endereco(); }
         @JavascriptInterface
         public String ids() {
             String mac = prefs.getString("mac", null), uuid = prefs.getString("uuid", null);
