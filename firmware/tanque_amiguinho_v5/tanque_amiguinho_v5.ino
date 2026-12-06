@@ -2578,7 +2578,11 @@ void setup() {
   WiFi.mode(WIFI_AP_STA);             // rede "Tanque" sempre + rede de casa (se tiver)
   WiFi.setHostname("tanque");
   WiFi.softAP(WIFI_NOME, WIFI_SENHA);
+#if USA_PS3
+  WiFi.setSleep(ps3Iniciou ? true : false);   // Wi-Fi + Bluetooth juntos: o Wi-Fi PRECISA do modo economia, senao o ESP32 trava
+#else
   WiFi.setSleep(false);
+#endif
   WiFi.setAutoReconnect(true);
   wifiCarrega();
   if (wifiSsid.length()) wifiConecta();
