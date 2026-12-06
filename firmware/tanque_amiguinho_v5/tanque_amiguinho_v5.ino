@@ -6,7 +6,7 @@
   HC-SR04 com TRIG no D14 e ECHO no D34 (pelo divisor 1k/2k).
   ============================================================================
   COMO USAR
-   1. Placa "ESP32 Dev Module". Bibliotecas (Gerenciador de Bibliotecas):
+   1. Placa "ESP32 Dev Module" (se reclamar de tamanho: Ferramentas > Partition Scheme > "Huge APP"). Bibliotecas (Gerenciador de Bibliotecas):
       Adafruit GFX Library, Adafruit ST7735 and ST7789 Library, Adafruit NeoPixel (1.12 ou mais nova).
    2. Celular na rede "Tanque" (senha: tanque123) e abra http://192.168.4.1
       Use o celular DEITADO na tela de controle.
