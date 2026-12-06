@@ -186,23 +186,48 @@ public class MainActivity extends Activity {
         try { cm.requestNetwork(rc, cbCel); } catch (Exception e) { cbCel = null; }
     }
 
-    /** Rede com internet de verdade: a padrao se ela foi validada, senao o 4G. */
-    private Network redeInternet() {
-        Network a = cm.getActiveNetwork();
-        if (a != null) {
-            NetworkCapabilities c = cm.getNetworkCapabilities(a);
-            if (c != null && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return a;
-        }
-        if (celular != null) return celular;
-        return a;
+    private static boolean validada(NetworkCapabilities c) {
+        return c != null && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
     }
 
-    private OkHttpClient cliente(long leituraSeg) {
+    /**
+     * Redes para tentar falar com a internet, da melhor para a pior:
+     * 1) qualquer rede validada (Wi-Fi de casa ou 4G); 2) o 4G mesmo sem validar; 3) a rede padrao.
+     * Se o celular esta no Wi-Fi do tanque e o 4G ainda nao subiu, espera ate 8 s por ele.
+     */
+    private List<Network> redesInternet() {
+        java.util.ArrayList<Network> lista = new java.util.ArrayList<>();
+        long fim = System.currentTimeMillis() + 8000;
+        while (true) {
+            lista.clear();
+            for (Network n : cm.getAllNetworks()) if (validada(cm.getNetworkCapabilities(n))) lista.add(n);
+            if (!lista.isEmpty() || System.currentTimeMillis() > fim) break;
+            try { Thread.sleep(400); } catch (InterruptedException e) { break; }
+        }
+        // a padrao primeiro se ela for validada (Wi-Fi de casa, por exemplo)
+        Network a = cm.getActiveNetwork();
+        if (a != null && lista.remove(a)) lista.add(0, a);
+        if (celular != null && !lista.contains(celular)) lista.add(celular);
+        if (a != null && !lista.contains(a)) lista.add(a);
+        lista.add(null);   // ultima tentativa: deixa o Android escolher
+        return lista;
+    }
+
+    private String descreve(Network n) {
+        if (n == null) return "padrao do Android";
+        NetworkCapabilities c = cm.getNetworkCapabilities(n);
+        if (c == null) return "rede sumiu";
+        String t = c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ? "Wi-Fi"
+                : c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ? "4G" : "outra";
+        return t + (validada(c) ? " com internet" : " sem internet");
+    }
+
+    private OkHttpClient cliente(long leituraSeg, final Network n) {
         OkHttpClient.Builder b = new OkHttpClient.Builder()
                 .connectTimeout(10, TimeUnit.SECONDS)
                 .readTimeout(leituraSeg, TimeUnit.SECONDS)
                 .pingInterval(20, TimeUnit.SECONDS);
-        final Network n = redeInternet();
         if (n != null) {
             b.socketFactory(n.getSocketFactory());
             b.dns(new Dns() {
@@ -213,6 +238,8 @@ public class MainActivity extends Activity {
         }
         return b.build();
     }
+
+    private volatile Network redeBoa;   // a ultima rede em que o servidor respondeu
 
     // ------------------------------------------------------------ chamar a pagina
     private void js(final String codigo) {
@@ -252,10 +279,20 @@ public class MainActivity extends Activity {
                     for (Iterator<String> it = h.keys(); it.hasNext(); ) { String k = it.next(); rb.header(k, h.getString(k)); }
                     if ("GET".equals(metodo)) rb.get();
                     else rb.method(metodo, RequestBody.create(corpo == null ? "" : corpo, MediaType.parse("application/json")));
-                    try (Response r = cliente(30).newCall(rb.build()).execute()) {
-                        st = r.code();
-                        txt = r.body() != null ? r.body().string() : "";
+                    Request req = rb.build();
+                    StringBuilder erros = new StringBuilder();
+                    txt = "";
+                    for (Network n : redesInternet()) {
+                        try (Response r = cliente(30, n).newCall(req).execute()) {
+                            st = r.code();
+                            txt = r.body() != null ? r.body().string() : "";
+                            redeBoa = n;
+                            break;
+                        } catch (Exception e) {
+                            erros.append(descreve(n)).append(": ").append(e).append("\n");
+                        }
                     }
+                    if (st == 0) txt = erros.toString();
                 } catch (Exception e) {
                     txt = e.toString();
                 }
@@ -300,7 +337,8 @@ public class MainActivity extends Activity {
                     Request.Builder rb = new Request.Builder().url(url);
                     JSONObject h = new JSONObject(headers);
                     for (Iterator<String> it = h.keys(); it.hasNext(); ) { String k = it.next(); rb.header(k, h.getString(k)); }
-                    ws = cliente(0).newWebSocket(rb.build(), new WebSocketListener() {
+                    Network rn = redeBoa != null ? redeBoa : redesInternet().get(0);
+                    ws = cliente(0, rn).newWebSocket(rb.build(), new WebSocketListener() {
                         @Override public void onOpen(WebSocket w, Response r) { if (w == ws) js("N.onWs('open','')"); }
                         @Override public void onMessage(WebSocket w, String t) { if (w == ws) js("N.onWs('text'," + q(t) + ")"); }
                         @Override public void onMessage(WebSocket w, ByteString b) {
@@ -362,7 +400,9 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public String rede() {
-            return "{\"wifi\":" + (wifi != null) + ",\"celular\":" + (celular != null) + "}";
+            StringBuilder sb = new StringBuilder();
+            for (Network n : cm.getAllNetworks()) sb.append(sb.length() > 0 ? ", " : "").append(descreve(n));
+            return "{\"wifiTanque\":" + (wifi != null) + ",\"celular\":" + (celular != null) + ",\"redes\":" + q(sb.toString()) + "}";
         }
 
         @JavascriptInterface

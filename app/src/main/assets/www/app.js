@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.0.0';
+const VERSAO = '1.0.2';
 const OTA_PADRAO = 'https://api.tenclass.com/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -299,7 +299,14 @@ async function configuraServidor(forca) {
     protocol: { features: { mcp: true } },
   };
   const r = await httpNet('POST', cfg.ota, headers, JSON.stringify(corpo));
-  if (r.status !== 200) { log('OTA falhou', r.status, r.body.slice(0, 300)); chip('cXz', 'er', 'XiaoZhi: sem internet?'); legenda('', 'Não consegui falar com o servidor do XiaoZhi (' + r.status + '). O 4G está ligado?'); return false; }
+  if (r.status !== 200) {
+    log('OTA falhou', r.status, r.body.slice(0, 600));
+    log('redes:', NV.rede());
+    chip('cXz', 'er', r.status ? 'XiaoZhi: erro ' + r.status : 'XiaoZhi: sem internet?');
+    legenda('', r.status ? 'O servidor do XiaoZhi recusou (' + r.status + '). Veja o registro na engrenagem ⚙.'
+                         : 'Não consegui chegar no servidor do XiaoZhi. Veja o registro na engrenagem ⚙ (redes e erro).');
+    return false;
+  }
   let j; try { j = JSON.parse(r.body); } catch (e) { log('OTA resposta estranha', r.body.slice(0, 300)); return false; }
   log('OTA ok', Object.keys(j));
   if (j.activation && j.activation.code) {
