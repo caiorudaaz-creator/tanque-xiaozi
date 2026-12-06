@@ -14,6 +14,7 @@
 #include "esp_gap_bt_api.h"
 #include "esp_bt_device.h"
 #include "esp_spp_api.h"
+#include "esp_idf_version.h"
 
 #define PS3_TAG "PS3_SPP"
 #define PS3_DEVICE_NAME "PS3 Host"
@@ -70,8 +71,12 @@ void ps3_spp_init()
         return;
     }
 
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
     esp_spp_cfg_t spp_cfg = { .mode = ESP_SPP_MODE_CB, .enable_l2cap_ertm = true, .tx_buffer_size = 0 };   // placa ESP32 3.x/4.x
     if ((ret = esp_spp_enhanced_init(&spp_cfg)) != ESP_OK) {
+#else
+    if ((ret = esp_spp_init(ESP_SPP_MODE_CB)) != ESP_OK) {                                                 // placa ESP32 2.x
+#endif
         ESP_LOGE(PS3_TAG, "%s spp init failed: %s\n", __func__, esp_err_to_name(ret));
         return;
     }
