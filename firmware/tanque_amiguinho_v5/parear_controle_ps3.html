@@ -1,0 +1,47 @@
+<!doctype html><html lang="pt-br"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Parear controle de PS3 com o tanque</title>
+<style>body{font-family:system-ui,sans-serif;background:#0b1220;color:#e5edf7;max-width:640px;margin:0 auto;padding:20px;line-height:1.5}
+h1{font-size:22px}.c{background:#152238;border-radius:12px;padding:14px;margin:12px 0}button{font-size:16px;border:0;border-radius:10px;padding:12px 16px;background:#38bdf8;color:#04121f;font-weight:700;margin:6px 6px 0 0;cursor:pointer}
+button.s{background:#24344f;color:#e5edf7}input{font-size:18px;padding:10px;border-radius:8px;border:1px solid #334;background:#0f172a;color:#e5edf7;width:16ch;font-family:monospace}
+code,b.m{font-family:monospace;font-size:18px;color:#fde68a}#log{white-space:pre-wrap;font-size:13px;opacity:.8}</style></head><body>
+<h1>🎮 Parear o controle de PS3 com o tanque</h1>
+<div class="c">1. Abra esta página no <b>Chrome</b> ou <b>Edge</b> do computador.<br>2. Ligue o controle no computador com o <b>cabo USB</b>.<br>3. Toque em <b>Procurar controle</b> e escolha o controle na lista.</div>
+<div class="c"><button id="acha">Procurar controle</button>
+<p>Endereço do controle: <b class="m" id="proprio">—</b><br>Console gravado no controle agora: <b class="m" id="mestre">—</b></p></div>
+<div class="c">Gravar no controle o endereço do tanque:<br><input id="mac" value="1a:2b:3c:01:01:10"> <button id="grava">Gravar no controle</button>
+<p style="font-size:14px;opacity:.8">Esse é o endereço que vem no programa do tanque. Depois de gravar, tire o cabo e aperte o botão PS: o controle procura o tanque.</p></div>
+<div class="c">Ou use no tanque o endereço que o controle já tem: com o celular ou PC na rede do tanque, abra<br><code id="link">http://192.168.4.1/ps3?mac=…</code></div>
+<div id="log"></div>
+<script>
+const $ = i => document.getElementById(i), log = t => { $('log').textContent += t + '\n'; };
+let dev = null;
+const hex = b => b.toString(16).padStart(2, '0');
+function bytes(dv) { const a = []; for (let i = 0; i < dv.byteLength; i++) a.push(dv.getUint8(i)); return a; }
+async function le(id) { const a = bytes(await dev.receiveFeatureReport(id)); return a[0] === id && a.length > 8 ? a.slice(1) : a; }
+async function atualiza() {
+  try { const m = await le(0xF5); const mac = m.slice(2, 8).map(hex).join(':'); $('mestre').textContent = mac; $('link').textContent = 'http://192.168.4.1/ps3?mac=' + mac; log('0xF5: ' + m.map(hex).join(' ')); }
+  catch (e) { $('mestre').textContent = 'não consegui ler'; log('erro lendo 0xF5: ' + e); }
+  try { const p = await le(0xF2); $('proprio').textContent = p.slice(4, 10).map(hex).join(':'); log('0xF2: ' + p.map(hex).join(' ')); }
+  catch (e) { log('erro lendo 0xF2: ' + e); }
+}
+$('acha').onclick = async () => {
+  if (!navigator.hid) { alert('Este navegador não tem WebHID. Use o Chrome ou o Edge no computador.'); return; }
+  try {
+    const l = await navigator.hid.requestDevice({ filters: [] });
+    if (!l.length) return;
+    dev = l[0]; if (!dev.opened) await dev.open();
+    log('controle: ' + dev.productName + ' (' + hex(dev.vendorId >> 8) + hex(dev.vendorId & 255) + ':' + hex(dev.productId >> 8) + hex(dev.productId & 255) + ')');
+    await atualiza();
+  } catch (e) { log('erro: ' + e); }
+};
+$('grava').onclick = async () => {
+  if (!dev) { alert('Primeiro toque em "Procurar controle".'); return; }
+  const m = $('mac').value.trim().toLowerCase();
+  if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(m)) { alert('Endereço inválido'); return; }
+  try {
+    await dev.sendFeatureReport(0xF5, new Uint8Array([0x01, 0x00, ...m.split(':').map(x => parseInt(x, 16))]));
+    log('gravado: ' + m); await atualiza();
+    alert($('mestre').textContent === m ? 'Pronto! Tire o cabo e aperte o botão PS.' : 'Mandei gravar, mas o controle não confirmou. Veja o registro abaixo.');
+  } catch (e) { log('erro gravando: ' + e); alert('Não consegui gravar: ' + e); }
+};
+</script></body></html>

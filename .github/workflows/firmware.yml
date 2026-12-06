@@ -3,8 +3,6 @@ on:
   push:
     paths: ['firmware/**', '.github/workflows/firmware.yml']
   workflow_dispatch:
-permissions:
-  contents: write
 jobs:
   compila:
     runs-on: ubuntu-latest
@@ -15,13 +13,7 @@ jobs:
         run: |
           arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
           arduino-cli core install esp32:esp32 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
-          arduino-cli lib install "Adafruit GFX Library" "Adafruit ST7735 and ST7789 Library" "Adafruit NeoPixel" "PS3 Controller Host"
-      - name: Copia a biblioteca do PS3 (referência) para o ramo ref-ps3
-        run: |
-          mkdir -p /tmp/ref && cp -r ~/Arduino/libraries/PS3_Controller_Host /tmp/ref/ && arduino-cli core list > /tmp/ref/core.txt
-          ls ~/.arduino15/packages/esp32/hardware/esp32/ > /tmp/ref/versao.txt
-          cd /tmp/ref && git init -q && git checkout -q -b ref-ps3 && git add -A && git -c user.name=ci -c user.email=ci@local commit -q -m ref
-          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ref-ps3
+          arduino-cli lib install "Adafruit GFX Library" "Adafruit ST7735 and ST7789 Library" "Adafruit NeoPixel"
       - name: Compilar
         run: arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=huge_app --output-dir saida --warnings default firmware/tanque_amiguinho_v5
       - uses: actions/upload-artifact@v4

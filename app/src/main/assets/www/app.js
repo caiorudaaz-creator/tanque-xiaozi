@@ -1141,7 +1141,7 @@ $('gear').onclick = () => {
   $('iMac').value = ids.mac; $('iUuid').value = ids.uuid; $('idTxt').textContent = 'App ' + VERSAO;
   $('log').textContent = linhas.join('\n');
   $('sCfg').classList.add('vis');
-  wfVer();
+  wfVer(); psVer();
 };
 function fechaCfg() { $('sCfg').classList.remove('vis'); }
 $('sCfg').onclick = e => { if (e.target.id === 'sCfg') fechaCfg(); };
@@ -1256,6 +1256,16 @@ $('wfEsquece').onclick = async () => {
   if (!$('wfEsquece').dataset.ok) { $('wfEsquece').dataset.ok = 1; $('wfEsquece').textContent = 'Toque de novo para esquecer'; setTimeout(() => { delete $('wfEsquece').dataset.ok; $('wfEsquece').textContent = 'Esquecer'; }, 4000); return; }
   delete $('wfEsquece').dataset.ok; $('wfEsquece').textContent = 'Esquecer';
   try { await tankGet('/wifi/set?s=&p='); $('wfS').value = ''; $('wfP').value = ''; wfVer(); } catch (e) { $('wfSt').textContent = 'O tanque não respondeu.'; }
+};
+async function psVer() {
+  try { const j = await tankGet('/ps3'); $('psSt').textContent = (j.ligado ? 'Controle conectado ✅' : 'Controle não conectado') + ' · tanque usa ' + j.mac; if (!$('psMac').value) $('psMac').value = j.mac; }
+  catch (e) { $('psSt').textContent = 'O tanque não respondeu (precisa do programa com controle de PS3).'; }
+}
+$('psManda').onclick = async () => {
+  const m = $('psMac').value.trim().toLowerCase();
+  if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(m)) { $('psSt').textContent = 'Endereço inválido: use o formato 1a:2b:3c:01:01:10'; return; }
+  try { await tankGet('/ps3?mac=' + m); $('psSt').textContent = 'Tanque reiniciando com ' + m + '… aperte o botão PS do controle.'; setTimeout(psVer, 8000); }
+  catch (e) { $('psSt').textContent = 'O tanque não respondeu.'; }
 };
 $('cfgAtiva').onclick = () => { wsUrl = ''; fechaCfg(); comeca(); };
 let novoIdConfirma = 0;

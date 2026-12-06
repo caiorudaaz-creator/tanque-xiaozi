@@ -14,12 +14,13 @@
       Tudo e salvo sozinho no tanque e continua valendo ao religar.
 
   CONTROLE DE PS3 (Bluetooth direto no ESP32)
-   - Biblioteca: "PS3 Controller Host" (Jeffrey van Pernis) no Gerenciador de Bibliotecas.
-   - Placa ESP32 versao 2.0.17 (Ferramentas > Placa > Gerenciador de Placas > esp32 > escolha 2.0.17 e Instalar):
-     a biblioteca do PS3 ainda nao funciona na versao 3.
+   - A biblioteca do PS3 ja vem dentro da pasta do programa (src/ps3), corrigida para a placa ESP32 3.x/4.x.
+     Se voce instalou "PS3 Controller Host" no Arduino, apague para nao confundir.
    - Ferramentas > Partition Scheme > "Huge APP (3MB No OTA/1MB SPIFFS)" (o Bluetooth ocupa bastante espaco).
-   - Uma vez so: ligue o controle no PC pelo cabo USB, abra o SixaxisPairTool e grave o endereco
-     do PS3_MAC abaixo (01:02:03:04:05:06) no campo "Change Master" > Update. Depois aperte o botao PS.
+   - O controle so conecta no "console" que esta gravado nele. Duas formas:
+     a) abra parear_controle_ps3.html no Chrome do PC, ligue o controle no cabo USB e grave 1a:2b:3c:01:01:10; ou
+     b) se ja souber o endereco que esta gravado no controle, coloque no tanque: http://192.168.4.1/ps3?mac=XX:XX:XX:XX:XX:XX
+     Depois aperte o botao PS.
    - Para desligar o controle no codigo, mude USA_PS3 para 0.
    Botoes: analogico esquerdo anda | direito sobe/desce a cabeca | R2 turbo | L2 devagar
            O para tudo | X fala com o amiguinho | quadrado buzina | triangulo foto
@@ -60,8 +61,8 @@
 #include <ESPmDNS.h>
 #define USA_PS3 1                                  // 1 = controle de PS3 por Bluetooth; 0 = sem controle
 #if USA_PS3
-#include <Ps3Controller.h>
-const char* PS3_MAC = "01:02:03:04:05:06";        // o mesmo endereco gravado no controle com o SixaxisPairTool
+#include "src/ps3/Ps3Controller.h"              // copia da biblioteca, ja corrigida para a placa ESP32 3.x/4.x
+String ps3Mac = "1a:2b:3c:01:01:10";              // endereco "do console" que o controle procura (muda pelo app ou em /ps3)
 #endif
 #include <WiFiUdp.h>
 #include <esp_system.h>
@@ -2452,6 +2453,13 @@ void setup() {
   evento("Ligou (v5). Motivo: %s", resetTxt);
   if (rr == ESP_RST_BROWNOUT) evento("ATENCAO: reiniciou por queda de tensao");
 
+#if USA_PS3
+  { Preferences p; p.begin("ps3", true); ps3Mac = p.getString("mac", ps3Mac); p.end(); }
+  Ps3.attach(aoPs3);
+  Ps3.attachOnConnect(aoConectarPs3);
+  Ps3.begin(ps3Mac.c_str());          // antes do Wi-Fi: o endereco do Bluetooth precisa ser trocado primeiro
+  Serial.printf("[TANQUE] controle PS3: o controle precisa ter gravado %s\n", ps3Mac.c_str());
+#endif
   WiFi.mode(WIFI_AP_STA);             // rede "Tanque" sempre + rede de casa (se tiver)
   WiFi.setHostname("tanque");
   WiFi.softAP(WIFI_NOME, WIFI_SENHA);
@@ -2462,10 +2470,19 @@ void setup() {
   if (MDNS.begin("tanque")) MDNS.addService("http", "tcp", 80);
   udpAcha.begin(PORTA_ACHA);
 #if USA_PS3
-  Ps3.attach(aoPs3);
-  Ps3.attachOnConnect(aoConectarPs3);
-  Ps3.begin(PS3_MAC);
-  Serial.printf("[TANQUE] controle PS3: grave %s no controle (SixaxisPairTool)\n", PS3_MAC);
+  server.on("/ps3", []() {    // ?mac=XX:XX:XX:XX:XX:XX troca o endereco que o tanque usa para o controle (reinicia)
+    if (server.hasArg("mac")) {
+      String m = server.arg("mac"); m.trim(); m.toLowerCase();
+      bool ok = m.length() == 17;
+      for (int i = 0; i < 17 && ok; i++) ok = (i % 3 == 2) ? m[i] == ':' : isxdigit((unsigned char)m[i]);
+      if (!ok) { server.send(400, "application/json", "{\"erro\":\"endereco invalido\"}"); return; }
+      Preferences p; p.begin("ps3", false); p.putString("mac", m); p.end();
+      server.send(200, "application/json", "{\"ok\":1,\"reinicia\":1}");
+      delay(300); ESP.restart();
+    }
+    String j = "{\"mac\":\"" + ps3Mac + "\",\"ligado\":" + String(Ps3.isConnected() ? 1 : 0) + "}";
+    server.send(200, "application/json", j);
+  });
 #endif
   server.on("/wifi", []() { server.send_P(200, "text/html", PAGINA_WIFI); });
   server.on("/wifi/st", []() { server.send(200, "application/json", wifiEstado()); });
