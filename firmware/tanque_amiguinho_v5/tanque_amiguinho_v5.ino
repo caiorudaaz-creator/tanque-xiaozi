@@ -13,15 +13,11 @@
    3. Na primeira vez, toque na engrenagem e faca a calibracao guiada (6 etapas).
       Tudo e salvo sozinho no tanque e continua valendo ao religar.
 
-  CONTROLE DE PS3 (Bluetooth direto no ESP32)
-   - A biblioteca do PS3 ja vem dentro da pasta do programa (src/ps3), corrigida para a placa ESP32 3.x/4.x.
-     Se voce instalou "PS3 Controller Host" no Arduino, apague para nao confundir.
-   - Ferramentas > Partition Scheme > "Huge APP (3MB No OTA/1MB SPIFFS)" (o Bluetooth ocupa bastante espaco).
-   - O controle so conecta no "console" que esta gravado nele. Duas formas:
-     a) abra parear_controle_ps3.html no Chrome do PC, ligue o controle no cabo USB e grave f8:2f:a8:7b:13:56; ou
-     b) se ja souber o endereco que esta gravado no controle, coloque no tanque: http://192.168.4.1/ps3?mac=XX:XX:XX:XX:XX:XX
-     Depois aperte o botao PS.
-   - Para desligar o controle no codigo, mude USA_PS3 para 0.
+  CONTROLE DE PS3 (pelo ESP32-CAM)
+   - O Bluetooth fica no ESP32-CAM (programa receptor_ps3_esp32cam). Esta placa fica so com o Wi-Fi.
+   - Fios: TX do CAM (IO14) -> pino 16 daqui | RX do CAM (IO13) <- pino 17 daqui | GND com GND | 5V do CAM no 5V.
+   - Sem o ESP32-CAM o tanque funciona normal. Se o fio soltar, o controle para os motores em 0,4 s.
+   - Endereco Bluetooth do CAM: padrao f8:2f:a8:7b:13:56; da para trocar pelo app (precisa do fio do pino 17).
    Botoes: analogico DIREITO anda | analogico ESQUERDO sobe/desce a cabeca
            L1 / R1 diminui / aumenta a velocidade maxima (as luzes 1-4 do controle mostram o nivel)
            L2 / R2 ajuste fino do alinhamento: se ele puxa pra esquerda aperte R2, se puxa pra direita aperte L2
@@ -65,21 +61,12 @@
 #include <Preferences.h>
 #include <ESPmDNS.h>
 #include <esp_mac.h>
-#define USA_PS3 1                                  // 1 = controle de PS3 por Bluetooth; 0 = sem controle
+#define USA_PS3 1                                  // 1 = controle de PS3 pelo ESP32-CAM (fio serial); 0 = sem controle
+#define USA_TELA 0                                 // 0 = sem telinha ST7735 (os pinos 16/17 agora sao do ESP32-CAM)
 #if USA_PS3
-#include "src/ps3/Ps3Controller.h"              // copia da biblioteca, ja corrigida para a placa ESP32 3.x/4.x
-#include <esp_bt.h>
-#include <esp_bt_main.h>
-#include <esp_idf_version.h>
-#include <esp_wifi.h>
-#if __has_include(<esp_coexist.h>)
-#include <esp_coexist.h>
-#define TEM_COEX 1
-#endif
-const String ps3Mac = "f8:2f:a8:7b:13:56";   // endereco FIXO do tanque, o mesmo gravado no controle
-bool ps3Iniciou = false;
-bool ps3Ativo = false;                // controle de PS3 vem DESLIGADO; liga na pagina do tanque (Wi-Fi) ou em /ps3?liga=1
-String btErro = "";                   // motivo de o Bluetooth nao ter ligado (aparece no Monitor Serial e em /ps3)
+#define PINO_PONTE_RX 16                           // <- fio do TX do ESP32-CAM (IO14)
+#define PINO_PONTE_TX 17                           // -> fio para o RX do ESP32-CAM (IO13), opcional: luzes e vibracao
+String ps3Mac = "f8:2f:a8:7b:13:56";              // endereco Bluetooth do ESP32-CAM (o CAM avisa o atual)
 #endif
 #include <WiFiUdp.h>
 #include <esp_system.h>
@@ -1875,6 +1862,9 @@ void textoCentro(const char* s, uint8_t tam, uint16_t c) {
 }
 
 void iniciaTela() {
+#if !USA_TELA
+  return;
+#endif
   pinMode(PINO_TFT_BLK, OUTPUT); digitalWrite(PINO_TFT_BLK, HIGH);
   SPI.begin(PINO_TFT_SCLK, -1, PINO_TFT_MOSI, PINO_TFT_CS);
   tft.initR(INITR_MINI160x80);
@@ -1887,8 +1877,8 @@ void iniciaTela() {
 }
 
 void desenhaRosto(uint32_t agora) {
-  if (!aj.telaLiga) {
-    if (telaAcesa) { tft.fillScreen(ST77XX_BLACK); digitalWrite(PINO_TFT_BLK, LOW); telaAcesa = false; }
+  if (!aj.telaLiga || !USA_TELA) {
+    if (telaAcesa && USA_TELA) { tft.fillScreen(ST77XX_BLACK); digitalWrite(PINO_TFT_BLK, LOW); telaAcesa = false; }
     rAtual = ROSTOS[emoAtual];   // a matriz usa a cor do rosto
     return;
   }
@@ -1951,7 +1941,7 @@ void desenhaRosto(uint32_t agora) {
 }
 
 void refrescaTela(uint32_t agora) {   // se o ruido dos motores apagar a tela, ela volta sozinha
-  if (!aj.telaLiga || agora - ultRefresco < 3000) return;
+  if (!USA_TELA || !aj.telaLiga || agora - ultRefresco < 3000) return;
   ultRefresco = agora;
   uint8_t cm = 0x05;
   tft.sendCommand(ST77XX_SLPOUT); tft.sendCommand(ST77XX_NORON); tft.sendCommand(ST77XX_COLMOD, &cm, 1);
@@ -2233,114 +2223,71 @@ void padEvento(const char* e) {
   strcat(padEv, e);
 }
 #if USA_PS3
-volatile bool padNovo = false;
-volatile int8_t padLX = 0, padLY = 0, padRX = 0, padRY = 0;
-volatile uint8_t padL2 = 0, padR2 = 0;
-volatile uint32_t padBotoes = 0;
-volatile float padSacode = 0;             // energia do sacolejo (acelerometro do controle)
-volatile int16_t padAx = 0, padAy = 0, padAz = 0;          // bits dos botoes que acabaram de ser apertados (tratados no loop)
+// ---- controle de PS3 pelo ESP32-CAM: ele recebe o controle por Bluetooth e manda tudo por um fio serial.
+// Sem o ESP32-CAM (ou com o fio solto) nada acontece: so quadros com cabecalho e soma certos valem,
+// e se os quadros pararem por 0,4 s o controle conta como desligado e os motores do controle param.
+HardwareSerial Ponte(2);
+int8_t padLX = 0, padLY = 0, padRX = 0, padRY = 0;
+uint8_t padL2 = 0, padR2 = 0;
+uint32_t padBotoes = 0, padSegura = 0;     // botoes que acabaram de ser apertados / que estao apertados
+float padSacode = 0;                       // energia do sacolejo (acelerometro do controle)
+int16_t padAx = 0, padAy = 0, padAz = 0;
 bool padLigado = false; uint32_t padUlt = 0;
+bool ponteViva = false, padNoCam = false; uint32_t ponteUlt = 0, ponteQuadros = 0, ponteErros = 0;
 uint8_t padVel = 70;                       // velocidade maxima pelo controle (%), salva
-void padLuzes() { int n = padVel >= 90 ? 4 : padVel >= 70 ? 3 : padVel >= 50 ? 2 : 1; Ps3.setPlayer(n); }
+void ponteManda(const char* t) { if (ponteViva) Ponte.print(t); }
+void padLuzes() { int n = padVel >= 90 ? 4 : padVel >= 70 ? 3 : padVel >= 50 ? 2 : 1; char b[8]; snprintf(b, sizeof(b), "P%d\n", n); ponteManda(b); }
+void padVibra(int forca, int ms) { char b[20]; snprintf(b, sizeof(b), "V%d,%d\n", forca, ms); ponteManda(b); }
 enum { B_X, B_O, B_QUAD, B_TRI, B_L1, B_R1, B_ESQ, B_DIR, B_CIMA, B_BAIXO, B_START, B_SELECT, B_PS, B_L3, B_R3, B_L2, B_R2 };
-void aoPs3() {   // roda na tarefa do Bluetooth: so guarda os valores
-  padLX = Ps3.data.analog.stick.lx; padLY = Ps3.data.analog.stick.ly;
-  padRX = Ps3.data.analog.stick.rx; padRY = Ps3.data.analog.stick.ry;
-  padL2 = Ps3.data.analog.button.l2; padR2 = Ps3.data.analog.button.r2;
-  int16_t ax = Ps3.data.sensor.accelerometer.x, ay = Ps3.data.sensor.accelerometer.y, az = Ps3.data.sensor.accelerometer.z;
+// quadro (20 bytes): A5 5A | estado | lx ly rx ry | l2 r2 | botoes (4) | ax ay az (2 cada) | soma
+const int PONTE_TAM = 20;
+void ponteQuadro(const uint8_t* q, uint32_t agora) {
+  if (!ponteViva) { ponteViva = true; evento("ESP32-CAM do controle encontrado"); }
+  ponteUlt = agora; ponteQuadros++;
+  padNoCam = q[2] & 1;
+  padLX = (int8_t)q[3]; padLY = (int8_t)q[4]; padRX = (int8_t)q[5]; padRY = (int8_t)q[6];
+  padL2 = q[7]; padR2 = q[8];
+  uint32_t seg = (uint32_t)q[9] | ((uint32_t)q[10] << 8) | ((uint32_t)q[11] << 16) | ((uint32_t)q[12] << 24);
+  int16_t ax = (int16_t)(q[13] | (q[14] << 8)), ay = (int16_t)(q[15] | (q[16] << 8)), az = (int16_t)(q[17] | (q[18] << 8));
+  if (!padNoCam) seg = 0;
+  padBotoes |= seg & ~padSegura; padSegura = seg;
   float da = abs(ax - padAx) + abs(ay - padAy) + abs(az - padAz);
   if (padAx || padAy || padAz) padSacode = padSacode * 0.92f + min(da, 400.0f);
   padAx = ax; padAy = ay; padAz = az;
-  uint32_t b = 0;
-  if (Ps3.event.button_down.cross) b |= 1 << B_X;
-  if (Ps3.event.button_down.circle) b |= 1 << B_O;
-  if (Ps3.event.button_down.square) b |= 1 << B_QUAD;
-  if (Ps3.event.button_down.triangle) b |= 1 << B_TRI;
-  if (Ps3.event.button_down.l1) b |= 1 << B_L1;
-  if (Ps3.event.button_down.r1) b |= 1 << B_R1;
-  if (Ps3.event.button_down.left) b |= 1 << B_ESQ;
-  if (Ps3.event.button_down.right) b |= 1 << B_DIR;
-  if (Ps3.event.button_down.up) b |= 1 << B_CIMA;
-  if (Ps3.event.button_down.down) b |= 1 << B_BAIXO;
-  if (Ps3.event.button_down.start) b |= 1 << B_START;
-  if (Ps3.event.button_down.select) b |= 1 << B_SELECT;
-  if (Ps3.event.button_down.ps) b |= 1 << B_PS;
-  if (Ps3.event.button_down.l3) b |= 1 << B_L3;
-  if (Ps3.event.button_down.r3) b |= 1 << B_R3;
-  if (Ps3.event.button_down.l2) b |= 1 << B_L2;
-  if (Ps3.event.button_down.r2) b |= 1 << B_R2;
-  padBotoes |= b;
-  padNovo = true;
 }
-#if USA_PS3
-// Liga o Bluetooth passo a passo e escreve no Monitor Serial onde falhou e por que.
-bool ligaBluetooth() {
-  uint8_t mac[6];
-  if (sscanf(ps3Mac.c_str(), "%hhx:%hhx:%hhx:%hhx:%hhx:%hhx", &mac[0], &mac[1], &mac[2], &mac[3], &mac[4], &mac[5]) != 6) {
-    btErro = "endereco do controle invalido: " + ps3Mac; Serial.println("[PS3] " + btErro); return false;
-  }
-  Serial.printf("[PS3] 1) memoria livre antes do Bluetooth: %u bytes, placa IDF %s\n", (unsigned)ESP.getFreeHeap(), esp_get_idf_version());
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 1, 0)
-  esp_err_t r = esp_iface_mac_addr_set(mac, ESP_MAC_BT);
-#else
-  uint8_t base[6]; memcpy(base, mac, 6); base[5] -= 2; esp_err_t r = esp_base_mac_addr_set(base);
-#endif
-  Serial.printf("[PS3] 2) trocar endereco do tanque para %s: %s\n", ps3Mac.c_str(), esp_err_to_name(r));
-  Serial.printf("[PS3] 3) controlador antes: estado %d (0=parado 1=pronto 2=ligado)\n", (int)esp_bt_controller_get_status());
-  if (!btStarted()) {
-#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
-    bool ok = btStartMode(BT_MODE_CLASSIC_BT);
-    Serial.printf("[PS3] 3a) ligar controlador so Classic: %s (estado %d)\n", ok ? "ok" : "FALHOU", (int)esp_bt_controller_get_status());
-    if (!ok) {
-      ok = btStartMode(BT_MODE_BTDM);
-      Serial.printf("[PS3] 3b) ligar controlador Classic+BLE: %s (estado %d)\n", ok ? "ok" : "FALHOU", (int)esp_bt_controller_get_status());
+void cuidaPonte(uint32_t agora) {
+  static uint8_t q[PONTE_TAM]; static uint8_t n = 0;
+  int lidos = 0;
+  while (Ponte.available() && lidos++ < 400) {
+    uint8_t c = Ponte.read();
+    if (n == 0) {
+      if (c == 0xA5) { q[n++] = c; continue; }
+      static char lin[40]; static uint8_t ln = 0;       // linhas de texto do CAM: "#MAC xx:xx:xx:xx:xx:xx"
+      if (c == '\n') { lin[ln] = 0; if (ln == 22 && !strncmp(lin, "#MAC ", 5)) ps3Mac = String(lin + 5); ln = 0; }
+      else if (c >= 32 && c < 127 && ln < sizeof(lin) - 1) lin[ln++] = c; else ln = 0;
+      continue;
     }
-#else
-    bool ok = btStart();
-    Serial.printf("[PS3] 3a) ligar controlador: %s (estado %d)\n", ok ? "ok" : "FALHOU", (int)esp_bt_controller_get_status());
-#endif
-    if (!ok) {
-      btErro = "o controlador Bluetooth nao ligou (btStart). A memoria do Bluetooth pode ter sido liberada ou a placa nao tem Bluetooth Classic";
-      Serial.println("[PS3] ERRO: " + btErro); return false;
+    if (n == 1) { if (c == 0x5A) q[n++] = c; else n = (c == 0xA5) ? 1 : 0; continue; }
+    q[n++] = c;
+    if (n == PONTE_TAM) {
+      n = 0;
+      uint8_t soma = 0x33; for (int i = 2; i < PONTE_TAM - 1; i++) soma += q[i];
+      if (soma == q[PONTE_TAM - 1]) ponteQuadro(q, agora); else ponteErros++;
     }
   }
-  esp_bluedroid_status_t st = esp_bluedroid_get_status();
-  Serial.printf("[PS3] 4) bluedroid antes: estado %d (0=desligado 1=iniciado 2=ligado)\n", (int)st);
-  if (st == ESP_BLUEDROID_STATUS_UNINITIALIZED) {
-    r = esp_bluedroid_init();
-    Serial.printf("[PS3] 4a) bluedroid init: %s\n", esp_err_to_name(r));
-    if (r != ESP_OK) { btErro = String("bluedroid init falhou: ") + esp_err_to_name(r); Serial.println("[PS3] ERRO: " + btErro); return false; }
+  if (ponteViva && agora - ponteUlt > 400) {
+    ponteViva = false; padNoCam = false; padSegura = 0; padBotoes = 0;
+    padLX = padLY = padRX = padRY = 0; padSacode = 0;
+    evento("ESP32-CAM do controle sumiu (fio ou alimentacao?)");
   }
-  if (esp_bluedroid_get_status() != ESP_BLUEDROID_STATUS_ENABLED) {
-    r = esp_bluedroid_enable();
-    Serial.printf("[PS3] 4b) bluedroid enable: %s\n", esp_err_to_name(r));
-    if (r != ESP_OK) { btErro = String("bluedroid enable falhou: ") + esp_err_to_name(r); Serial.println("[PS3] ERRO: " + btErro); return false; }
-  }
-  bool ok = Ps3.begin();
-  Serial.printf("[PS3] 5) biblioteca do controle: %s, memoria livre %u bytes\n", ok ? "ok" : "FALHOU", (unsigned)ESP.getFreeHeap());
-  if (!ok) btErro = "a biblioteca do PS3 nao iniciou";
-  else btErro = "";
-  return ok;
 }
-#endif
-void coexWifi(bool controle) {   // radio dividido: sem controle o Wi-Fi tem prioridade; com controle, meio a meio
-#ifdef TEM_COEX
-  esp_coex_preference_set(controle ? ESP_COEX_PREFER_BALANCE : ESP_COEX_PREFER_WIFI);
-#endif
-}
-void aoConectarPs3() { coexWifi(true); padLigado = true; padLuzes(); evento("Controle PS3 conectado"); padEvento("conectou"); }
+void aoConectarPs3() { padLigado = true; padLuzes(); evento("Controle PS3 conectado"); padEvento("conectou"); }
 float zonaMorta(int v) { float f = v / 128.0f; if (fabsf(f) < 0.12f) return 0; return clampf((f - (f > 0 ? 0.12f : -0.12f)) / 0.88f, -1, 1); }
 void cuidaPs3(uint32_t agora) {
-  if (!ps3Ativo) return;
-  bool lig = Ps3.isConnected();
-  static uint32_t ultAviso = 0;
-  if (!lig && agora - ultAviso > 10000) {
-    ultAviso = agora;
-    uint8_t m[6]; esp_read_mac(m, ESP_MAC_BT);
-    Serial.printf("[PS3] esperando o controle... Bluetooth %s%s, tanque = %02x:%02x:%02x:%02x:%02x:%02x (aperte o PS)\n",
-                  ps3Iniciou ? "ligado" : "NAO LIGOU: ", ps3Iniciou ? "" : btErro.c_str(), m[0], m[1], m[2], m[3], m[4], m[5]);
-  }
-  if (padLigado && !lig) { coexWifi(false); padLigado = false; evento("Controle PS3 desconectado"); padEvento("desconectou"); joyX = joyY = headY = 0; turboPedido = false; }
+  cuidaPonte(agora);
+  bool lig = ponteViva && padNoCam;
+  if (lig && !padLigado) aoConectarPs3();
+  if (padLigado && !lig) { padLigado = false; evento("Controle PS3 desconectado"); padEvento("desconectou"); joyX = joyY = headY = 0; turboPedido = false; }
   if (!lig) return;
   if (modo != MANUAL) ultComando = agora;     // controle ligado = alguem cuidando: os modos automaticos continuam
   // analogicos: so mandam quando estao fora do centro (ai o celular/app tambem pode dirigir)
@@ -2364,7 +2311,7 @@ void cuidaPs3(uint32_t agora) {
       emoPedida = r[0] == 't' ? ASSUSTADO : BRAVO; emoPedidaAte = agora + 3000;
       joyX = joyY = 0; movPara();
       padEvento(r); evento("Controle: ficou %s", r);
-      Ps3.setRumble(r[0] == 't' ? 60 : 100, 600);
+      padVibra(r[0] == 't' ? 60 : 100, 600);
     }
   }
   if ((int32_t)(agora - pausaAte) < 0) { x = y = 0; }                 // tonto/bravo: ignora a direcao um pouquinho
@@ -2534,7 +2481,7 @@ button{background:#38bdf8;color:#04121f;font-weight:600}button.s{background:#243
 <input id="s" placeholder="Nome da rede"><input id="p" type="password" placeholder="Senha"><button onclick="salva()">Conectar o tanque nesta rede</button>
 <button class="s" onclick="if(confirm('Esquecer a rede de casa?'))fetch('/wifi/set?s=&p=').then(est)">Esquecer rede de casa</button></div>
 <h1>Controle de PS3</h1><div class="c"><div id="ps">...</div><button class="s" id="psB" onclick="psTroca()">...</button>
-<small>Com o controle ligado, o Wi-Fi e o Bluetooth dividem a antena. Se o app ou a rede "Tanque" ficarem ruins, desligue aqui. O tanque reinicia.</small></div>
+<small>O controle chega pelo ESP32-CAM (fio no pino 16). Sem ele o tanque funciona normal.</small></div>
 <p><small>A rede "Tanque" continua ligada. Depois de conectar, volte o celular para o Wi-Fi de casa: o app acha o tanque sozinho.</small></p>
 <button class="s" onclick="location.href='/'">Voltar</button>
 <script>const $=i=>document.getElementById(i);
@@ -2542,9 +2489,8 @@ function est(){fetch('/wifi/st').then(r=>r.json()).then(j=>{$('st').innerHTML=j.
 function busca(){$('lista').textContent='Procurando...';fetch('/wifi/scan?nova=1').then(()=>setTimeout(pega,2500))}
 function pega(){fetch('/wifi/scan').then(r=>r.json()).then(j=>{if(j.busca)return setTimeout(pega,1000);$('lista').innerHTML='';j.redes.sort((a,b)=>b.r-a.r).forEach(n=>{const d=document.createElement('div');d.className='r';d.innerHTML='<span></span><small>'+(n.a?'🔒 ':'')+n.r+' dBm</small>';d.firstChild.textContent=n.s;d.onclick=()=>{$('s').value=n.s;document.querySelectorAll('.r').forEach(x=>x.classList.remove('sel'));d.classList.add('sel');$('p').focus()};$('lista').appendChild(d)})})}
 function salva(){const s=$('s').value.trim();if(!s)return alert('Escolha a rede');fetch('/wifi/set?s='+encodeURIComponent(s)+'&p='+encodeURIComponent($('p').value)).then(()=>{$('st').textContent='Conectando...';setTimeout(est,6000)})}
-let PS=0;function psVe(){fetch('/ps3').then(r=>r.json()).then(j=>{PS=j.ativo;$('ps').innerHTML=j.ativo?(j.ligado?'Controle <b>conectado</b>':(j.iniciou?'Ligado, esperando o controle (aperte PS)':'Ligado, mas o Bluetooth falhou: '+j.erro)):'Controle <b>desligado</b>';$('psB').textContent=j.ativo?'Desligar o controle de PS3':'Ligar o controle de PS3'}).catch(()=>{$('ps').textContent='Este tanque não tem controle de PS3';$('psB').style.display='none'})}
-function psTroca(){if(!confirm('O tanque vai reiniciar. Continuar?'))return;fetch('/ps3?liga='+(PS?0:1)).then(()=>{$('ps').textContent='Reiniciando...';setTimeout(()=>location.reload(),9000)})}
-est();psVe();setInterval(est,4000)</script></body></html>)HTML";
+function psVe(){fetch('/ps3').then(r=>r.json()).then(j=>{$('ps').innerHTML=!j.cam?'ESP32-CAM <b>não encontrado</b>':(j.ligado?'Controle <b>conectado</b>':'ESP32-CAM ok, aperte o PS do controle');$('psB').style.display='none'}).catch(()=>{$('ps').textContent='Este tanque não tem controle de PS3';$('psB').style.display='none'})}
+est();psVe();setInterval(()=>{est();psVe()},4000)</script></body></html>)HTML";
 
 void setup() {
   // motores parados antes de qualquer coisa
@@ -2576,57 +2522,41 @@ void setup() {
   memset(&cal, 0, sizeof(cal));
   leds.begin(); leds.setBrightness(aj.ledBrilho * 255 / 100); leds.clear(); leds.show();
   iniciaTela();
-  if (!aj.telaLiga) { tft.fillScreen(ST77XX_BLACK); digitalWrite(PINO_TFT_BLK, LOW); telaAcesa = false; }
+  if (USA_TELA && !aj.telaLiga) { tft.fillScreen(ST77XX_BLACK); digitalWrite(PINO_TFT_BLK, LOW); telaAcesa = false; }
   ultAtividade = millis();
 
   evento("Ligou (v5). Motivo: %s", resetTxt);
   if (rr == ESP_RST_BROWNOUT) evento("ATENCAO: reiniciou por queda de tensao");
 
 #if USA_PS3
-  { Preferences p; p.begin("ps3", true); padVel = p.getUChar("vel", padVel); p.end(); }
-  Ps3.attach(aoPs3);
-  Ps3.attachOnConnect(aoConectarPs3);
-  { Preferences p; p.begin("ps3", false); if (p.isKey("mac")) p.remove("mac"); ps3Ativo = p.getBool("liga", false); p.end(); }   // apaga endereco antigo salvo
-  if (ps3Ativo) { ps3Iniciou = ligaBluetooth(); if (ps3Iniciou) coexWifi(false); }
-  else { btErro = "controle de PS3 desligado (ligue na pagina Wi-Fi do tanque)"; Serial.println("[PS3] " + btErro); }   // antes do Wi-Fi: o endereco do Bluetooth precisa ser trocado primeiro
-  { uint8_t m[6]; esp_read_mac(m, ESP_MAC_BT);
-    Serial.printf("[TANQUE] controle PS3: Bluetooth %s, endereco do tanque %02x:%02x:%02x:%02x:%02x:%02x (o controle precisa ter gravado %s)\n",
-                  ps3Iniciou ? "ligado" : "FALHOU", m[0], m[1], m[2], m[3], m[4], m[5], ps3Mac.c_str()); }
+  { Preferences p; p.begin("ps3", false); padVel = p.getUChar("vel", padVel); p.remove("mac"); p.remove("liga"); p.end(); }
+  Ponte.setRxBufferSize(512);
+  Ponte.begin(115200, SERIAL_8N1, PINO_PONTE_RX, PINO_PONTE_TX);
+  pinMode(PINO_PONTE_RX, INPUT_PULLUP);      // fio solto fica em 1 (parado), nao gera lixo
+  Serial.printf("[TANQUE] controle de PS3 pelo ESP32-CAM: fio do TX do CAM no pino %d (o tanque funciona normal sem ele)\n", PINO_PONTE_RX);
 #endif
   WiFi.mode(WIFI_AP_STA);             // rede "Tanque" sempre + rede de casa (se tiver)
-#if USA_PS3 && ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(5, 1, 0)
-  { // na placa 2.x trocar o endereco do Bluetooth muda tambem o do Wi-Fi: volta o Wi-Fi para o endereco de fabrica
-    uint8_t f[6]; esp_efuse_mac_get_default(f);
-    esp_err_t a = esp_wifi_set_mac(WIFI_IF_STA, f); f[5] += 1;
-    esp_err_t b = esp_wifi_set_mac(WIFI_IF_AP, f);
-    Serial.printf("[TANQUE] Wi-Fi com endereco de fabrica: %s / %s\n", esp_err_to_name(a), esp_err_to_name(b));
-  }
-#endif
   WiFi.setHostname("tanque");
   WiFi.softAP(WIFI_NOME, WIFI_SENHA);
-#if USA_PS3
-  WiFi.setSleep(ps3Iniciou ? true : false);   // Wi-Fi + Bluetooth juntos: o Wi-Fi PRECISA do modo economia, senao o ESP32 trava
-#else
   WiFi.setSleep(false);
-#endif
   WiFi.setAutoReconnect(true);
   wifiCarrega();
   if (wifiSsid.length()) wifiConecta();
   if (MDNS.begin("tanque")) MDNS.addService("http", "tcp", 80);
   udpAcha.begin(PORTA_ACHA);
 #if USA_PS3
-  server.on("/ps3", []() {    // ?mac=XX:XX:XX:XX:XX:XX troca o endereco que o tanque usa para o controle (reinicia)
-    if (server.hasArg("liga")) {   // liga/desliga o controle de PS3 (reinicia o tanque)
-      bool l = server.arg("liga") == "1";
-      Preferences p; p.begin("ps3", false); p.putBool("liga", l); p.end();
-      server.send(200, "application/json", String("{\"ok\":1,\"ativo\":") + (l ? 1 : 0) + ",\"reinicia\":1}");
-      delay(300); ESP.restart();
-    }
+  server.on("/ps3", []() {    // estado do controle de PS3 (que chega pelo ESP32-CAM); ?mac= troca o endereco do CAM
     if (server.hasArg("mac")) {
-      server.send(400, "application/json", "{\"erro\":\"o endereco do tanque e fixo: " + ps3Mac + "\"}"); return;
+      String m = server.arg("mac"); m.trim(); m.toLowerCase();
+      bool ok = m.length() == 17;
+      for (int i = 0; i < 17 && ok; i++) ok = (i % 3 == 2) ? m[i] == ':' : isxdigit((unsigned char)m[i]);
+      if (!ok) { server.send(400, "application/json", "{\"erro\":\"endereco invalido\"}"); return; }
+      if (!ponteViva) { server.send(503, "application/json", "{\"erro\":\"ESP32-CAM nao encontrado\"}"); return; }
+      Ponte.print("M" + m + "\n");    // o CAM grava e reinicia
+      evento("Controle: novo endereco do ESP32-CAM %s", m.c_str());
+      server.send(200, "application/json", "{\"ok\":1,\"reinicia\":1}"); return;
     }
-    uint8_t m[6]; esp_read_mac(m, ESP_MAC_BT); char bt[18]; snprintf(bt, sizeof(bt), "%02x:%02x:%02x:%02x:%02x:%02x", m[0], m[1], m[2], m[3], m[4], m[5]);
-    String j = "{\"ativo\":" + String(ps3Ativo ? 1 : 0) + ",\"mac\":\"" + ps3Mac + "\",\"bt\":\"" + String(bt) + "\",\"iniciou\":" + String(ps3Iniciou ? 1 : 0) + ",\"ligado\":" + String(Ps3.isConnected() ? 1 : 0) + ",\"erro\":\"" + btErro + "\"}";
+    String j = "{\"ativo\":1,\"cam\":" + String(ponteViva ? 1 : 0) + ",\"ligado\":" + String(padLigado ? 1 : 0) + ",\"mac\":\"" + ps3Mac + "\",\"quadros\":" + String(ponteQuadros) + ",\"erros\":" + String(ponteErros) + "}";
     server.send(200, "application/json", j);
   });
 #endif

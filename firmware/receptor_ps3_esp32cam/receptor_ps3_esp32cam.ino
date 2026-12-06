@@ -1,0 +1,125 @@
+/*
+  ============================================================================
+  RECEPTOR DO CONTROLE DE PS3 - ESP32-CAM  (para o Tanque Amiguinho v5)
+  O ESP32-CAM so recebe o controle por Bluetooth e manda tudo por um fio
+  serial para a placa principal do tanque (que fica so com o Wi-Fi).
+  A camera do ESP32-CAM nao e usada.
+  ============================================================================
+  COMO GRAVAR
+   - Placa: "AI Thinker ESP32-CAM". Recomendado: placa esp32 versao 2.0.17 no Gerenciador de Placas
+     (foi nela que o Bluetooth do controle ligou). Partition Scheme: "Huge APP".
+   - A biblioteca do PS3 ja vem dentro desta pasta (src/ps3). Nao precisa instalar nada.
+   - Para gravar, use a base ESP32-CAM-MB (USB) ou um FTDI (IO0 no GND na hora de gravar).
+     Na hora de gravar, tire os fios IO13/IO14 do tanque (nao e obrigatorio, mas evita confusao).
+
+  FIOS (ESP32-CAM -> placa principal do tanque)
+   IO14 (TX)  ->  pino 16 da principal         (obrigatorio: leva o controle)
+   IO13 (RX)  <-  pino 17 da principal         (recomendado: luzes, vibracao e trocar o endereco pelo app)
+   GND        ->  GND da principal             (obrigatorio)
+   5V         ->  5V do tanque (regulador/VIN) (o ESP32-CAM precisa de 5 V com folga)
+
+  ENDERECO BLUETOOTH: padrao f8:2f:a8:7b:13:56 (o mesmo gravado no controle).
+  Pode ser trocado pelo app (Ajustes > Controle de PS3): o app manda para a principal, que manda para ca.
+  O LED vermelho de tras pisca devagar esperando o controle e fica aceso com o controle conectado.
+*/
+#include <Arduino.h>
+#include <Preferences.h>
+#include "src/ps3/Ps3Controller.h"
+
+#define PINO_TX   14     // -> pino 16 da principal
+#define PINO_RX   13     // <- pino 17 da principal
+#define PINO_LED  33     // LED vermelho da placa (acende com LOW)
+#define MAC_PADRAO "f8:2f:a8:7b:13:56"
+
+HardwareSerial Ponte(1);
+String mac = MAC_PADRAO;
+bool iniciou = false;
+
+enum { B_X, B_O, B_QUAD, B_TRI, B_L1, B_R1, B_ESQ, B_DIR, B_CIMA, B_BAIXO, B_START, B_SELECT, B_PS, B_L3, B_R3, B_L2, B_R2 };
+
+bool macValido(const String& m) {
+  if (m.length() != 17) return false;
+  for (int i = 0; i < 17; i++) if (i % 3 == 2 ? m[i] != ':' : !isxdigit((unsigned char)m[i])) return false;
+  return true;
+}
+
+// quadro (20 bytes): A5 5A | estado | lx ly rx ry | l2 r2 | botoes (4) | ax ay az (2 cada) | soma
+void mandaQuadro() {
+  uint8_t q[20];
+  bool lig = iniciou && Ps3.isConnected();
+  const ps3_t& d = Ps3.data;
+  const ps3_button_t& b = d.button;
+  uint32_t s = 0;
+  if (lig) {
+    if (b.cross) s |= 1u << B_X;       if (b.circle) s |= 1u << B_O;
+    if (b.square) s |= 1u << B_QUAD;   if (b.triangle) s |= 1u << B_TRI;
+    if (b.l1) s |= 1u << B_L1;         if (b.r1) s |= 1u << B_R1;
+    if (b.left) s |= 1u << B_ESQ;      if (b.right) s |= 1u << B_DIR;
+    if (b.up) s |= 1u << B_CIMA;       if (b.down) s |= 1u << B_BAIXO;
+    if (b.start) s |= 1u << B_START;   if (b.select) s |= 1u << B_SELECT;
+    if (b.ps) s |= 1u << B_PS;         if (b.l3) s |= 1u << B_L3;
+    if (b.r3) s |= 1u << B_R3;         if (b.l2) s |= 1u << B_L2;
+    if (b.r2) s |= 1u << B_R2;
+  }
+  q[0] = 0xA5; q[1] = 0x5A;
+  q[2] = lig ? 1 : 0;
+  q[3] = lig ? (uint8_t)d.analog.stick.lx : 0; q[4] = lig ? (uint8_t)d.analog.stick.ly : 0;
+  q[5] = lig ? (uint8_t)d.analog.stick.rx : 0; q[6] = lig ? (uint8_t)d.analog.stick.ry : 0;
+  q[7] = lig ? d.analog.button.l2 : 0;         q[8] = lig ? d.analog.button.r2 : 0;
+  q[9] = s; q[10] = s >> 8; q[11] = s >> 16; q[12] = s >> 24;
+  int16_t ax = lig ? d.sensor.accelerometer.x : 0, ay = lig ? d.sensor.accelerometer.y : 0, az = lig ? d.sensor.accelerometer.z : 0;
+  q[13] = ax; q[14] = ax >> 8; q[15] = ay; q[16] = ay >> 8; q[17] = az; q[18] = az >> 8;
+  uint8_t soma = 0x33; for (int i = 2; i < 19; i++) soma += q[i];
+  q[19] = soma;
+  Ponte.write(q, sizeof(q));
+}
+
+// comandos da principal (linhas de texto): P1..P4 luzes | V<forca>,<ms> vibra | M<endereco> troca o endereco
+void cuidaComandos() {
+  static char lin[40]; static uint8_t n = 0;
+  int lidos = 0;
+  while (Ponte.available() && lidos++ < 200) {
+    char c = Ponte.read();
+    if (c != '\n') { if (c >= 32 && c < 127 && n < sizeof(lin) - 1) lin[n++] = c; else if (c != '\r') n = 0; continue; }
+    lin[n] = 0; n = 0;
+    bool lig = iniciou && Ps3.isConnected();
+    if (lin[0] == 'P' && lig) { int p = atoi(lin + 1); if (p >= 1 && p <= 4) Ps3.setPlayer(p); }
+    else if (lin[0] == 'V' && lig) { int f = 0, ms = 0; if (sscanf(lin + 1, "%d,%d", &f, &ms) == 2) Ps3.setRumble(constrain(f, 0, 100), constrain(ms, 50, 3000)); }
+    else if (lin[0] == 'M') {
+      String m = String(lin + 1); m.trim(); m.toLowerCase();
+      if (macValido(m) && m != mac) {
+        Preferences p; p.begin("ps3", false); p.putString("mac", m); p.end();
+        Serial.printf("[CAM] novo endereco %s, reiniciando\n", m.c_str());
+        delay(200); ESP.restart();
+      }
+    }
+  }
+}
+
+void setup() {
+  pinMode(PINO_LED, OUTPUT); digitalWrite(PINO_LED, HIGH);
+  Serial.begin(115200);
+  Ponte.begin(115200, SERIAL_8N1, PINO_RX, PINO_TX);
+  pinMode(PINO_RX, INPUT_PULLUP);           // fio de volta solto nao gera lixo
+  { Preferences p; p.begin("ps3", true); String m = p.getString("mac", MAC_PADRAO); p.end(); m.toLowerCase(); if (macValido(m)) mac = m; }
+  iniciou = Ps3.begin(mac.c_str());
+  Serial.printf("[CAM] receptor do controle de PS3: Bluetooth %s, endereco %s\n", iniciou ? "ligado" : "FALHOU", mac.c_str());
+  Serial.printf("[CAM] tanque: IO%d (TX) -> pino 16 da principal, IO%d (RX) <- pino 17\n", PINO_TX, PINO_RX);
+}
+
+void loop() {
+  uint32_t agora = millis();
+  static uint32_t ultQuadro = 0, ultMac = 0, ultAviso = 0;
+  static bool estava = false;
+  cuidaComandos();
+  if (agora - ultQuadro >= 20) { ultQuadro = agora; mandaQuadro(); }
+  if (agora - ultMac >= 2000) { ultMac = agora; Ponte.print("\n#MAC " + mac + "\n"); }
+  bool lig = iniciou && Ps3.isConnected();
+  if (lig != estava) { estava = lig; Serial.println(lig ? "[CAM] controle conectado" : "[CAM] controle desconectado"); }
+  digitalWrite(PINO_LED, lig ? LOW : ((agora / 700) % 2 ? LOW : HIGH));   // aceso = conectado, piscando = esperando
+  if (!lig && agora - ultAviso > 10000) {
+    ultAviso = agora;
+    Serial.printf("[CAM] esperando o controle (aperte PS). Bluetooth %s, endereco %s\n", iniciou ? "ligado" : "NAO LIGOU", mac.c_str());
+  }
+  delay(2);
+}
