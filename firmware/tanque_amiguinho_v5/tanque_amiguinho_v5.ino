@@ -15,7 +15,7 @@
 
   CONTROLE DE PS3 (pelo ESP32-CAM)
    - O Bluetooth fica no ESP32-CAM (programa receptor_ps3_esp32cam). Esta placa fica so com o Wi-Fi.
-   - Fios: TX do CAM (IO14) -> pino 16 daqui | RX do CAM (IO13) <- pino 17 daqui | GND com GND | 5V do CAM no 5V.
+   - Fios: TX do CAM (IO14) -> pino 16 daqui | RX do CAM (IO15) <- pino 17 daqui | GND com GND | 5V do CAM no 5V.
    - Sem o ESP32-CAM o tanque funciona normal. Se o fio soltar, o controle para os motores em 0,4 s.
    - Endereco Bluetooth do CAM: padrao f8:2f:a8:7b:13:56; da para trocar pelo app (precisa do fio do pino 17).
    Botoes: analogico DIREITO anda | analogico ESQUERDO sobe/desce a cabeca
@@ -65,7 +65,7 @@
 #define USA_TELA 0                                 // 0 = sem telinha ST7735 (os pinos 16/17 agora sao do ESP32-CAM)
 #if USA_PS3
 #define PINO_PONTE_RX 16                           // <- fio do TX do ESP32-CAM (IO14)
-#define PINO_PONTE_TX 17                           // -> fio para o RX do ESP32-CAM (IO13), opcional: luzes e vibracao
+#define PINO_PONTE_TX 17                           // -> fio para o RX do ESP32-CAM (IO15), opcional: luzes e vibracao
 String ps3Mac = "f8:2f:a8:7b:13:56";              // endereco Bluetooth do ESP32-CAM (o CAM avisa o atual)
 #endif
 #include <WiFiUdp.h>

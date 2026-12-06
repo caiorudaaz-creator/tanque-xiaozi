@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.9.1';
+const VERSAO = '1.9.2';
 const OTA_PADRAO = 'https://api.tenclass.net/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -1272,7 +1272,7 @@ $('psManda').onclick = async () => {
   const m = $('psMac').value.trim().toLowerCase();
   if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(m)) { $('psSt').textContent = 'Endereço inválido: use o formato 1a:2b:3c:01:01:10'; return; }
   try { await tankGet('/ps3?mac=' + m); $('psSt').textContent = 'ESP32-CAM reiniciando com ' + m + '… aperte o botão PS do controle.'; setTimeout(psVer, 6000); }
-  catch (e) { $('psSt').textContent = 'Não deu: o ESP32-CAM precisa estar ligado e com o fio do pino 17 do tanque no IO13 dele.'; }
+  catch (e) { $('psSt').textContent = 'Não deu: o ESP32-CAM precisa estar ligado e com o fio do pino 17 do tanque no IO15 dele.'; }
 };
 $('cfgAtiva').onclick = () => { wsUrl = ''; fechaCfg(); comeca(); };
 let novoIdConfirma = 0;

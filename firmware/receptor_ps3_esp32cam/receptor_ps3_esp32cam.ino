@@ -11,11 +11,11 @@
    - Biblioteca: "PS3 Controller Host" (Gerenciador de Bibliotecas) - a mesma do teste que conectou.
      Placa esp32 versao 2.0.17 (com a 3.x/4.x essa biblioteca nao compila).
    - Para gravar, use a base ESP32-CAM-MB (USB) ou um FTDI (IO0 no GND na hora de gravar).
-     Na hora de gravar, tire os fios IO13/IO14 do tanque (nao e obrigatorio, mas evita confusao).
+     Na hora de gravar, tire os fios IO14/IO15 do tanque (nao e obrigatorio, mas evita confusao).
 
   FIOS (ESP32-CAM -> placa principal do tanque)
    IO14 (TX)  ->  pino 16 da principal         (obrigatorio: leva o controle)
-   IO13 (RX)  <-  pino 17 da principal         (recomendado: luzes, vibracao e trocar o endereco pelo app)
+   IO15 (RX)  <-  pino 17 da principal         (recomendado: luzes, vibracao e trocar o endereco pelo app)
    GND        ->  GND da principal             (obrigatorio)
    5V         ->  5V do tanque (regulador/VIN) (o ESP32-CAM precisa de 5 V com folga)
 
@@ -29,7 +29,7 @@
 #include <Ps3Controller.h>          // biblioteca "PS3 Controller Host" (Gerenciador de Bibliotecas), a mesma do teste que conectou
 
 #define PINO_TX   14     // -> pino 16 da principal
-#define PINO_RX   13     // <- pino 17 da principal
+#define PINO_RX   15     // <- pino 17 da principal (vizinho do IO14 no conector)
 #define PINO_LED  33     // LED vermelho da placa (acende com LOW)
 #define MAC_PADRAO "f8:2f:a8:7b:13:56"
 
