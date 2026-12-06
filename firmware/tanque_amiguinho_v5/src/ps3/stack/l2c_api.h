@@ -26,8 +26,8 @@
 
 #include <stdbool.h>
 
-#include "stack/l2cdefs.h"
-#include "stack/hcidefs.h"
+#include "l2cdefs.h"
+#include "hcidefs.h"
 
 /*****************************************************************************
 **  Constants
