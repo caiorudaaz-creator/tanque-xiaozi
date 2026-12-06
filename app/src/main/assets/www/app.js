@@ -5,8 +5,8 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.3.0';
-const OTA_PADRAO = 'https://api.tenclass.com/xiaozhi/ota/';
+const VERSAO = '1.3.1';
+const OTA_PADRAO = 'https://api.tenclass.net/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
 // No APK existe window.Android (codigo Java). No teste do PC usamos um substituto.
@@ -33,6 +33,7 @@ function tankGet(caminho) {
 
 // ---------------------------------------------------------------- ajustes
 const cfg = Object.assign({ tq: '192.168.4.1', ota: OTA_PADRAO, wake: 'Olá', cont: true, distMin: 40, velSegue: 55, camInv: false, camCabeca: true, camLiga: false, boca: false, autoConecta: true, sempreOuve: true }, JSON.parse(localStorage.getItem('cfg') || '{}'));
+if (cfg.ota === 'https://api.tenclass.com/xiaozhi/ota/') cfg.ota = OTA_PADRAO;   // endereco errado das versoes 1.0.x
 window.cfg = cfg;
 function salvaCfg() { localStorage.setItem('cfg', JSON.stringify(cfg)); }
 let ids = JSON.parse(NV.ids());   // {mac, uuid} gerados uma vez e guardados no celular
