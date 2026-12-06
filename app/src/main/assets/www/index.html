@@ -42,6 +42,9 @@ body:not(.ui) #top,body:not(.ui) #vida,body:not(.ui) #bar,body:not(.ui) #cam,bod
 .pn .row{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
 .pn button{flex:1;min-width:120px;padding:12px;border-radius:10px;border:1px solid var(--line);background:#1C2530;color:var(--tx);font-size:15px}
 .pn button.pr{background:var(--ac);color:#04201C;border:none;font-weight:700}
+.sl{display:flex;align-items:center;gap:10px}.sl input{flex:1}.sl b{min-width:48px;text-align:right;font-size:14px}
+#cores{display:flex;gap:10px;flex-wrap:wrap}#cores button{width:38px;height:38px;min-width:0;flex:none;border-radius:10px;border:2px solid transparent;padding:0}
+#cores button.esc{border-color:#fff;box-shadow:0 0 0 2px #000 inset}
 .pn small{display:block;color:var(--mut);font-size:12px;margin-top:4px;line-height:1.4}
 #log{user-select:text;-webkit-user-select:text;font:12px/1.4 ui-monospace,monospace;color:var(--mut);background:#0F151C;border-radius:10px;padding:8px;max-height:180px;overflow:auto;white-space:pre-wrap;margin-top:12px}
 #codigo{font-size:44px;font-weight:800;letter-spacing:6px;text-align:center;color:var(--ac);margin:10px 0}
@@ -100,6 +103,21 @@ body:not(.ui) #top,body:not(.ui) #vida,body:not(.ui) #bar,body:not(.ui) #cam,bod
   <small>Não precisa do tanque: o XiaoZhi usa a internet que tiver (Wi-Fi de casa ou 4G). Dormindo (🌙) ele para de ouvir.</small>
   <label><input type="checkbox" id="iBoca" style="width:auto"> Mostrar boca no rosto</label>
   <small>Dica: 5 toques rápidos no rosto mostram ou escondem os botões.</small>
+  <h2 style="margin-top:18px">Olhos 👀</h2>
+  <label>Cor dos olhos</label>
+  <div id="cores"></div>
+  <label><input type="checkbox" id="iCoresEmo" style="width:auto"> Mudar a cor com a emoção (bravo vermelho, amor rosa…)</label>
+  <label>Tamanho dos olhos</label>
+  <div class="sl"><input type="range" id="iTam" min="60" max="140" step="5"><b></b></div>
+  <label>Piscar a cada (em média)</label>
+  <div class="sl"><input type="range" id="iPisca" min="1" max="12" step="1"><b></b></div>
+  <label>Curiosidade (quanto ele olha em volta)</label>
+  <div class="sl"><input type="range" id="iCurio" min="0" max="100" step="10"><b></b></div>
+  <label>Alcance do olhar (até onde os olhos andam na tela)</label>
+  <div class="sl"><input type="range" id="iAlc" min="0" max="100" step="10"><b></b></div>
+  <label><input type="checkbox" id="iSegRosto" style="width:auto"> Olhos seguem o rosto / alvo que a câmera vê</label>
+  <label><input type="checkbox" id="iCamAbre" style="width:auto"> Ligar a câmera ao abrir o app (para os olhos seguirem as pessoas)</label>
+  <div class="row"><button id="olhosPadrao">Olhos no padrão</button></div>
   <h2 style="margin-top:18px">Seguir pessoa 🎯</h2>
   <label>Distância mínima do alvo: <b id="vDist"></b></label>
   <input type="range" id="iDist" min="15" max="150" step="5">

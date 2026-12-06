@@ -24,7 +24,7 @@ const EMOCOES = {
 //                               nivel (voz 0..1), olhoMaior, inclina }
 function desenhaOlhos(g, cx, cy, s, o) {
   const P = o.P, t = o.t || 0, emo = o.emo;
-  const tam = s * 0.3;                                   // lado do quadrado
+  const tam = s * 0.3 * (o.tam || 1);                                  // lado do quadrado
   const voz = Math.min(1, (o.nivel || 0) * 3);
   g.save();
   g.translate(cx, cy); g.rotate(o.inclina || 0); g.translate(-cx, -cy);
@@ -33,8 +33,9 @@ function desenhaOlhos(g, cx, cy, s, o) {
     let w = tam * P[0], h = tam * P[1] * (1 + voz * 0.12);
     if (emo === 'amor') { const k = 1 + Math.sin(t / 160) * 0.08; w *= k; h *= k; }
     if (o.olhoMaior) { const k = lado === 1 ? 1 + o.olhoMaior : 1 - o.olhoMaior * 0.4; w *= k; h *= k; }
-    let ex = cx + lado * s * 0.25 + (o.olhar || 0) * s * 0.1;
-    let ey = cy + P[5] * s + (o.olharY || 0) * s * 0.07;
+    const alc = o.alcance === undefined ? 1 : o.alcance;   // quanto os olhos andam pela tela
+    let ex = cx + lado * s * 0.25 * (o.tam || 1) ** 0.5 + (o.olhar || 0) * s * (0.06 + 0.34 * alc);
+    let ey = cy + P[5] * s + (o.olharY || 0) * s * (0.04 + 0.22 * alc);
     if (emo === 'tonto') { ex += Math.cos(t / 180 + (lado > 0 ? Math.PI : 0)) * s * 0.035; ey += Math.sin(t / 180 + (lado > 0 ? Math.PI : 0)) * s * 0.035; }
     if (emo === 'assustado') ex += Math.sin(t / 25) * s * 0.004;
     let fech = o.fechado || 0;

@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.3.1';
+const VERSAO = '1.4.0';
 const OTA_PADRAO = 'https://api.tenclass.net/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -32,7 +32,8 @@ function tankGet(caminho) {
 }
 
 // ---------------------------------------------------------------- ajustes
-const cfg = Object.assign({ tq: '192.168.4.1', ota: OTA_PADRAO, wake: 'Olá', cont: true, distMin: 40, velSegue: 55, camInv: false, camCabeca: true, camLiga: false, boca: false, autoConecta: true, sempreOuve: true }, JSON.parse(localStorage.getItem('cfg') || '{}'));
+const cfg = Object.assign({ tq: '192.168.4.1', ota: OTA_PADRAO, wake: 'Olá', cont: true, distMin: 40, velSegue: 55, camInv: false, camCabeca: true, camLiga: false, boca: false, autoConecta: true, sempreOuve: true,
+  olhoCor: '#38BDF8', coresEmo: false, olhoTam: 100, piscaSeg: 4, curiosidade: 70, alcance: 60, seguirRosto: true }, JSON.parse(localStorage.getItem('cfg') || '{}'));
 if (cfg.ota === 'https://api.tenclass.com/xiaozhi/ota/') cfg.ota = OTA_PADRAO;   // endereco errado das versoes 1.0.x
 window.cfg = cfg;
 function salvaCfg() { localStorage.setItem('cfg', JSON.stringify(cfg)); }
@@ -99,12 +100,18 @@ function geometria() {
   const W = innerWidth, H = innerHeight, s = Math.min(W * 0.6, H * 1.1);
   return { W, H, s, cx: W / 2, cy: H * 0.48 };
 }
+// cor dos olhos: azul (ou a escolhida) sempre; se "cores por emocao" estiver ligado, cada emocao tem a sua
+function corOlho(emo) {
+  if (cfg.coresEmo) return EMOCOES[emo].c;
+  if (emo === 'dormindo') return cor(cfg.olhoCor, 0.6);
+  return cfg.olhoCor;
+}
 function desenha(t) {
   const { W, H, s, cx } = geometria(), A = rosto.atual, B = rosto.alvo, agora = Date.now();
   if (rosto.ate && agora > rosto.ate) { rosto.ate = 0; mostra(pet.humor()); }
   for (let i = 0; i < A.length; i++) A[i] += (B[i] - A[i]) * 0.18;
   const dorme = rosto.emo === 'dormindo';
-  if (!dorme && t > rosto.proxPisca) { rosto.pisca = 1; rosto.proxPisca = t + 2500 + Math.random() * 3500; }
+  if (!dorme && t > rosto.proxPisca) { rosto.pisca = 1; rosto.proxPisca = t + cfg.piscaSeg * 1000 * (0.5 + Math.random()); }
   rosto.pisca = Math.max(0, rosto.pisca - 0.12);
   curiosidade(t, dorme);
   rosto.inclina += (rosto.inclinaAlvo - rosto.inclina) * 0.08;
@@ -118,7 +125,7 @@ function desenha(t) {
            + (agora < rosto.comendoAte ? Math.abs(Math.sin(t / 110)) * s * 0.025 : 0);   // mastigando: balanca
   g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
   const fechado = rosto.pisca > 0 ? 1 - Math.abs(rosto.pisca * 2 - 1) : 0;
-  desenhaOlhos(g, cx, cy, s, { emo: rosto.emo, P: A, B: EMOCOES[rosto.emo].b, cor: EMOCOES[rosto.emo].c, olhar: rosto.olhar, olharY: rosto.olharY,
+  desenhaOlhos(g, cx, cy, s, { emo: rosto.emo, P: A, B: EMOCOES[rosto.emo].b, cor: corOlho(rosto.emo), tam: cfg.olhoTam / 100, alcance: cfg.alcance / 100, olhar: rosto.olhar, olharY: rosto.olharY,
     fechado, t, nivel: rosto.boca, olhoMaior: rosto.olhoMaior, inclina: rosto.inclina, boca: cfg.boca, comendo: agora < rosto.comendoAte });
   // escutando: os olhos ganham um contorno fino
   if (estado === 'ouvindo' && uiVisivel) { g.fillStyle = cor('#2DD4BF', 0.25 + micNivel * 2); g.beginPath(); g.arc(cx, H - 22, 4 + micNivel * 60, 0, 7); g.fill(); }
@@ -126,23 +133,30 @@ function desenha(t) {
 }
 // olhar curioso: espia para os lados, inclina a cabeca, pisca duas vezes, levanta um olho
 function curiosidade(t, dorme) {
-  const ocupado = rosto.toque || (window.visao && visao.alvo) || dorme || estado === 'falando';
+  const seguindoRosto = cfg.seguirRosto && window.visao && visao.alvo;
+  const ocupado = rosto.toque || seguindoRosto || dorme || estado === 'falando' || cfg.curiosidade <= 0;
   if (ocupado || t < rosto.proxCuriosa) return;
-  rosto.proxCuriosa = t + 2200 + Math.random() * 3800;
-  const livre = () => !rosto.toque && !(window.visao && visao.alvo);
+  const c = cfg.curiosidade / 100;                          // 0 = quieto, 1 = muito curioso
+  rosto.proxCuriosa = t + (1200 + Math.random() * 3000) * (1.6 - c);
+  const livre = () => !rosto.toque && !(cfg.seguirRosto && window.visao && visao.alvo);
+  const curioso = (ms) => { if (!rosto.ate && rosto.emo === 'normal') { mostra('curioso'); setTimeout(() => { if (!rosto.ate && rosto.emo === 'curioso') mostra(pet.humor()); }, ms); } };
   const r = Math.random();
-  if (r < 0.3) { rosto.alvoOlhar = sorteia([-0.9, -0.6, 0.6, 0.9]); rosto.alvoOlharY = (Math.random() - 0.5) * 0.5; }
-  else if (r < 0.5) {   // olha pra um lado, depois pro outro
-    rosto.alvoOlhar = -0.85; rosto.alvoOlharY = -0.1;
-    setTimeout(() => { if (livre()) rosto.alvoOlhar = 0.85; }, 800);
+  if (r < 0.32) {          // passeia com o olhar pela tela
+    rosto.alvoOlhar = (Math.random() * 2 - 1) * (0.5 + c * 0.5); rosto.alvoOlharY = (Math.random() * 2 - 1) * (0.3 + c * 0.5);
+  }
+  else if (r < 0.5) {      // olha pra um lado, depois pro outro
+    rosto.alvoOlhar = -0.9; rosto.alvoOlharY = -0.1;
+    setTimeout(() => { if (livre()) rosto.alvoOlhar = 0.9; }, 800);
     setTimeout(() => { if (livre()) { rosto.alvoOlhar = 0; rosto.alvoOlharY = 0; } }, 1700);
   }
-  else if (r < 0.65) {  // inclina a cabeca, curioso, com um olho maior
-    rosto.inclinaAlvo = sorteia([-0.14, 0.14]); rosto.olhoMaiorAlvo = 0.18; rosto.alvoOlharY = -0.3;
-    setTimeout(() => { rosto.inclinaAlvo = 0; rosto.olhoMaiorAlvo = 0; rosto.alvoOlharY = 0; }, 1600);
+  else if (r < 0.5 + 0.25 * c + 0.05) {   // curioso: inclina, um olho maior, espia um canto
+    curioso(1800);
+    rosto.inclinaAlvo = sorteia([-0.14, 0.14]); rosto.olhoMaiorAlvo = 0.18;
+    rosto.alvoOlhar = sorteia([-0.7, 0.7]); rosto.alvoOlharY = sorteia([-0.6, 0.5]);
+    setTimeout(() => { rosto.inclinaAlvo = 0; rosto.olhoMaiorAlvo = 0; if (livre()) rosto.alvoOlharY = 0; }, 1800);
   }
-  else if (r < 0.8) { rosto.pisca = 1; setTimeout(() => { rosto.pisca = 1; }, 260); }   // piscada dupla
-  else if (r < 0.88) { rosto.alvoOlharY = 0.6; rosto.alvoOlhar = (Math.random() - 0.5); setTimeout(() => { if (livre()) rosto.alvoOlharY = 0; }, 1200); }  // olha pro chao
+  else if (r < 0.86) { rosto.pisca = 1; setTimeout(() => { rosto.pisca = 1; }, 260); }   // piscada dupla
+  else if (r < 0.93) { rosto.alvoOlharY = 0.8; rosto.alvoOlhar = (Math.random() - 0.5); setTimeout(() => { if (livre()) rosto.alvoOlharY = 0; }, 1200); }  // olha pro chao
   else { rosto.alvoOlhar = 0; rosto.alvoOlharY = 0; }
 }
 
@@ -791,7 +805,7 @@ function atualizaBotoesCam() {
 let ultOi = 0, ultPerto = 0;
 function aoVerRostos(v) {
   const a = v.alvo, agora = Date.now();
-  if (a && !rosto.toque) {
+  if (a && !rosto.toque && cfg.seguirRosto) {
     // olhos olham para a pessoa (a tela esta virada para ela: direita do robo = esquerda da tela)
     rosto.alvoOlhar = Math.max(-1, Math.min(1, -(a.x - 0.5) * 2.2));
     rosto.alvoOlharY = Math.max(-1, Math.min(1, (a.y - 0.45) * 1.8));
@@ -805,6 +819,7 @@ $('bAbre').onclick = () => NV.abreControle('http://' + cfg.tq + '/');
 $('gear').onclick = () => {
   $('iTq').value = cfg.tq; $('iOta').value = cfg.ota; $('iWake').value = cfg.wake; $('iCont').checked = cfg.cont;
   $('iDist').value = cfg.distMin; $('iVel').value = cfg.velSegue; $('iInv').checked = cfg.camInv; $('iCab').checked = cfg.camCabeca; $('iBoca').checked = cfg.boca; $('iAuto').checked = cfg.autoConecta; $('iSempre').checked = cfg.sempreOuve;
+  carregaOlhosCfg();
   $('vDist').textContent = cfg.distMin + ' cm'; $('vVel').textContent = cfg.velSegue + '%';
   $('idTxt').textContent = 'ID deste celular no XiaoZhi: ' + ids.mac + ' · app ' + VERSAO;
   $('log').textContent = linhas.join('\n');
@@ -818,6 +833,7 @@ $('cfgOk').onclick = () => {
   cfg.tq = $('iTq').value.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '') || '192.168.4.1';
   cfg.ota = ota; cfg.wake = $('iWake').value.trim(); cfg.cont = $('iCont').checked;
   cfg.distMin = +$('iDist').value; cfg.velSegue = +$('iVel').value; cfg.camInv = $('iInv').checked; cfg.camCabeca = $('iCab').checked; cfg.boca = $('iBoca').checked; cfg.autoConecta = $('iAuto').checked; cfg.sempreOuve = $('iSempre').checked;
+  salvaOlhosCfg();
   salvaCfg(); fechaCfg(); testaTanque();
 };
 $('cfgTeste').onclick = async () => {
@@ -827,6 +843,26 @@ $('cfgTeste').onclick = async () => {
 $('cfgAtiva').onclick = () => { wsUrl = ''; fechaCfg(); comeca(); };
 $('cfgNovoId').onclick = () => { ids = JSON.parse(NV.novoId()); wsUrl = ''; $('idTxt').textContent = 'Novo ID: ' + ids.mac + ' (vai pedir ativação de novo)'; };
 $('atCancela').onclick = cancelaAtivacao;
+// ---- ajustes dos olhos (mudam na hora, para ver o efeito)
+const CORES_OLHO = ['#38BDF8', '#2563EB', '#22D3EE', '#2DD4BF', '#34D399', '#A78BFA', '#F472B6', '#F8FAFC'];
+function carregaOlhosCfg() {
+  $('iCoresEmo').checked = cfg.coresEmo; $('iSegRosto').checked = cfg.seguirRosto; $('iCamAbre').checked = cfg.camLiga;
+  for (const [id, k, suf] of [['iTam', 'olhoTam', '%'], ['iPisca', 'piscaSeg', ' s'], ['iCurio', 'curiosidade', '%'], ['iAlc', 'alcance', '%']]) {
+    $(id).value = cfg[k]; $(id).nextElementSibling.textContent = cfg[k] + suf;
+  }
+  document.querySelectorAll('#cores button').forEach(b => b.classList.toggle('esc', b.dataset.c === cfg.olhoCor));
+}
+function salvaOlhosCfg() {
+  cfg.coresEmo = $('iCoresEmo').checked; cfg.seguirRosto = $('iSegRosto').checked;
+  if ($('iCamAbre').checked !== cfg.camLiga) { cfg.camLiga = $('iCamAbre').checked; if (window.visao) { (cfg.camLiga ? visao.liga() : Promise.resolve(visao.desliga())).then(atualizaBotoesCam); } }
+}
+$('cores').innerHTML = CORES_OLHO.map(c => `<button data-c="${c}" style="background:${c}" aria-label="cor ${c}"></button>`).join('');
+$('cores').onclick = e => { const c = e.target.dataset && e.target.dataset.c; if (!c) return; cfg.olhoCor = c; salvaCfg(); carregaOlhosCfg(); };
+for (const [id, k, suf] of [['iTam', 'olhoTam', '%'], ['iPisca', 'piscaSeg', ' s'], ['iCurio', 'curiosidade', '%'], ['iAlc', 'alcance', '%']]) {
+  $(id).oninput = () => { cfg[k] = +$(id).value; $(id).nextElementSibling.textContent = cfg[k] + suf; salvaCfg(); rosto.proxCuriosa = 0; };
+}
+$('iCoresEmo').onchange = () => { cfg.coresEmo = $('iCoresEmo').checked; salvaCfg(); };
+$('olhosPadrao').onclick = () => { Object.assign(cfg, { olhoCor: '#38BDF8', coresEmo: false, olhoTam: 100, piscaSeg: 4, curiosidade: 70, alcance: 60, seguirRosto: true }); salvaCfg(); carregaOlhosCfg(); };
 $('cfgCopia').onclick = () => {
   let rede = ''; try { rede = NV.rede(); } catch (e) {}
   const txt = 'Tanque XiaoZhi ' + VERSAO + ' · ID ' + ids.mac + '\nRedes: ' + rede + '\n\n' + linhas.join('\n');
