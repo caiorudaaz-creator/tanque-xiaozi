@@ -25,6 +25,7 @@
 */
 #include <Arduino.h>
 #include <Preferences.h>
+#include <driver/gpio.h>
 #include <esp_mac.h>
 #include <Ps3Controller.h>          // biblioteca "PS3 Controller Host" (Gerenciador de Bibliotecas), a mesma do teste que conectou
 
@@ -109,7 +110,7 @@ void setup() {
   pinMode(PINO_LED, OUTPUT); digitalWrite(PINO_LED, HIGH);
   Serial.begin(115200);
   Ponte.begin(115200, SERIAL_8N1, PINO_RX, PINO_TX);
-  pinMode(PINO_RX, INPUT_PULLUP);           // fio de volta solto nao gera lixo
+  gpio_pullup_en((gpio_num_t)PINO_RX);      // fio de volta solto nao gera lixo (pinMode aqui desligaria a serial)
   { Preferences p; p.begin("ps3", true); String m = p.getString("mac", MAC_PADRAO); p.end(); m.toLowerCase(); if (macValido(m)) mac = m; }
   Ps3.attachOnConnect(aoConectar);
   iniciou = Ps3.begin(mac.c_str());
@@ -134,6 +135,7 @@ void loop() {
   if (!lig && agora - ultAviso > 10000) {
     ultAviso = agora;
     uint8_t m[6]; esp_read_mac(m, ESP_MAC_BT);
+    Serial.printf("[CAM] mandando para o tanque pelo IO%d (%lu quadros por segundo)\n", PINO_TX, 1000UL / 20);
     Serial.printf("[CAM] esperando o controle (aperte PS). Bluetooth %s, endereco REAL %02x:%02x:%02x:%02x:%02x:%02x\n",
                   iniciou ? "ligado" : "NAO LIGOU", m[0], m[1], m[2], m[3], m[4], m[5]);
   }

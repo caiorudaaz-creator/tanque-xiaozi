@@ -61,6 +61,7 @@
 #include <Preferences.h>
 #include <ESPmDNS.h>
 #include <esp_mac.h>
+#include <driver/gpio.h>
 #define USA_PS3 1                                  // 1 = controle de PS3 pelo ESP32-CAM (fio serial); 0 = sem controle
 #define USA_TELA 0                                 // 0 = sem telinha ST7735 (os pinos 16/17 agora sao do ESP32-CAM)
 #if USA_PS3
@@ -2233,7 +2234,7 @@ uint32_t padBotoes = 0, padSegura = 0;     // botoes que acabaram de ser apertad
 float padSacode = 0;                       // energia do sacolejo (acelerometro do controle)
 int16_t padAx = 0, padAy = 0, padAz = 0;
 bool padLigado = false; uint32_t padUlt = 0;
-bool ponteViva = false, padNoCam = false; uint32_t ponteUlt = 0, ponteQuadros = 0, ponteErros = 0;
+bool ponteViva = false, padNoCam = false; uint32_t ponteUlt = 0, ponteQuadros = 0, ponteErros = 0, ponteBytes = 0;
 uint8_t padVel = 70;                       // velocidade maxima pelo controle (%), salva
 void ponteManda(const char* t) { if (ponteViva) Ponte.print(t); }
 void padLuzes() { int n = padVel >= 90 ? 4 : padVel >= 70 ? 3 : padVel >= 50 ? 2 : 1; char b[8]; snprintf(b, sizeof(b), "P%d\n", n); ponteManda(b); }
@@ -2259,7 +2260,7 @@ void cuidaPonte(uint32_t agora) {
   static uint8_t q[PONTE_TAM]; static uint8_t n = 0;
   int lidos = 0;
   while (Ponte.available() && lidos++ < 400) {
-    uint8_t c = Ponte.read();
+    uint8_t c = Ponte.read(); ponteBytes++;
     if (n == 0) {
       if (c == 0xA5) { q[n++] = c; continue; }
       static char lin[40]; static uint8_t ln = 0;       // linhas de texto do CAM: "#MAC xx:xx:xx:xx:xx:xx"
@@ -2274,6 +2275,14 @@ void cuidaPonte(uint32_t agora) {
       uint8_t soma = 0x33; for (int i = 2; i < PONTE_TAM - 1; i++) soma += q[i];
       if (soma == q[PONTE_TAM - 1]) ponteQuadro(q, agora); else ponteErros++;
     }
+  }
+  static uint32_t ultAviso = 0;
+  if (agora - ultAviso > 10000) {
+    ultAviso = agora;
+    if (!ponteViva) Serial.printf("[PS3] ESP32-CAM NAO encontrado: %lu bytes recebidos no pino %d, %lu quadros certos, %lu com erro. %s\n",
+                                  (unsigned long)ponteBytes, PINO_PONTE_RX, (unsigned long)ponteQuadros, (unsigned long)ponteErros,
+                                  ponteBytes == 0 ? "Nao chega nada: confira IO14 do CAM -> pino 16 e GND com GND" : "Chega algo mas com erro: confira GND e se o CAM tem o programa receptor");
+    else Serial.printf("[PS3] ESP32-CAM ok (%lu quadros), controle %s\n", (unsigned long)ponteQuadros, padNoCam ? "CONECTADO" : "nao conectado no CAM");
   }
   if (ponteViva && agora - ponteUlt > 400) {
     ponteViva = false; padNoCam = false; padSegura = 0; padBotoes = 0;
@@ -2532,7 +2541,7 @@ void setup() {
   { Preferences p; p.begin("ps3", false); padVel = p.getUChar("vel", padVel); p.remove("mac"); p.remove("liga"); p.end(); }
   Ponte.setRxBufferSize(512);
   Ponte.begin(115200, SERIAL_8N1, PINO_PONTE_RX, PINO_PONTE_TX);
-  pinMode(PINO_PONTE_RX, INPUT_PULLUP);      // fio solto fica em 1 (parado), nao gera lixo
+  gpio_pullup_en((gpio_num_t)PINO_PONTE_RX);   // fio solto fica em 1 (parado), nao gera lixo (pinMode aqui desligaria a serial)
   Serial.printf("[TANQUE] controle de PS3 pelo ESP32-CAM: fio do TX do CAM no pino %d (o tanque funciona normal sem ele)\n", PINO_PONTE_RX);
 #endif
   WiFi.mode(WIFI_AP_STA);             // rede "Tanque" sempre + rede de casa (se tiver)
