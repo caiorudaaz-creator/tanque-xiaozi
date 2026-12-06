@@ -8,7 +8,8 @@
   COMO GRAVAR
    - Placa: "AI Thinker ESP32-CAM". Recomendado: placa esp32 versao 2.0.17 no Gerenciador de Placas
      (foi nela que o Bluetooth do controle ligou). Partition Scheme: "Huge APP".
-   - A biblioteca do PS3 ja vem dentro desta pasta (src/ps3). Nao precisa instalar nada.
+   - Biblioteca: "PS3 Controller Host" (Gerenciador de Bibliotecas) - a mesma do teste que conectou.
+     Placa esp32 versao 2.0.17 (com a 3.x/4.x essa biblioteca nao compila).
    - Para gravar, use a base ESP32-CAM-MB (USB) ou um FTDI (IO0 no GND na hora de gravar).
      Na hora de gravar, tire os fios IO13/IO14 do tanque (nao e obrigatorio, mas evita confusao).
 
@@ -25,7 +26,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include <esp_mac.h>
-#include "src/ps3/Ps3Controller.h"
+#include <Ps3Controller.h>          // biblioteca "PS3 Controller Host" (Gerenciador de Bibliotecas), a mesma do teste que conectou
 
 #define PINO_TX   14     // -> pino 16 da principal
 #define PINO_RX   13     // <- pino 17 da principal
@@ -35,6 +36,13 @@
 HardwareSerial Ponte(1);
 String mac = MAC_PADRAO;
 bool iniciou = false;
+uint32_t conectouEm = 0; int reenviosLuz = 0; uint8_t jogador = 1;
+
+void aoConectar() {   // controle generico desliga se nao receber a luz do jogador: manda logo e repete
+  conectouEm = millis(); reenviosLuz = 0;
+  Ps3.setPlayer(jogador);
+  Serial.println("[CAM] controle conectado");
+}
 
 enum { B_X, B_O, B_QUAD, B_TRI, B_L1, B_R1, B_ESQ, B_DIR, B_CIMA, B_BAIXO, B_START, B_SELECT, B_PS, B_L3, B_R3, B_L2, B_R2 };
 
@@ -84,7 +92,7 @@ void cuidaComandos() {
     if (c != '\n') { if (c >= 32 && c < 127 && n < sizeof(lin) - 1) lin[n++] = c; else if (c != '\r') n = 0; continue; }
     lin[n] = 0; n = 0;
     bool lig = iniciou && Ps3.isConnected();
-    if (lin[0] == 'P' && lig) { int p = atoi(lin + 1); if (p >= 1 && p <= 4) Ps3.setPlayer(p); }
+    if (lin[0] == 'P') { int p = atoi(lin + 1); if (p >= 1 && p <= 4) { jogador = p; if (lig) Ps3.setPlayer(p); } }
     else if (lin[0] == 'V' && lig) { int f = 0, ms = 0; if (sscanf(lin + 1, "%d,%d", &f, &ms) == 2) Ps3.setRumble(constrain(f, 0, 100), constrain(ms, 50, 3000)); }
     else if (lin[0] == 'M') {
       String m = String(lin + 1); m.trim(); m.toLowerCase();
@@ -103,6 +111,7 @@ void setup() {
   Ponte.begin(115200, SERIAL_8N1, PINO_RX, PINO_TX);
   pinMode(PINO_RX, INPUT_PULLUP);           // fio de volta solto nao gera lixo
   { Preferences p; p.begin("ps3", true); String m = p.getString("mac", MAC_PADRAO); p.end(); m.toLowerCase(); if (macValido(m)) mac = m; }
+  Ps3.attachOnConnect(aoConectar);
   iniciou = Ps3.begin(mac.c_str());
   uint8_t m[6]; esp_read_mac(m, ESP_MAC_BT);
   Serial.printf("[CAM] receptor do controle de PS3: Bluetooth %s, endereco pedido %s, endereco REAL %02x:%02x:%02x:%02x:%02x:%02x\n",
@@ -118,7 +127,8 @@ void loop() {
   if (agora - ultQuadro >= 20) { ultQuadro = agora; mandaQuadro(); }
   if (agora - ultMac >= 2000) { ultMac = agora; Ponte.print("\n#MAC " + mac + "\n"); }
   bool lig = iniciou && Ps3.isConnected();
-  if (lig != estava) { estava = lig; Serial.println(lig ? "[CAM] controle conectado" : "[CAM] controle desconectado"); }
+  if (lig != estava) { estava = lig; if (!lig) Serial.println("[CAM] controle desconectado"); }
+  if (lig && reenviosLuz < 2 && agora - conectouEm > 700UL * (reenviosLuz + 1)) { Ps3.setPlayer(jogador); reenviosLuz++; }
   // aceso = conectado | pisca devagar = esperando o controle | pisca rapido = o Bluetooth nao ligou
   digitalWrite(PINO_LED, lig ? LOW : ((agora / (iniciou ? 700 : 100)) % 2 ? LOW : HIGH));
   if (!lig && agora - ultAviso > 10000) {
