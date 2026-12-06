@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.5.0';
+const VERSAO = '1.5.1';
 const OTA_PADRAO = 'https://api.tenclass.net/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -33,7 +33,7 @@ function tankGet(caminho) {
 
 // ---------------------------------------------------------------- ajustes
 const cfg = Object.assign({ tq: '192.168.4.1', ota: OTA_PADRAO, wake: 'Olá', cont: true, distMin: 40, velSegue: 55, camInv: false, camCabeca: true, camLiga: false, boca: false, autoConecta: true, sempreOuve: true,
-  olhoCor: '#38BDF8', coresEmo: false, olhoTam: 100, piscaSeg: 4, curiosidade: 70, alcance: 60, seguirRosto: true }, JSON.parse(localStorage.getItem('cfg') || '{}'));
+  olhoCor: '#38BDF8', coresEmo: false, olhoTam: 100, piscaSeg: 4, curiosidade: 70, alcance: 60, seguirRosto: true, filtroRuido: false, bipe: true }, JSON.parse(localStorage.getItem('cfg') || '{}'));
 if (cfg.ota === 'https://api.tenclass.com/xiaozhi/ota/') cfg.ota = OTA_PADRAO;   // endereco errado das versoes 1.0.x
 window.cfg = cfg;
 function salvaCfg() { localStorage.setItem('cfg', JSON.stringify(cfg)); }
@@ -106,7 +106,10 @@ function corOlho(emo) {
   if (emo === 'dormindo') return cor(cfg.olhoCor, 0.6);
   return cfg.olhoCor;
 }
+let ultQuadro = 0;
 function desenha(t) {
+  if (t - ultQuadro < 30) { requestAnimationFrame(desenha); return; }   // ~30 quadros/s: sobra processador para o audio
+  ultQuadro = t;
   const { W, H, s, cx } = geometria(), A = rosto.atual, B = rosto.alvo, agora = Date.now();
   if (rosto.ate && agora > rosto.ate) { rosto.ate = 0; mostra(pet.humor()); }
   for (let i = 0; i < A.length; i++) A[i] += (B[i] - A[i]) * 0.18;
@@ -382,7 +385,7 @@ const audioSaida = {
   ctx: null, dec: null, sr: 24000, prox: 0, ts: 0, an: null, buf: null, fontes: new Set(), pendentes: 0,
   inicia() {
     if (!this.ctx) {
-      this.ctx = new AudioContext();
+      try { this.ctx = new AudioContext({ latencyHint: 'playback' }); } catch (e) { this.ctx = new AudioContext(); }
       this.ganho = this.ctx.createGain(); this.an = this.ctx.createAnalyser(); this.an.fftSize = 512;
       this.ganho.connect(this.an); this.an.connect(this.ctx.destination);
       this.buf = new Float32Array(512);
@@ -412,7 +415,7 @@ const audioSaida = {
     const b = this.ctx.createBuffer(1, n, sr); b.copyToChannel(pcm, 0);
     const f = this.ctx.createBufferSource(); f.buffer = b; f.connect(this.ganho);
     const agora = this.ctx.currentTime;
-    if (this.prox < agora + 0.03) this.prox = agora + 0.08;   // pequena folga contra engasgos
+    if (this.prox < agora + 0.03) this.prox = agora + 0.3;    // comeco de frase (ou atraso da rede): junta 0,3 s antes de tocar, para nao engasgar
     f.start(this.prox); this.prox += b.duration;
     this.fontes.add(f); f.onended = () => { this.fontes.delete(f); if (!this.fontes.size) aoTerminarFala(); };
   },
@@ -436,7 +439,7 @@ const mic = {
   ctx: null, enc: null, ts: 0, envia: false,
   async inicia() {
     if (this.ctx) return;
-    const st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    const st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: !!cfg.filtroRuido, autoGainControl: true, channelCount: 1 } });
     try { NV.altoFalante && NV.altoFalante(); } catch (e) {}
     let ctx;
     try { ctx = new AudioContext({ sampleRate: 16000 }); } catch (e) { ctx = new AudioContext(); }
@@ -453,7 +456,7 @@ const mic = {
       },
       error: e => log('erro no codificador', String(e)),
     });
-    this.enc.configure({ codec: 'opus', sampleRate: 16000, numberOfChannels: 1, bitrate: 24000, opus: { frameDuration: 60000, complexity: 5 } });
+    this.enc.configure({ codec: 'opus', sampleRate: 16000, numberOfChannels: 1, bitrate: 32000, opus: { frameDuration: 60000, complexity: 8 } });
     no.port.onmessage = ev => {
       const pcm = ev.data;
       let m = 0; for (let i = 0; i < pcm.length; i += 8) m = Math.max(m, Math.abs(pcm[i]));
@@ -590,6 +593,15 @@ function agendaReconexao() {
   log('reconectando em ' + Math.round(ms / 1000) + ' s');
   reconT = setTimeout(() => { if (estado === 'parado' && !usuarioParou && !pet.dormindo) comeca(); }, ms);
 }
+// bipe curtinho: "pode falar"
+function bipeOuvir() {
+  try {
+    audioSaida.inicia(); const c = audioSaida.ctx, t0 = c.currentTime, o = c.createOscillator(), v = c.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(880, t0); o.frequency.setValueAtTime(1320, t0 + 0.07);
+    v.gain.setValueAtTime(0.0001, t0); v.gain.exponentialRampToValueAtTime(0.08, t0 + 0.02); v.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.16);
+    o.connect(v); v.connect(c.destination); o.start(t0); o.stop(t0 + 0.2);
+  } catch (e) {}
+}
 async function comeca() {
   clearTimeout(reconT);
   vaiPara('conectando');
@@ -614,6 +626,7 @@ function aoAbrir() {
 }
 function comecaOuvir() {
   msg({ type: 'listen', state: 'start', mode: cfg.cont ? 'auto' : 'manual' });
+  if (cfg.bipe) bipeOuvir();
   vaiPara('ouvindo');
 }
 function aoTerminarFala() {
@@ -878,7 +891,7 @@ window.addEventListener('visao-pronta', () => { if (cfg.camLiga) visao.liga().th
 $('bAbre').onclick = () => NV.abreControle('http://' + cfg.tq + '/');
 $('gear').onclick = () => {
   $('iTq').value = cfg.tq; $('iOta').value = cfg.ota; $('iWake').value = cfg.wake; $('iCont').checked = cfg.cont;
-  $('iDist').value = cfg.distMin; $('iVel').value = cfg.velSegue; $('iInv').checked = cfg.camInv; $('iCab').checked = cfg.camCabeca; $('iBoca').checked = cfg.boca; $('iAuto').checked = cfg.autoConecta; $('iSempre').checked = cfg.sempreOuve;
+  $('iDist').value = cfg.distMin; $('iVel').value = cfg.velSegue; $('iInv').checked = cfg.camInv; $('iCab').checked = cfg.camCabeca; $('iBoca').checked = cfg.boca; $('iAuto').checked = cfg.autoConecta; $('iSempre').checked = cfg.sempreOuve; $('iFiltro').checked = cfg.filtroRuido; $('iBipe').checked = cfg.bipe;
   carregaOlhosCfg();
   $('vDist').textContent = cfg.distMin + ' cm'; $('vVel').textContent = cfg.velSegue + '%';
   $('idTxt').textContent = 'ID deste celular no XiaoZhi: ' + ids.mac + ' · app ' + VERSAO;
@@ -892,7 +905,8 @@ $('cfgOk').onclick = () => {
   if (ota !== cfg.ota) { wsUrl = ''; }
   cfg.tq = $('iTq').value.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '') || '192.168.4.1';
   cfg.ota = ota; cfg.wake = $('iWake').value.trim(); cfg.cont = $('iCont').checked;
-  cfg.distMin = +$('iDist').value; cfg.velSegue = +$('iVel').value; cfg.camInv = $('iInv').checked; cfg.camCabeca = $('iCab').checked; cfg.boca = $('iBoca').checked; cfg.autoConecta = $('iAuto').checked; cfg.sempreOuve = $('iSempre').checked;
+  cfg.distMin = +$('iDist').value; cfg.velSegue = +$('iVel').value; cfg.camInv = $('iInv').checked; cfg.camCabeca = $('iCab').checked; cfg.boca = $('iBoca').checked; cfg.autoConecta = $('iAuto').checked; cfg.sempreOuve = $('iSempre').checked; cfg.bipe = $('iBipe').checked;
+  if (cfg.filtroRuido !== $('iFiltro').checked) { cfg.filtroRuido = $('iFiltro').checked; balao('Feche e abra o app para mudar o filtro'); }
   salvaOlhosCfg();
   salvaCfg(); fechaCfg(); testaTanque();
 };

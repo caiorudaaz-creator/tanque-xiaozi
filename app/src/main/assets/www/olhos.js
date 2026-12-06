@@ -28,7 +28,7 @@ function desenhaOlhos(g, cx, cy, s, o) {
   const voz = Math.min(1, (o.nivel || 0) * 3);
   g.save();
   g.translate(cx, cy); g.rotate(o.inclina || 0); g.translate(-cx, -cy);
-  g.shadowColor = o.cor; g.shadowBlur = s * 0.045; g.fillStyle = o.cor;
+  g.shadowColor = o.cor; g.shadowBlur = s * 0.03; g.fillStyle = o.cor;
   for (const lado of [-1, 1]) {
     let w = tam * P[0], h = tam * P[1] * (1 + voz * 0.12);
     if (emo === 'amor') { const k = 1 + Math.sin(t / 160) * 0.08; w *= k; h *= k; }
