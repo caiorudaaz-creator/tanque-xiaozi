@@ -44,6 +44,13 @@ Legenda: ✅ feito · 🚧 fazendo · ⏳ na fila
   - Normalmente no meio, piscando, com micro-movimentos bem pequenos. Curioso (XiaoZhi pensando, coisa nova na câmera, explorando, vigiando, sozinho) olha em volta, inclusive nas diagonais, e aperta um pouquinho os olhos. O olho do lado para onde olha fica um pouco maior.
   - Acompanha o tanque: olha para o lado da curva assim que o comando sai (controle na tela, outro celular, voz, manobras, brincadeiras) e também pelo que o tanque informa (controle PS3 e modos automáticos). Dando ré, olha para baixo.
 
+- Seguir inteligente (pessoa ou coisa) ✅ 1.17.0
+  - Guarda a posição e a velocidade do alvo na imagem e mira um pouco à frente.
+  - Esteiras giram para manter o alvo no meio; o pescoço sobe e desce para manter na vertical; anda ou recua pela distância (sensor) ou pelo tamanho na imagem.
+  - Se o pescoço chegou no limite ou o alvo ficou grande demais, recua para caber na câmera; alvo quase saindo pelo lado: só gira.
+  - Perdeu o alvo: estima para onde foi (lado e se subiu ou desceu), vira e ajusta o pescoço para lá; não achando, dá uma volta de 360° devagar em passinhos (conta pela bússola do celular; sem bússola, pelo tempo) e para assim que vê o alvo. Só se completar a volta sem achar, avisa com a voz. Achando de novo, fala "Achei!".
+  - Os olhos acompanham o alvo e, na busca, olham para o lado e a altura estimados.
+
 ## Ideias futuras (ainda não aprovadas)
 Corrida, batalha, pega-pega, adivinhação, quiz, modo noturno, personalidades.
 

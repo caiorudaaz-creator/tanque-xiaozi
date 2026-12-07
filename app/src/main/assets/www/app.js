@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.16.0';
+const VERSAO = '1.17.0';
 const OTA_PADRAO = 'https://api.tenclass.net/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -222,6 +222,9 @@ function olhaComandoJa(c) {
   tqOlhar.x = x; tqOlhar.v = v; tqOlhar.ate = Date.now() + (c.startsWith('/man?') ? 1800 : 600);
 }
 window.olhaComando = olhaComando;
+window.tqOlharBusca = (lado, vert) => {   // seguindo e perdeu o alvo: os olhos procuram para o lado e a altura estimados
+  try { tqOlhar.x = (cfg.curvaInv ? 1 : -1) * lado * 0.85; tqOlhar.v = vert > 0 ? -0.6 : vert < 0 ? 0.5 : 0; tqOlhar.ate = Date.now() + 500; } catch (e) { }
+};
 // movimento pequeno do tanque quando esta curioso: vira a cabeca ou da uma viradinha pro lado que esta olhando
 let ultEspia = 0;
 async function tanqueEspia(l) {
