@@ -94,8 +94,12 @@ function tocaMusica(m, lento = 1, aoBater, fora) {
     timers.push(setTimeout(() => { if (!B.ativo && !fora) return; nota(f, 0, d * ms / 1000 * 0.95, lento > 1 ? 0.12 : 0.2, lento > 1 ? 'sine' : 'triangle'); aoBater && aoBater(i, f); }, t));
     t += d * ms;
   }
-  return { fim: t, para: () => timers.forEach(clearTimeout) };
+  const h = { fim: t, para: () => { timers.forEach(clearTimeout); musicasTocando.delete(h); } };
+  musicasTocando.add(h); setTimeout(() => musicasTocando.delete(h), t + 100);
+  return h;
 }
+const musicasTocando = new Set();
+B.paraMusicas = () => { for (const h of [...musicasTocando]) h.para(); };
 let fotos = [];   // [{id, nome, img}]
 
 const ATIV = {
@@ -384,7 +388,7 @@ function aoRiso() {
   festa(4);
 }
 // ------------------------------------------------------------ baba eletronica: olha e segue o bebe de longe e avisa quando ele acorda
-let babaT = 0, babaCfg = null, quietoDesde = 0, dormindoBebe = false, mexeu = 0;
+let ultBrusco = 0, babaT = 0, babaCfg = null, quietoDesde = 0, dormindoBebe = false, mexeu = 0;
 B.baba = async on => {
   clearInterval(babaT);
   if (!on) {
@@ -402,12 +406,19 @@ B.baba = async on => {
   window.avisaPais && avisaPais('Babá eletrônica ligada: estou olhando o bebê');
   babaT = setInterval(() => {
     if (!B.babaOn) return;
-    const mov = visao.movimento || 0;
+    const mov = visao.movimento || 0, trk = visao.rastreio || {};
     if (mov > 0.05) mexeu++; else mexeu = Math.max(0, mexeu - 1);
+    // movimento brusco (com o tanque parado, para nao confundir com o giro dele): avisa na hora
+    const brusco = !trk.virando && trk.fase === 'segue' && (Math.abs(trk.vx || 0) > 0.9 || Math.abs(trk.vy || 0) > 0.9 || mov > 0.18);
+    if (brusco && Date.now() - ultBrusco > 20000) {
+      ultBrusco = Date.now(); window.reage && reage('surpresa', 2000, false); window.balao && balao('Opa! Movimento forte! 👀', 4000);
+      window.falaX && falaX('Opa! Movimento forte!', { balao: false }); window.avisaPais && avisaPais('Movimento brusco perto do bebê', visao.foto(640, 0.7));
+      window.appLog && appLog('babá: movimento brusco (vx ' + (trk.vx || 0).toFixed(2) + ', mov ' + mov.toFixed(2) + ')');
+    }
     if (mov < 0.02) { if (!dormindoBebe && Date.now() - quietoDesde > 180000) { dormindoBebe = true; window.avisaPais && avisaPais('O bebê dormiu 😴'); } }
     else quietoDesde = Date.now();
     if (dormindoBebe && mexeu >= 3) { dormindoBebe = false; mexeu = 0; quietoDesde = Date.now(); window.avisaPais && avisaPais('O bebê acordou! 👶', visao.foto(640, 0.7)); }
-  }, 1500);
+  }, 500);
   return 'babá eletrônica ligada';
 };
 B.musicas = () => Object.keys(MUSICAS);

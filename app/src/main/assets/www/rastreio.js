@@ -66,6 +66,47 @@ R.aprende = function (video, cx, cy, w, h, nome) {
   ref = 0; ref = media(X, Y, W, Hh) || 0.01;
   return true;
 };
+// "segue esse objeto" sem o detector saber o que e: acha a mancha de cor que se destaca no meio da imagem
+// (cores que estao no centro e quase nao aparecem em volta) e usa o contorno dela como caixa do objeto.
+// Assim nao gruda no movel ou na parede que esta atras do objeto.
+R.aprendeCentro = function (video) {
+  leQuadro(video);
+  const CX = LW / 2, CY = LH / 2, cw = LW * 0.18, ch = LH * 0.22;
+  const dentro = contagem(CX, CY, cw, ch), fora = contagem(CX, CY, cw * 3.2, ch * 3.2);
+  let nd = 0, nf = 0; const anel = new Float32Array(NB);
+  for (let i = 0; i < NB; i++) { anel[i] = Math.max(0, fora[i] - dentro[i]); nd += dentro[i]; nf += anel[i]; }
+  const w = new Float32Array(NB); let mx = 0;
+  for (let i = 0; i < NB; i++) {
+    const po = dentro[i] / Math.max(1, nd), pf = anel[i] / Math.max(1, nf);
+    w[i] = po > 0.03 ? lim01((po / Math.max(0.002, pf) - 2) / 6) * Math.sqrt(po) : 0; if (w[i] > mx) mx = w[i];
+  }
+  let caixa = null;
+  if (mx > 0) {
+    const lim = mx * 0.6, marca = new Uint8Array(LW * LH);
+    // semente: o pixel mais forte perto do centro
+    let sem = -1, sw = 0;
+    for (let y = Math.round(CY - ch / 2); y <= Math.round(CY + ch / 2); y++) for (let x = Math.round(CX - cw / 2); x <= Math.round(CX + cw / 2); x++) {
+      const b = bins[y * LW + x]; if (b >= 0 && w[b] > sw) { sw = w[b]; sem = y * LW + x; }
+    }
+    if (sem >= 0 && sw >= lim) {
+      const fila = [sem]; marca[sem] = 1; let x0 = LW, x1 = 0, y0 = LH, y1 = 0, n = 0;
+      while (fila.length && n < LW * LH * 0.5) {
+        const k = fila.pop(), x = k % LW, y = (k / LW) | 0; n++;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= LW || ny >= LH) continue;
+          const kk = ny * LW + nx; if (marca[kk]) continue; marca[kk] = 1;
+          const b = bins[kk]; if (b >= 0 && w[b] >= lim) fila.push(kk);
+        }
+      }
+      const bw = (x1 - x0 + 1) / LW, bh = (y1 - y0 + 1) / LH;
+      if (n >= 12 && bw < 0.6 && bh < 0.7) caixa = { cx: (x0 + x1 + 1) / 2 / LW, cy: (y0 + y1 + 1) / 2 / LH, w: bw, h: bh };
+    }
+  }
+  if (!caixa) caixa = { cx: 0.5, cy: 0.5, w: 0.2, h: 0.24 };
+  R.aprende(video, caixa.cx, caixa.cy, Math.max(0.06, caixa.w), Math.max(0.06, caixa.h), null);
+  return caixa;
+};
 R.esquece = () => { R.ativo = false; modelo = peso = null; };
 function media(cx, cy, w, h) {                            // peso medio das cores dentro da janela
   let s = 0, n = 0;

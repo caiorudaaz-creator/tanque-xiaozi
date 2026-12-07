@@ -58,10 +58,10 @@ function humor() {
   if (sozinho > cfg.carenteMin) {
     pet.alegria = lim(pet.alegria - 0.3);
     if (!A.carente) { A.carente = true; log('ficou carente'); }
-    if (agora - ultAcao > 90000) {
+    if (agora - ultAcao > (cfg.puxaConversa ? 90000 : 600000)) {   // quieto: so de vez em quando, sem som e sem chamar para brincar
       ultAcao = agora;
-      reage('triste', 2000); som('triste');
-      balao(sorteia(['Cadê todo mundo? 🥺', 'Tô sozinho…', 'Alguém quer brincar?', 'Ei! Tem alguém aí?']), 3000);
+      reage('triste', 2000);
+      if (cfg.puxaConversa) { som('triste'); balao(sorteia(['Cadê todo mundo? 🥺', 'Tô sozinho…', 'Alguém quer brincar?', 'Ei! Tem alguém aí?']), 3000); }
       // calmo: so os olhos procuram (o tanque nao sai girando sozinho)
       window.ficaCurioso && ficaCurioso(4000);
     }
@@ -118,14 +118,15 @@ function placarPpt(txt) {
 async function esperaFala() { await espera(400); for (let i = 0; i < 80 && (estado === 'falando' || Date.now() < vozLocalAte); i++) await espera(100); }
 const JOGOS = {
   async ppt(j) {
-    let eu = 0, voce = 0;
+    let eu = 0, voce = 0, semResposta = 0;
     falaX(FR_PPT.comeca, { balao: false }); reage('feliz', 2000); await esperaFala();
     for (let r = 1; r <= 5 && j.vivo; r++) {
       placarPpt('Você ' + voce + ' × ' + eu + ' Eu');
       falaX(FR_PPT.conta, { balao: false }); reage('curioso', 4000);
       const escolha = await new Promise(res => { pptEspera = res; setTimeout(() => { if (pptEspera === res) { pptEspera = null; res(null); } }, 12000); });
       if (!j.vivo) break;
-      if (!escolha) { falaX(FR_PPT.demorou, { balao: false }); await esperaFala(); r--; if (r < -2) break; continue; }
+      if (!escolha) { semResposta++; if (semResposta >= 2) { falaX('Tudo bem, a gente joga depois!', { balao: false }); break; } falaX(FR_PPT.demorou, { balao: false }); await esperaFala(); r--; continue; }
+      semResposta = 0;
       const minha = ['pedra', 'papel', 'tesoura'][Math.floor(Math.random() * 3)];
       placarPpt('Você ' + PPT[escolha] + '  ×  ' + PPT[minha] + ' Eu');
       await espera(700);
@@ -228,7 +229,7 @@ A.joga = function (nome) {
   log('brincadeira:', nome);
   const p = JOGOS[nome](j).then(r => { if (A.jogo === j) A.jogo = null; pet.ganha('alegria', 15); pet.ganha('energia', -6); diario('brincou de ' + nome + ': ' + r); return r; })
     .catch(e => { if (A.jogo === j) A.jogo = null; return 'a brincadeira deu erro: ' + (e.message || e); });
-  if (nome !== 'ppt') p.then(r => puxaConversa('(A brincadeira terminou: ' + r + '. Comente o resultado com a criança, animado, numa frase.)', true));
+  if (nome !== 'ppt') p.then(r => puxaConversa('(A brincadeira terminou: ' + r + '. Comente o resultado com a criança, animado, numa frase.)', 'pedido'));
   return Promise.resolve('começou a brincadeira ' + nome + '. Explique as regras rapidinho numa frase. O app cuida do resto e avisa quando acabar.');
 };
 
@@ -288,7 +289,7 @@ function caminha() {
   if (conversando() || !tanqueLivre() || Date.now() - ultCaminha < 10 * 60000) return;
   log('bateria do tanque', bat + '%: pede para ir pra caminha (so vai se mandarem)');
   ultCaminha = Date.now();
-  puxaConversa('(A bateria do tanque está em ' + bat + '%. Avise que está cansado e pergunte se pode ir para a caminha. Se mandarem, use self.bichinho.cuidar com acao=ir_pra_caminha.)', true) || falaX('Minha bateria está fraquinha.', { balao: false });
+  puxaConversa('(A bateria do tanque está em ' + bat + '%. Avise que está cansado e pergunte se pode ir para a caminha. Se mandarem, use self.bichinho.cuidar com acao=ir_pra_caminha.)', 'pedido') || falaX('Minha bateria está fraquinha.', { balao: false });
 }
 
 // ------------------------------------------------------------ guarda noturno: dormindo, vigia a camera
@@ -485,21 +486,24 @@ A.explora = async on => {
   A.modoT = setInterval(() => {
     if (A.modo !== 'explora' || !window.visao) return;
     if (Date.now() - ultComentario > 25000 && (visao.objetos.length || visao.rostos.length || visao.corpos.length)) {
-      if (puxaConversa('(Você está explorando a casa sozinho com o tanque. A câmera vê: ' + visao.descreve() + ' Comente o que achou numa frase curta e curiosa.)', true)) ultComentario = Date.now();
+      if (puxaConversa('(Você está explorando a casa sozinho com o tanque. A câmera vê: ' + visao.descreve() + ' Comente o que achou numa frase curta e curiosa.)', 'pedido')) ultComentario = Date.now();
     }
     if (Date.now() - ultComentario > 180000) A.explora(false);    // 3 min sem nada: cansa
   }, 3000);
   return 'explorando';
 };
 // ---- MUSICA: toca uma musica e danca no ritmo
+let musicaT = [];
+A.paraMusica = () => { musicaT.forEach(clearTimeout); musicaT = []; if (window.bebe && bebe.paraMusicas) bebe.paraMusicas(); };
 A.musica = () => {
   if (!window.bebe || !bebe.toca) return 'sem músicas';
+  A.paraMusica();
   falaX(FR_MODOS.musica, { balao: false }); reage('rindo', 2500);
-  setTimeout(() => {
+  musicaT.push(setTimeout(() => {
     let lado = 1;
-    const m = bebe.toca(null, i => { rosto.pulo = 0.7; if (i % 4 === 0 && tanqueLivreParaJogo()) { lado = -lado; anda(45 * lado, 0, 250); } });
-    setTimeout(() => { if (tanqueLivreParaJogo()) tankGet('/man?v=4').catch(() => {}); falaX(FR_MODOS.gostou, { balao: false }); }, m.fim + 400);
-  }, 2500);
+    const m = bebe.toca(null, i => { rosto.pulo = 0.7; if (i % 4 === 0 && tanqueLivreParaJogo()) { lado = -lado; anda(30 * lado, 0, 250); } });
+    musicaT.push(setTimeout(() => { musicaT = []; falaX(FR_MODOS.gostou, { balao: false }); }, m.fim + 400));
+  }, 2500));
   return 'tocando música';
 };
 // ---- DANCAR COM PALMAS: cada palma = um passinho
@@ -528,7 +532,7 @@ A.estudo = tipo => {
   const t = { tabuada: 'Comece um treino de tabuada com a criança: pergunte uma conta de cada vez (ex.: quanto é 7 vezes 8?), espere a resposta, diga se acertou com carinho e explique se errou. Faça 10 contas e no fim diga quantas acertou.',
     perguntas: 'Comece um jogo de perguntas de escola para criança (ciências, português, geografia, animais): uma pergunta por vez, espere a resposta, explique a resposta certa numa frase. Faça 8 perguntas e diga o placar.',
     ler: 'Peça para a criança mostrar para a câmera o texto ou a lição. Quando ela mostrar, use self.camera.take_photo com a pergunta "leia o texto da foto" e leia em voz alta devagar; depois ajude a entender.' }[tipo] || '';
-  setTimeout(() => { if (!puxaConversa('(' + t + ')', true)) msg({ type: 'listen', state: 'detect', text: '(' + t + ')' }); }, 2500);
+  setTimeout(() => { if (!puxaConversa('(' + t + ')', 'pedido')) msg({ type: 'listen', state: 'detect', text: '(' + t + ')' }); }, 2500);
   return 'estudo: ' + tipo;
 };
 // ---- ROTINA: previsao do tempo (Open-Meteo, sem chave) para o bom dia

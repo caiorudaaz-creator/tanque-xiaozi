@@ -68,6 +68,17 @@ Legenda: ✅ feito · 🚧 fazendo · ⏳ na fila
   - Busca quando perde o alvo mais devagar.
   - Placa principal: velocidade do usuário (/vel), L1/L2/R1/R2 e setas novos; os fios do ESP32-CAM continuam os mesmos (pinos 16/17). O ESP32-CAM não muda.
 
+- Calmo, uma coisa por vez e visão contínua ✅ 1.20.0 (só o app; a placa não muda)
+  - Uma atividade por vez: começar outra (voz, menu ou XiaoZhi) encerra a anterior com tudo dela (timers, música, movimento, seguir).
+  - Parar (L2, "para", parar do XiaoZhi ou do menu) encerra tudo: brincadeira, estudo, dança, música, fala e movimento. L2 também sai do modo bebê.
+  - Quieto por padrão: não convida para brincar, não comenta sozinho o que vê, não pede comida. Só fala quando falam com ele ou quando algo pedido termina. (Ajustes > Falar sozinho liga de volta.)
+  - A IA não fica presa repetindo: a mesma função duas vezes em 20 s não repete, e a terceira chamada da mesma função em 30 s é barrada.
+  - Pedra, papel e tesoura sem resposta termina sozinho (antes ficava em loop).
+  - Câmera: o vídeo fica na página (o Android parava de atualizar e só o primeiro quadro aparecia); 480x360 a 15 quadros/s; cada foto para a IA é um quadro novo; se a câmera travar ele para o tanque e reabre a câmera.
+  - Visão sem travar: depois de um modelo pesado (objetos, gestos) espera 3x o tempo que ele levou; o rastreador e os rostos rodam em todo quadro (~15/s). Gestos só com alguém na frente.
+  - Seguir: o "giro corrigido sozinho" podia ficar invertido e fazer ele girar sem parar; foi removido (Ajustes tem a opção manual). Vira e procura em passinhos com pausa para a câmera olhar. "Segue esse objeto" acha a mancha de cor que se destaca no meio (não gruda no móvel atrás). Pessoa: segue pelo corpo ou por uma parte dele.
+  - Babá: ~1 m, só gira para manter a pessoa no meio, não roda procurando e avisa movimento brusco (voz, tela e página do tanque).
+
 ## Ideias futuras (ainda não aprovadas)
 Corrida, batalha, pega-pega, adivinhação, quiz, modo noturno, personalidades.
 

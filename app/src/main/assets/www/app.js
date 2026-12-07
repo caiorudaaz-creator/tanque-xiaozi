@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.19.0';
+const VERSAO = '1.20.0';
 const OTA_PADRAO = 'https://api.tenclass.net/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -59,6 +59,7 @@ const cfg = Object.assign({ vel: 50, tq: '192.168.4.1', ota: OTA_PADRAO, wake: '
   olhoCor: '#38BDF8', coresEmo: false, olhoTam: 100, piscaSeg: 4, curiosidade: 80, alcance: 80, seguirRosto: true, filtroRuido: false, bipe: true, curvaInv: false, iaOlhos: true, tanqueCurioso: true, vozNativa: true, eco: false, achaTq: true, objetos: true, pessoas: true, puxaConversa: true, autonomo: true, carenteMin: 10, rotina: true, horaDormir: 21.5, horaAcordar: 7, caminha: true, corCaminha: 'verde', batCaminha: 25, guarda: false, fotoSorriso: true, danca: true, bebeNome: '', bebeMin: 10, bebeDist: 40, bebeVolume: 70, bebeMexe: true, bebeCabeca: true }, JSON.parse(localStorage.getItem('cfg') || '{}'));
 if (cfg.ota === 'https://api.tenclass.com/xiaozhi/ota/') cfg.ota = OTA_PADRAO;   // endereco errado das versoes 1.0.x
 if (cfg.calmoV !== 1) { cfg.calmoV = 1; cfg.tanqueCurioso = false; cfg.danca = false; }   // calmo por padrao: o tanque so se mexe com motivo ou pedido
+if ((cfg.calmoV2 | 0) < 1) { cfg.calmoV2 = 1; cfg.giroInv = false; cfg.puxaConversa = false; }   // 1.20: o giro 'corrigido sozinho' podia ficar invertido (girava sem parar); quieto por padrao
 if (cfg.olhosV !== 2) { cfg.olhosV = 2; cfg.curiosidade = 80; cfg.alcance = 80; cfg.coresEmo = false; cfg.olhoCor = cfg.olhoCor || '#38BDF8'; }
 window.cfg = cfg;
 function salvaCfg() { localStorage.setItem('cfg', JSON.stringify(cfg)); }
@@ -864,8 +865,8 @@ async function tiraFoto(pergunta, ctx) {
   if (!visao.ligada) { await visao.liga(); atualizaBotoesCam(); await espera(1200); }
   const v = (ctx && ctx.vision && ctx.vision.url) ? ctx.vision : visaoIA;
   reage('curioso', 2500); olhaPara(0, 0, 2000); som('oi');
-  const jpg = visao.foto(640, 0.8);
-  if (!jpg) throw new Error('a câmera ainda não tem imagem');
+  const jpg = await visao.fotoNova(640, 0.8);   // sempre um quadro novo (nunca uma foto velha)
+  if (!jpg) throw new Error('a câmera não está mandando imagem agora');
   if (!v || !v.url || !NV.httpFoto) {
     log('sem servidor de visão: respondendo com o que reconheço no celular');
     return visao.descreve() + ' (descrição feita pelo celular, sem foto)';
@@ -924,11 +925,23 @@ async function mcp(p) {
     const nm = prm.name, ar = prm.arguments || {};
     const kv = nm === 'self.app' ? 'app:' + ar.acao : nm === 'self.tanque.parar' ? 'parar' : /^self\.tanque\.(andar|modo|manobra|seguir_pessoa)$/.test(nm) ? 'tanque' : '';
     if (kv && ultCmdVoz.k === kv && Date.now() - ultCmdVoz.t < 8000 && ar.ligar !== false) return responde(id, extra({ content: [{ type: 'text', text: 'já estou fazendo isso (entendi pelo comando de voz)' }], isError: false }));
+    // anti-repeticao: a IA as vezes chama a mesma funcao varias vezes seguidas (ficava "preso" na camera ou na brincadeira)
+    const agF = Date.now(), chF = nm + JSON.stringify(ar);
+    chamadasF = chamadasF.filter(c => agF - c.t < 30000);
+    if (!/^self\.(tanque\.(parar|estado)|audio_speaker)/.test(nm) && !(nm === 'self.app' && /parar/.test(ar.acao || ''))) {
+      const igual = chamadasF.filter(c => c.k === chF).pop(), mesmas = chamadasF.filter(c => c.n === nm).length;
+      const nao = t => { log('ferramenta repetida (ignorada):', nm); return responde(id, extra({ content: [{ type: 'text', text: t }], isError: false })); };
+      if (igual && agF - igual.t < 20000) return nao('Você acabou de fazer isso' + (igual.r ? ' (resultado: ' + String(igual.r).slice(0, 300) + ')' : '') + '. Não repita; continue a conversa.');
+      if (mesmas >= 2) return nao('Essa função já foi usada ' + mesmas + ' vezes agora. Não chame de novo; responda com o que já sabe.');
+    }
+    const regF = { k: chF, n: nm, t: agF, r: '' }; chamadasF.push(regF);
     const MEXE = { 'self.tanque.andar': 'ia', 'self.tanque.modo': 'ia', 'self.tanque.manobra': 'ia', 'self.tanque.seguir_pessoa': 'seguir', 'self.tanque.mapa': 'ia', 'self.tanque.parar': 'parar' };
-    if (MEXE[prm.name] && !(prm.name === 'self.tanque.mapa' && (prm.arguments || {}).acao !== 'ir_livre')) assumeMovimento(MEXE[prm.name]);
+    if (MEXE[nm] === 'parar') pararTudo('XiaoZhi', true, { semFala: true });
+    else if (MEXE[nm] && !(nm === 'self.tanque.mapa' && ar.acao !== 'ir_livre')) { comecaAtividade('ia:' + nm.slice(5)); assumeMovimento(MEXE[nm]); }
     try {
       const caps = prm._meta && prm._meta['io.modelcontextprotocol/clientCapabilities'];
       const r = await f.run(prm.arguments || {}, { vision: caps && caps.extensions && caps.extensions['me.xiaozhi/vision'] });
+      regF.r = typeof r === 'string' ? r : JSON.stringify(r);
       return responde(id, extra({ content: [{ type: 'text', text: typeof r === 'string' ? r : JSON.stringify(r) }], isError: false }));
     } catch (e) {
       log('ferramenta falhou', String(e.message || e));
@@ -970,7 +983,7 @@ function olhosIA(a) {
 }
 
 // ---------------------------------------------------------------- comandos do tanque (rotas HTTP do firmware v4)
-let movendo = 0, vivoTimer = 0;
+let movendo = 0, gerMov = 0, vivoTimer = 0;   // movendo = quantos estao usando o tanque agora; gerMov = geracao (comando novo cancela o anterior)
 function confere(j) {
   if (j && j.p === 1) throw new Error('O botão PARAR do app de controle está ligado. Peça para soltar o PARAR primeiro.');
   return j;
@@ -980,12 +993,12 @@ async function andar(a) {
   const v = Math.max(20, Math.min(100, a.velocidade | 0 || 60));
   const xy = { frente: [0, v], tras: [0, -v], esquerda: [-v, 0], direita: [v, 0] }[a.direcao];
   if (!xy) throw new Error('direção inválida');
-  const meu = ++movendo; paraVivo(); if (window.visao) visao.para();
+  const meu = ++gerMov; paraVivo(); if (window.visao) visao.para();
   confere(await tankGet('/j?x=' + xy[0] + '&y=' + xy[1]));
   const fim = Date.now() + seg * 1000;
-  while (Date.now() < fim && movendo === meu) {   // o firmware para sozinho se ficar 0,6 s sem comando
+  while (Date.now() < fim && gerMov === meu) {   // o firmware para sozinho se ficar 0,6 s sem comando
     await espera(150);
-    if (movendo !== meu) break;
+    if (gerMov !== meu) break;
     await tankGet('/j?x=' + xy[0] + '&y=' + xy[1]).catch(() => {});
   }
   await tankGet('/j?x=0&y=0').catch(() => {});
@@ -993,7 +1006,7 @@ async function andar(a) {
   return 'andei ' + a.direcao + ' por ' + seg + ' s' + (j && j.s && j.d > 0 ? '; obstáculo a ' + Math.round(j.d) + ' cm' : '');
 }
 async function parar() {
-  movendo++; paraVivo(); if (window.visao) visao.para();
+  gerMov++; paraVivo(); if (window.visao) visao.para();
   await tankGet('/voz?c=para');
   await tankGet('/j?x=0&y=0');
   return 'parei';
@@ -1008,7 +1021,7 @@ function mantemVivo() {
 function paraVivo() { clearInterval(vivoTimer); vivoTimer = 0; }
 async function modo(nome) {
   const v = MODOS[nome]; if (v === undefined) throw new Error('modo inválido');
-  movendo++; if (window.visao) visao.para();
+  gerMov++; if (window.visao) visao.para();
   const j = confere(await tankGet('/m?v=' + v));
   if (v) mantemVivo(); else paraVivo();
   if (j.a) return 'o tanque avisou: ' + j.a;
@@ -1016,7 +1029,7 @@ async function modo(nome) {
 }
 async function manobra(nome) {
   const v = MANOBRAS[nome]; if (v === undefined) throw new Error('manobra inválida');
-  movendo++; if (window.visao) visao.para();
+  gerMov++; if (window.visao) visao.para();
   confere(await tankGet('/man?v=' + v));
   mantemVivo();
   return 'fazendo ' + nome.replace(/_/g, ' ');
@@ -1147,7 +1160,7 @@ $('vozLimpa').onclick = () => { const n = NV.vozEsquece ? NV.vozEsquece() : 0; $
 // ---------------------------------------------------------------- um so dono do movimento
 // Cada comando novo (voz, IA, menu, controle) cancela o que estava mexendo o tanque antes. Nada se mexe sozinho.
 function assumeMovimento(fonte) {
-  clearInterval(andandoT); movendo++; paraVivo();
+  clearInterval(andandoT); gerMov++; paraVivo();
   if (window.aprende) aprende.paraDanca();
   if (fonte !== 'seguir' && window.visao && visao.seguindo) visao.para();
   const A = window.autonomia;
@@ -1156,9 +1169,42 @@ function assumeMovimento(fonte) {
   atualizaBotoesCam();
 }
 window.assumeMovimento = assumeMovimento;
-// parada de emergencia (L2 do controle, "para"): corta tudo na hora
-function pararTudo(motivo, semNota) {
+// ---- UMA ATIVIDADE POR VEZ: comecar uma encerra a anterior (timers, lacos, movimento, musica); parar encerra tudo
+const ATV = window.atividade = { nome: '', desde: 0, llm: false };
+function encerraAtividade(motivo) {
+  if (window.aprende) aprende.paraDanca();
+  const A = window.autonomia;
+  if (A) { if (A.jogo) A.joga('parar'); if (A.modo && A.paraModo) A.paraModo(); if (A.paraMusica) A.paraMusica(); }
+  if (window.bebe && bebe.babaOn) bebe.baba(false);
+  if (window.visao && visao.seguindo) visao.para();
+  clearInterval(andandoT); gerMov++; paraVivo();
+  const p = document.getElementById('pptTela'); if (p) p.style.display = 'none';
+  if (ATV.nome) log('atividade encerrada:', ATV.nome, motivo || '');
+  ATV.nome = ''; ATV.llm = false;
+  try { atualizaBotoesCam(); } catch (e) { }
+}
+function comecaAtividade(nome, llm) {
+  if (ATV.nome) encerraAtividade('começou ' + nome);
+  ATV.nome = nome; ATV.desde = Date.now(); ATV.llm = !!llm;
+  log('atividade:', nome);
+}
+window.encerraAtividade = encerraAtividade; window.comecaAtividade = comecaAtividade;
+function calaJa() {   // corta a fala na hora (XiaoZhi, voz guardada e fila)
+  filaVoz.length = 0; vozLocalAte = 0;
+  try { if (estado === 'falando') msg({ type: 'abort', reason: 'wake_word_detected' }); } catch (e) { }
+  try { audioSaida.para(); } catch (e) { }
+  try { NV.vozPara && NV.vozPara(); } catch (e) { }
+}
+// parada de emergencia (L2 do controle, "para", ferramenta parar): corta tudo na hora
+// o: { semFala: nao corta a fala (a propria IA pediu), bebe: tambem sai do modo bebe (L2) }
+function pararTudo(motivo, semNota, o = {}) {
   if (window.aprende) { aprende.paraDanca(); if (!semNota) aprende.nota(-1, 'parar ' + (motivo || '')); }   // parar no meio da danca = reprovou
+  const eraIA = ATV.llm;
+  encerraAtividade('parada: ' + (motivo || ''));
+  if (window.autonomia && autonomia.jogo) autonomia.joga('parar');
+  if (o.bebe && window.bebe && bebe.ativo) bebe.sai();
+  if (!o.semFala) calaJa();
+  if (eraIA && !o.semFala) setTimeout(() => { try { msg({ type: 'listen', state: 'detect', text: '(Mandaram parar. Encerre a atividade de agora: não faça mais perguntas nem continue a brincadeira. Diga só: Tá bom, parei!)' }); } catch (e) { } }, 300);
   assumeMovimento('parar');
   paradaAte = Date.now() + 1500;
   for (const u of ['/j?x=0&y=0', '/m?v=0', '/voz?c=para']) { const id = N.seq++; N.tank[id] = () => {}; NV.tank(id, 'http://' + cfg.tq + u); }
@@ -1191,11 +1237,11 @@ const CMD_VOZ = [
   [/\b(bab[aá] eletr[oô]nica|modo bab[aá]|cuida d[oa] beb[eê])(?=$|[\s,.!?])/, () => { menuFaz('baba', true, true); }, 'app:baba'],
 ];
 window.FRASES_JOGOS = (window.FRASES_JOGOS || []).concat(['Tá bom! Vou seguir isso!', 'Vou atrás de você!', 'Parei!', 'Tô indo!', 'Uhuu, girando!', 'Voltando!', 'Andando!', 'Virando pra direita!', 'Virando pra esquerda!']);
-let ultCmdVoz = { k: '', t: 0 };   // o XiaoZhi tambem ouve a frase e pode pedir a mesma coisa pela ferramenta: nao repete
+let ultCmdVoz = { k: '', t: 0 }, chamadasF = [];   // o XiaoZhi tambem ouve a frase e pode pedir a mesma coisa pela ferramenta: nao repete
 function comandoVoz(txt) {
   const t = String(txt || '').toLowerCase();
   if (!t || t.length > 60 || (window.bebe && bebe.ativo)) return false;    // frases longas sao conversa, nao comando
-  for (const [re, f, k] of CMD_VOZ) if (re.test(t)) { log('comando de voz:', t); ultCmdVoz = { k, t: Date.now() }; f(t); return true; }
+  for (const [re, f, k] of CMD_VOZ) if (re.test(t)) { log('comando de voz:', t); ultCmdVoz = { k, t: Date.now() }; if (k === 'tanque' || k === 'app:danca') comecaAtividade(k); f(t); return true; }
   return false;
 }
 // ---------------------------------------------------------------- recados e lembretes
@@ -1224,11 +1270,11 @@ setInterval(() => {   // lembretes com hora marcada
   guardaRecados(l.filter(r => !agora.includes(r)));
   for (const r of agora) {
     reage('surpresa', 2500); som('oi');
-    if (!puxaConversa('(É hora do lembrete' + (r.para ? ' para ' + r.para : '') + ': "' + r.texto + '". Avise agora, numa frase curta e animada.)', true)) falaX('Lembrete: ' + r.texto);
+    if (!puxaConversa('(É hora do lembrete' + (r.para ? ' para ' + r.para : '') + ': "' + r.texto + '". Avise agora, numa frase curta e animada.)', 'pedido')) falaX('Lembrete: ' + r.texto);
   }
 }, 30000);
-function puxaConversa(texto, forca) {
-  if (!cfg.puxaConversa || pet.dormindo) return false;
+function puxaConversa(texto, forca) {   // forca 'pedido' = resultado de algo que pediram (vale mesmo no modo quieto)
+  if ((!cfg.puxaConversa && forca !== 'pedido') || pet.dormindo) return false;
   if (!ws.aberto || estado !== 'ouvindo') return false;           // so quando esta esperando alguem falar
   if (window.autonomia && autonomia.jogo && !/brincadeira terminou/.test(texto)) return false;   // no meio da brincadeira, nao
   if (Date.now() - ultPuxa < (forca ? 15000 : 45000)) return false;
@@ -1324,7 +1370,7 @@ window.aoVerObjetos = aoVerObjetos; window.aoReconhecer = aoReconhecer;
 window.addEventListener('visao-pronta', () => { if (cfg.camLiga) visao.liga().then(atualizaBotoesCam); });
 function abreAjustes() {
   $('iTq').value = cfg.tq; $('iOta').value = cfg.ota; $('iWake').value = cfg.wake; $('iCont').checked = cfg.cont;
-  $('iDist').value = cfg.distMin; $('iVel').value = cfg.velSegue; $('iInv').checked = cfg.camInv; $('iCab').checked = cfg.camCabeca; $('iBoca').checked = cfg.boca; $('iAuto').checked = cfg.autoConecta; $('iSempre').checked = cfg.sempreOuve; $('iFiltro').checked = cfg.filtroRuido; $('iBipe').checked = cfg.bipe; $('iAcha').checked = cfg.achaTq; $('iVozN').checked = cfg.vozNativa; $('iEco').checked = cfg.eco; $('iObj').checked = cfg.objetos; $('iPes').checked = cfg.pessoas; $('iPuxa').checked = cfg.puxaConversa; listaPessoas();
+  $('iDist').value = cfg.distMin; $('iVel').value = cfg.velSegue; $('iInv').checked = cfg.camInv; $('iCab').checked = cfg.camCabeca; $('iBoca').checked = cfg.boca; $('iAuto').checked = cfg.autoConecta; $('iSempre').checked = cfg.sempreOuve; $('iFiltro').checked = cfg.filtroRuido; $('iBipe').checked = cfg.bipe; $('iAcha').checked = cfg.achaTq; $('iVozN').checked = cfg.vozNativa; $('iEco').checked = cfg.eco; $('iObj').checked = cfg.objetos; $('iPes').checked = cfg.pessoas; $('iPuxa').checked = cfg.puxaConversa; $('iGiroInv').checked = !!cfg.giroInv; listaPessoas();
   $('iAuton').checked = cfg.autonomo; $('iCar').value = cfg.carenteMin; $('vCar').textContent = cfg.carenteMin + ' min'; $('iRot').checked = cfg.rotina;
   $('iDorme').value = hhmm(cfg.horaDormir); $('iAcorda').value = hhmm(cfg.horaAcordar); $('iCidade').value = cfg.cidade || ''; $('iDesp').checked = cfg.despertar !== false;
   $('iCam2').checked = cfg.caminha; $('iCorC').value = cfg.corCaminha; $('iBatC').value = cfg.batCaminha; $('vBatC').textContent = cfg.batCaminha + '%';
@@ -1346,7 +1392,7 @@ $('cfgOk').onclick = () => {
   if (ota !== cfg.ota) { wsUrl = ''; }
   cfg.tq = $('iTq').value.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '') || '192.168.4.1';
   cfg.ota = ota; cfg.wake = $('iWake').value.trim(); cfg.cont = $('iCont').checked;
-  cfg.distMin = +$('iDist').value; cfg.velSegue = +$('iVel').value; cfg.camInv = $('iInv').checked; cfg.camCabeca = $('iCab').checked; cfg.boca = $('iBoca').checked; cfg.autoConecta = $('iAuto').checked; cfg.sempreOuve = $('iSempre').checked; cfg.bipe = $('iBipe').checked; cfg.achaTq = $('iAcha').checked; cfg.objetos = $('iObj').checked; cfg.pessoas = $('iPes').checked; cfg.puxaConversa = $('iPuxa').checked;
+  cfg.distMin = +$('iDist').value; cfg.velSegue = +$('iVel').value; cfg.camInv = $('iInv').checked; cfg.camCabeca = $('iCab').checked; cfg.boca = $('iBoca').checked; cfg.autoConecta = $('iAuto').checked; cfg.sempreOuve = $('iSempre').checked; cfg.bipe = $('iBipe').checked; cfg.achaTq = $('iAcha').checked; cfg.objetos = $('iObj').checked; cfg.pessoas = $('iPes').checked; cfg.puxaConversa = $('iPuxa').checked; cfg.giroInv = $('iGiroInv').checked;
   cfg.autonomo = $('iAuton').checked; cfg.carenteMin = +$('iCar').value; cfg.rotina = $('iRot').checked;
   cfg.caminha = $('iCam2').checked; cfg.corCaminha = $('iCorC').value; cfg.batCaminha = +$('iBatC').value;
   leBebeCfg();
@@ -1612,7 +1658,7 @@ function botaoPad(e) {
     return;
   }
   if (e === 'falar') micToca();
-  else if (e === 'parar') { pararTudo('L2 do controle'); reage('surpresa', 1200, false); balao('PAREI ✋'); }   // a placa ja parou na hora
+  else if (e === 'parar') { pararTudo('L2 do controle', false, { bebe: true }); reage('surpresa', 1200, false); balao('PAREI ✋'); }   // a placa ja parou na hora
   else if (e === 'ouvir') ouvirAgora();
   else if (e === 'aprova') { if (window.aprende) aprende.nota(+1, 'seta direita'); }
   else if (e === 'reprova') { if (window.aprende) { if (aprende.dancando()) aprende.paraDanca(); aprende.nota(-1, 'seta esquerda'); } }

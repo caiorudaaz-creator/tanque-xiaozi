@@ -38,19 +38,19 @@ const MENU = [
       if (!window.visao) return 'câmera indisponível';
       if (!visao.ligada) { await visao.liga(); atualizaBotoesCam(); await espera(1500); }
       const d = visao.descreve();
-      if (!puxaConversa('(A criança quer saber o que você está vendo. A câmera vê: ' + d + ' Conte de um jeito divertido, dizendo o nome e a cor das coisas, e pergunte se ela quer mostrar outra coisa.)', true)) balao('👀 ' + d, 5000);
+      if (!puxaConversa('(A criança quer saber o que você está vendo. A câmera vê: ' + d + ' Conte de um jeito divertido, dizendo o nome e a cor das coisas, e pergunte se ela quer mostrar outra coisa.)', 'pedido')) balao('👀 ' + d, 5000);
       return d;
     } },
   // ---- Casa
   { g: 'Casa', id: 'previsao', ic: '☀️', nome: 'Previsão do tempo', voz: 'tempo de hoje', faz: async () => {
       const t = A().previsao ? await A().previsao() : '';
       if (!t) { falaX('Coloca a cidade nos Ajustes que eu te conto o tempo!'); return 'não sei a cidade: peça para colocarem a cidade nos Ajustes'; }
-      if (!puxaConversa('(' + t + ' Conte a previsão para a família de um jeito animado, numa ou duas frases.)', true)) balao(t, 6000);
+      if (!puxaConversa('(' + t + ' Conte a previsão para a família de um jeito animado, numa ou duas frases.)', 'pedido')) balao(t, 6000);
       return t;
     } },
   { g: 'Casa', id: 'recados', ic: '📝', nome: 'Recados e lembretes', semVoz: 'self.recados', faz: () => {
       const r = ferramentaRecado({ acao: 'listar' });
-      if (!puxaConversa('(Pediram para ver os recados. ' + (/nenhum/.test(r) ? 'Não tem nenhum recado. Explique que é só falar, por exemplo: "manda um recado para a mamãe" ou "me lembra às 5 horas de tomar remédio".' : 'Recados guardados: ' + r + '. Leia os recados.') + ')', true)) balao(r, 6000);
+      if (!puxaConversa('(Pediram para ver os recados. ' + (/nenhum/.test(r) ? 'Não tem nenhum recado. Explique que é só falar, por exemplo: "manda um recado para a mamãe" ou "me lembra às 5 horas de tomar remédio".' : 'Recados guardados: ' + r + '. Leia os recados.') + ')', 'pedido')) balao(r, 6000);
       return r;
     } },
   { g: 'Casa', id: 'dormir', ic: '🌙', nome: 'Dormir / acordar', semVoz: 'self.bichinho.cuidar', faz: () => pet.dormindo ? pet.acorda(false) : pet.dorme(), ativo: () => pet.dormindo },
@@ -77,7 +77,15 @@ async function menuFaz(id, ligar, porVoz) {
   if (window.pet && pet.dormindo && !['dormir', 'ajustes', 'menu', 'fechar', 'controle', 'camera', 'parar', 'vigia', 'baba'].includes(id)) pet.acorda(false);
   log('menu:', id, ligar === undefined ? '' : ligar);
   const MEXE = { ppt: 'jogo', estatua: 'jogo', esconde: 'jogo', pega: 'jogo', musica: 'jogo', palmas: 'palmas', danca: 'danca', parar_brincadeira: 'parar', baba: 'baba', vigia: 'vigia', explorar: 'explora', caminha: 'ia', segue: 'seguir', parar: 'parar', bebe: 'bebe' };
-  if (MEXE[id] && !(m.ativo && m.ativo() && ligar === undefined)) assumeMovimento(MEXE[id]);   // comando novo: o anterior para
+  // uma atividade por vez: comecar uma encerra a anterior; desligar encerra; parar para tudo
+  const UTIL = ['menu', 'ajustes', 'fechar', 'camera', 'controle', 'foto', 'comida', 'previsao', 'recados', 'dormir', 'o_que_ve'];
+  const desligando = ligar === false || (m.liga && ligar === undefined && m.ativo && m.ativo()) || (id === 'bebe' && B().ativo);
+  if (id === 'parar' || id === 'parar_brincadeira') { pararTudo('menu', true); return 'parei tudo'; }
+  if (!UTIL.includes(id)) {
+    if (desligando) { if (window.atividade && atividade.nome === id) encerraAtividade('desligou ' + id); }
+    else comecaAtividade(id, ['tabuada', 'perguntas', 'ler'].includes(id));
+  }
+  if (MEXE[id] && !desligando) assumeMovimento(MEXE[id]);   // comando novo: o anterior para
   if (window.aprende && m.g !== 'Dirigir' && m.g) aprende.registra('menu:' + id, m.nome);   // a nota (setas, "gostei") vale para isso
   let r;
   try {

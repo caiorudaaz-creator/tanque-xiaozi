@@ -33,14 +33,20 @@ let objDet = null, ultObj = 0, poseDet = null, poseCarregando = false, ultPose =
 let video, det, rodando = false, ultFrame = -1, travado = null;
 const pv = document.getElementById('cam'), pg = pv.getContext('2d');
 
+// resolucao e FPS baixos de proposito: tudo roda no celular, sem travar (o rastreador usa 160x120)
+const PEDE_CAM = { video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 360 }, frameRate: { ideal: 15, max: 20 } }, audio: false };
 V.liga = function () {
   if (V.ligada) return Promise.resolve(true);
   if (V.ligando) return V.ligando;
   V.ligando = (async () => {
     try {
-      const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+      const st = await navigator.mediaDevices.getUserMedia(PEDE_CAM);
       video = document.createElement('video');
       video.muted = true; video.playsInline = true; video.srcObject = st;
+      // o video fica NA pagina (quase invisivel): fora da pagina o Android pode parar de atualizar os quadros (so o primeiro aparecia)
+      video.style.cssText = 'position:fixed;left:0;top:0;width:4px;height:3px;opacity:0.02;pointer-events:none;z-index:0';
+      document.body.appendChild(video);
+      seguraQuadros(video);
       await video.play();
       const base = new URL('mp/wasm', location.href).href;
       const fs = visionFs = await FilesetResolver.forVisionTasks(base);
@@ -51,7 +57,7 @@ V.liga = function () {
         objDet = await ObjectDetector.createFromOptions(fs, { baseOptions: { modelAssetPath: new URL('mp/objetos.tflite', location.href).href, delegate: 'CPU' },
           runningMode: 'VIDEO', scoreThreshold: 0.45, maxResults: 6 });
       } catch (e) { window.appLog && appLog('detector de objetos falhou: ' + (e.message || e)); }
-      V.ligada = true; pv.classList.add('vis');
+      V.ligada = true; ultQuadroEm = Date.now(); pv.classList.add('vis');
       window.appLog && appLog('câmera ligada ' + video.videoWidth + 'x' + video.videoHeight);
       if (!rodando) { rodando = true; laco(); }
       return true;
@@ -63,9 +69,54 @@ V.liga = function () {
   return V.ligando;
 };
 
+// quadros de verdade: requestVideoFrameCallback avisa cada quadro novo que a camera entrega (o relogio do video
+// anda mesmo com a camera travada, entao nao serve para saber se a imagem mudou)
+const TEM_RVFC = typeof HTMLVideoElement !== 'undefined' && 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
+let nReal = 0, quadroNovo = false;
+function seguraQuadros(v) {
+  if (!TEM_RVFC || v.__rvfc) return; v.__rvfc = true;
+  const cb = () => { nReal++; quadroNovo = true; ultQuadroEm = Date.now(); v.requestVideoFrameCallback(cb); };
+  v.requestVideoFrameCallback(cb);
+}
+// camera travada (o Android as vezes para de mandar quadros): reabre so o video, sem recarregar os modelos
+let ultQuadroEm = 0, reabrindo = null;
+V.reabre = function () {
+  if (reabrindo || !V.ligada) return reabrindo || Promise.resolve(false);
+  reabrindo = (async () => {
+    window.appLog && appLog('câmera sem quadro novo: reabrindo o vídeo');
+    try { if (video.srcObject) video.srcObject.getTracks().forEach(t => t.stop()); } catch (e) { }
+    try {
+      const st = await navigator.mediaDevices.getUserMedia(PEDE_CAM);
+      video.srcObject = st; await video.play(); ultQuadroEm = Date.now(); seguraQuadros(video); V.reaberturas = (V.reaberturas || 0) + 1; return true;
+    } catch (e) { window.appLog && appLog('não consegui reabrir a câmera: ' + (e.message || e)); return false; }
+    finally { reabrindo = null; }
+  })();
+  return reabrindo;
+};
+let nQuadros = 0, fpsT = Date.now();
+setInterval(() => {
+  if (!V.ligada || V.ligando) return;
+  if (video && video.paused) video.play().catch(() => {});                       // o sistema pausou o video: volta a tocar
+  const agora = Date.now(); if (agora - fpsT >= 2000) { V.fps = Math.round(nQuadros * 10000 / (agora - fpsT)) / 10; nQuadros = 0; fpsT = agora; }
+  if (ultQuadroEm && agora - ultQuadroEm > 3000) V.reabre();
+}, 1000);
+// foto garantidamente nova: espera um quadro novo da camera (reabre se travou)
+V.fotoNova = async function (lado = 640, q = 0.8) {
+  if (!V.ligada || !video) return null;
+  for (let tentativa = 0; tentativa < 2; tentativa++) {
+    const marca = () => TEM_RVFC ? nReal : video.currentTime;
+    const t = marca(), ini = Date.now();
+    while (Date.now() - ini < 1500 && marca() === t) await new Promise(r => setTimeout(r, 50));
+    if (marca() !== t) return V.foto(lado, q);
+    await V.reabre();
+  }
+  return null;
+};
+V.quadroIdade = () => ultQuadroEm ? Date.now() - ultQuadroEm : 1e9;
+
 V.desliga = function () {
   V.para();
-  V.ligada = false; rodando = false; pv.classList.remove('vis');
+  V.ligada = false; rodando = false; ultQuadroEm = 0; pv.classList.remove('vis');
   if (video && video.srcObject) video.srcObject.getTracks().forEach(t => t.stop());
   V.rostos = []; V.alvo = null;
 };
@@ -74,18 +125,24 @@ V.desliga = function () {
 // Os modelos pesados rodam no mesmo processo da tela, do som e dos comandos do tanque. Para nada travar:
 // a cada volta roda o detector de rostos (leve) e NO MAXIMO UM modelo pesado (objetos, gestos, quem e quem ou pixels).
 // Seguindo uma coisa, o rastreador de cores (leve) acha o objeto em todo quadro e o detector so confirma de vez em quando.
-let ultPesado = 0;
+let ultPesado = 0, livreEm = 0;
+V.tempos = {};   // ms medios de cada etapa (para ver o que pesa)
+const mede = (k, t0) => { const d = performance.now() - t0; V.tempos[k] = Math.round(((V.tempos[k] || d) * 0.8 + d * 0.2) * 10) / 10; };
 function laco() {
   if (!rodando) return;
   setTimeout(laco, 66);
-  if (!det || video.readyState < 2 || video.currentTime === ultFrame) return;
-  ultFrame = video.currentTime;
+  if (!det || video.readyState < 2) return;
+  if (TEM_RVFC) { if (!quadroNovo) return; quadroNovo = false; }
+  else { if (video.currentTime === ultFrame) return; ultFrame = video.currentTime; ultQuadroEm = Date.now(); }
+  nQuadros++;
   const t0 = performance.now();
   const vw = video.videoWidth, vh = video.videoHeight, inv = window.cfg && cfg.camInv;
   const seguindoCoisa = V.seguindo && (V.segueObj || V.trava);
   if (!seguindoCoisa || (++laco.n % 3 === 0)) {
     let r;
+    const tf = performance.now();
     try { r = det.detectForVideo(video, performance.now()); } catch (e) { r = null; }
+    mede('rosto', tf);
     if (r) V.rostos = (r.detections || []).map(d => {
       const b = d.boundingBox;
       let x = (b.originX + b.width / 2) / vw;
@@ -93,19 +150,23 @@ function laco() {
       return { x, y: (b.originY + b.height / 2) / vh, w: b.width / vw, h: b.height / vh, bx: b.originX / vw, by: b.originY / vh };
     });
   }
-  if (R.ativo) try { R.passo(video); } catch (e) { }
+  if (R.ativo) { const tr = performance.now(); try { R.passo(video); } catch (e) { } mede('rastreio', tr); }
   const agora = performance.now();
-  // um pesado por vez, e so se esta volta ainda tem folga
-  if (agora - t0 < 40 && agora - ultPesado > 60) {
+  // um pesado por vez e com folga: depois de um modelo pesado, espera 3x o tempo que ele levou (no maximo ~25% do tempo
+  // ocupado), para o rastreador e o rosto rodarem em TODO quadro e nada travar
+  if (agora - t0 < 40 && agora >= livreEm) {
     const querObj = objDet && (!window.cfg || cfg.objetos !== false || V.seguindo);
-    const intObj = seguindoCoisa ? (R.ativo && R.ok ? 500 : 250) : V.seguindo ? 450 : 900;
-    if (querObj && agora - ultObj > intObj) { ultObj = agora; detectaObjetos(vw, vh, inv); ultPesado = performance.now(); }
-    else if (!V.seguindo && gestosLigado() && agora - ultPose > 300) { ultPose = agora; olhaPose(agora); ultPesado = performance.now(); }
-    else if (!seguindoCoisa && pessoasLigado() && agora - ultRec > 1500 && V.rostos.length) { reconhece(); ultPesado = performance.now(); }
-    else if (agora - ultPix > 300) { ultPix = agora; analisaPixels(); }
+    const intObj = seguindoCoisa ? (R.ativo && R.ok ? 1000 : 400) : V.seguindo ? (R.ativo && R.ok ? 900 : 450) : 1500;
+    let pesado = '';
+    if (querObj && agora - ultObj > intObj) { ultObj = agora; detectaObjetos(vw, vh, inv); pesado = 'objetos'; }
+    else if (!V.seguindo && V.rostos.length && gestosLigado() && agora - ultPose > 1500) { ultPose = agora; olhaPose(agora); pesado = 'pose'; }
+    else if (!seguindoCoisa && pessoasLigado() && agora - ultRec > 1500 && V.rostos.length) { reconhece(); pesado = 'quem'; }
+    else if (agora - ultPix > 300) { ultPix = agora; analisaPixels(); mede('pixels', agora); }
+    if (pesado) { const fim = performance.now(); mede(pesado, agora); ultPesado = fim; livreEm = fim + Math.max(60, (fim - agora) * 3); }
   }
   escolheAlvo();
   window.aoVerRostos && aoVerRostos(V);
+  mede('volta', t0);
 }
 laco.n = 0;
 function detectaObjetos(vw, vh, inv) {
@@ -462,7 +523,7 @@ V.segueEste = async function () {
   if (l.length) {
     const b = l.reduce((a, c) => (c.w * c.h) / (1 + Math.abs(c.cx - 0.5) * 3) > (a.w * a.h) / (1 + Math.abs(a.cx - 0.5) * 3) ? c : a);
     R.aprende(video, b.cx, b.cy, b.w, b.h, b.nome); nome = b.pt;
-  } else R.aprende(video, 0.5, 0.5, 0.28, 0.36, null);   // nao sei o nome: guardo o que esta no meio da imagem
+  } else R.aprendeCentro(video);   // nao sei o nome: guardo a mancha de cor que se destaca no meio (nao o fundo)
   V.segueObj = null; V.trava = true;
   comecaSeguir(); calib = { acc: 0, n: 0, ok: false };
   return nome ? 'seguindo: ' + nome + ' (guardei as cores dele)' : 'seguindo o que está no meio da câmera (guardei as cores)';
@@ -487,8 +548,13 @@ function atualizaRastro(a) {
 }
 function nomeAlvo() { return V.segueObj === 'caminha' ? 'minha caminha' : V.segueObj ? 'o ' + (PT[V.segueObj] || V.segueObj) : V.trava ? (R.nome ? 'o ' + (PT[R.nome] || R.nome) : 'o objeto') : 'você'; }
 function fala(txt) { if (window.bebe && (bebe.ativo || bebe.babaOn)) return; window.falaX ? falaX(txt) : window.balao && balao(txt); }
+const passinho = (agora, periodo, liga) => (agora - trk.pulsoIni) % periodo < liga;
 function passo() {
-  if (ocupadoTq) return;                                          // um comando por vez
+  if (ocupadoTq) return;
+  if (V.quadroIdade() > 400) {                                   // sem quadro novo da camera: nao anda as cegas
+    if (xCmd || yCmd) { xCmd = yCmd = 0; ocupadoTq = true; tankGet('/j?x=0&y=0').catch(() => {}).finally(() => { ocupadoTq = false; }); }
+    return;
+  }                                          // um comando por vez
   if (window.dirigindo && dirigindo()) return;                    // alguem esta dirigindo pelo controle
   const a = V.alvo, agora = Date.now(), cfg = window.cfg || {};
   let x = 0, y = 0, cabQuer = null;
@@ -504,16 +570,9 @@ function passo() {
     // esteiras: histerese (comeca a virar fora de 0,14; para dentro de 0,05)
     if (!trk.virando && Math.abs(ex) > 0.14) trk.virando = true;
     else if (trk.virando && Math.abs(ex) < 0.05) trk.virando = false;
-    if (trk.virando) x = Math.sign(ex) * Math.min(45, 12 + (Math.abs(ex) - 0.04) * 80);   // quanto mais longe do meio, mais rapido (devagar perto)
-    // aprende sozinho o lado certo do giro: virando, o alvo tem que ir para o meio; se ele foge, o lado esta trocado
-    if (!calib.ok && xCmd && exAnt !== null && Math.abs(ex) < 0.45) {
-      calib.acc += (ex - exAnt) * Math.sign(xCmd) * (cfg.giroInv ? -1 : 1); calib.n++;
-      if (calib.n >= 8) {
-        if (calib.acc > 0.12) { cfg.giroInv = !cfg.giroInv; window.salvaCfg && salvaCfg(); window.appLog && appLog('seguir: o giro estava ao contrário; corrigi sozinho'); }
-        if (calib.acc < -0.06 || calib.acc > 0.12) calib.ok = true;
-        calib.acc = 0; calib.n = 0;
-      }
-    }
+    // vira em passinhos: gira um pouco e para para a camera ver de novo (nada de girar sem olhar)
+    if (trk.virando) { if (!trk.pulsoIni) trk.pulsoIni = agora; x = passinho(agora, 650, Math.abs(ex) > 0.3 ? 300 : 220) ? Math.sign(ex) * Math.min(30, 14 + (Math.abs(ex) - 0.04) * 40) : 0; }
+    else trk.pulsoIni = 0;
     exAnt = ex;
     // pescoco: zona morta e passo proporcional
     if (cfg.camCabeca !== false) { if (Math.abs(ey) > 0.07) cabV = lim(cabV - ey * 20, 0, 100); cabQuer = cabV; }
@@ -541,7 +600,7 @@ function passo() {
     if (V.dist > 0 && V.dist < distMin && y > 0) y = 0;               // nunca avanca dentro da distancia minima
   } else if (trk.visto) {
     if (trk.fase === 'segue') {
-      trk.fase = 'procura'; trk.perdeuEm = agora; trk.virando = false; exAnt = null;
+      trk.fase = 'procura'; trk.perdeuEm = agora; trk.virando = false; exAnt = null; trk.pulsoIni = 0;
       const fx = trk.x + trk.vx * 0.5, fy = trk.y + trk.vy * 0.5;
       trk.lado = Math.abs(fx - 0.5) > 0.12 ? Math.sign(fx - 0.5) : (Math.sign(trk.vx) || 1);
       trk.vert = fy < 0.15 ? 1 : fy > 0.85 ? -1 : 0;
@@ -551,17 +610,19 @@ function passo() {
     if (trk.fase === 'procura') {
       if (t < 300) { /* espera um instante: pode ter sido so um quadro ruim */ }
       else if (t < 1700) {
-        x = trk.lado * 18;
+        if (!trk.pulsoIni) trk.pulsoIni = agora;
+        x = passinho(agora, 1100, 250) ? trk.lado * 18 : 0;       // passinho para o lado estimado e espera a camera
         if (trk.vert && cfg.camCabeca !== false) { cabV = lim(cabV + trk.vert * 3, 0, 100); cabQuer = cabV; }
         if (trk.w > 0.5) y = -20;
-      } else { trk.fase = 'busca'; trk.buscaIni = agora; trk.girou = 0; trk.rumoAnt = null; window.reage && reage('curioso', 2500, false); window.ficaCurioso && ficaCurioso(6000); }
+      } else { trk.fase = 'busca'; trk.buscaIni = agora; trk.pulsoIni = 0; trk.girou = 0; trk.rumoAnt = null; window.reage && reage('curioso', 2500, false); window.ficaCurioso && ficaCurioso(6000); }
     }
     if (trk.fase === 'busca') {
       const b = agora - trk.buscaIni, rb = window.rumoBussola ? rumoBussola() : null;
       if (rb != null) { if (trk.rumoAnt != null) trk.girou += Math.abs(((rb - trk.rumoAnt + 540) % 360) - 180); trk.rumoAnt = rb; }
       const deuVolta = rb != null ? trk.girou >= 350 : b > 55000;
       if (!deuVolta && b < 75000) {
-        x = (window.bebe && bebe.babaOn) ? 0 : trk.lado * 12;   // volta inteira bem devagar; na baba so olha (nao roda no quarto)
+        if (!trk.pulsoIni) trk.pulsoIni = agora;
+        x = (window.bebe && bebe.babaOn) ? 0 : passinho(agora, 1500, 220) ? trk.lado * 14 : 0;   // volta inteira em passinhos com pausa para olhar; na baba so olha
         if (cfg.camCabeca !== false) { cabV = trk.vert > 0 ? 68 : trk.vert < 0 ? 35 : 52; cabQuer = cabV; }
       } else if (!trk.avisou) {
         trk.avisou = true; trk.fase = 'perdido';
@@ -571,7 +632,7 @@ function passo() {
     }
   }
   // rampa: muda a velocidade aos poucos (sem tranco); parar e na hora
-  xCmd = x === 0 ? 0 : rampa(xCmd, x, 6); yCmd = y === 0 ? 0 : rampa(yCmd, y, 6);   // muda a velocidade aos poucos
+  xCmd = x === 0 ? 0 : (Math.sign(x) !== Math.sign(xCmd) ? x * 0.7 : rampa(xCmd, x, 6)); yCmd = y === 0 ? 0 : rampa(yCmd, y, 6);   // muda a velocidade aos poucos
   const parado = !xCmd && !yCmd;
   if ((trk.fase === 'procura' || trk.fase === 'busca') && window.tqOlharBusca) setTimeout(() => tqOlharBusca(trk.lado, trk.vert), 0);
   if (parado && agora - ultZero < 500) { mandaCab(cabQuer, agora); return; }   // parado: nao fica mandando comando
@@ -624,7 +685,8 @@ V.descreve = function () {
     if (novos) t += ' ' + novos + (novos === 1 ? ' pessoa que não conheço' : ' pessoas que não conheço') + ' (pergunte o nome e use self.pessoas.memoria para aprender).';
     if (recentes.some(p => p.feliz > 0.7)) t += ' Alguém está sorrindo.';
   }
-  if (V.objetos.length) t += ' Coisas que reconheço: ' + V.objetos.map(o => o.pt + ' ' + lado(o)).join('; ') + '.';
+  if (V.quadroIdade() > 3000) t += ' (A câmera parou de mandar imagem nova; estou reabrindo.)';
+  if (V.objetos.length && Date.now() - (V.ultObjetos || 0) < 2500) t += ' Coisas que reconheço: ' + V.objetos.map(o => o.pt + ' ' + lado(o)).join('; ') + '.';
   if (V.seguindo) t += V.segueObj ? ' Estou seguindo: ' + (PT[V.segueObj] || V.segueObj) + '.' : ' Estou seguindo a pessoa.';
   const cor = V.corCentro(); if (cor) t += ' A cor do que está bem no meio da câmera é ' + cor + '.';
   if (V.sensorOk && V.dist > 0) t += ' Sensor de distância: ' + Math.round(V.dist) + ' cm.';
