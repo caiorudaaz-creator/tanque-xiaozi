@@ -1,0 +1,296 @@
+// MAPA DA CASA (tudo no celular). Uma camada sempre ligada, por baixo de todos os modos:
+//  1) DESVIO: todo comando automatico para frente passa por aqui; perto de algo (sensor ou camera) diminui, para e
+//     procura o lado livre. O controle manual nao e filtrado (a placa ja para sozinha perto de obstaculo).
+//  2) ONDE ESTA: rumo pelo giroscopio do celular (sem giroscopio, pela odometria da camera) + quanto andou (tempo x
+//     velocidade, que ele mede sozinho pelo sensor). Quando reconhece um comodo ensinado pela imagem, se corrige.
+//  3) COMODOS: "aqui e o quarto" grava o lugar (gira e guarda como ele e visto de 8 lados) e o caminho desde o ultimo
+//     lugar ensinado. "vai para o quarto" acha onde esta, planeja pelos caminhos gravados e vai, desviando.
+(() => {
+const M = window.mapa = { x: 0, y: 0, ok: false, lugar: '', navegando: false, passeando: false };
+const esp = ms => new Promise(r => setTimeout(r, ms));
+const lim = (v, a, b) => Math.max(a, Math.min(b, v));
+const difAng = (a, b) => ((a - b + 540) % 360) - 180;
+const cfg = window.cfg;
+if (cfg.navCmS === undefined) cfg.navCmS = 22;          // cm/s com y=40 e velocidade 70% (ajusta sozinho pelo sensor)
+if (cfg.navY === undefined) cfg.navY = 30;              // passear/ir: o mais devagar; a placa multiplica pela velocidade do R1/R2
+const fVel = () => (cfg.vel || 70) / 70;                 // R1/R2 (salvo na placa) muda a velocidade de verdade
+if (cfg.giroSinal === undefined) cfg.giroSinal = 0;     // sinal do giroscopio (descobre sozinho pela camera)
+
+// ------------------------------------------------------------ rumo: giroscopio (eixo da gravidade) ou camera
+let tsAnt = 0, rumoG = 0, temGiro = false, gU = [0, 1, 0], corrS = 0, rumoV = 0, fluxoAnt = null;
+window.addEventListener('devicemotion', e => {
+  const g = e.accelerationIncludingGravity;
+  if (g && g.x != null) { const n = Math.hypot(g.x, g.y, g.z); if (n > 6) gU = [gU[0] * 0.9 + g.x / n * 0.1, gU[1] * 0.9 + g.y / n * 0.1, gU[2] * 0.9 + g.z / n * 0.1]; }
+  const r = e.rotationRate; if (!r || r.alpha == null) return;
+  const ts = e.timeStamp || performance.now(), dt = tsAnt ? Math.min(0.1, (ts - tsAnt) / 1000) : 0.016; tsAnt = ts;   // tempo real entre leituras
+  const yaw = r.beta * gU[0] + r.gamma * gU[1] + r.alpha * gU[2];          // giro em volta do eixo vertical (graus/s)
+  if (Math.abs(yaw) > 0.4) temGiro = true;
+  if (Math.abs(yaw) > 0.3) rumoG += yaw * dt;                               // ignora o ruido parado
+  // descobre o sinal: girando, a imagem anda para o lado contrario do giro (camera)
+  if (window.visao && Math.abs(visao.fluxo || 0) > 0.004 && Math.abs(yaw) > 8) { corrS += Math.sign(-visao.fluxo) * Math.sign(yaw); if (Math.abs(corrS) > 15) { cfg.giroSinal = Math.sign(corrS); corrS = 0; } }
+});
+setInterval(() => {   // sem giroscopio: rumo pela odometria da camera (~62 graus de campo de visao)
+  if (!window.visao) return;
+  const f = visao.fluxoAcc || 0; if (fluxoAnt !== null) rumoV += -(f - fluxoAnt) * 62; fluxoAnt = f;
+}, 100);
+let offRumo = 0;
+M.rumoCru = () => temGiro && cfg.giroSinal ? cfg.giroSinal * rumoG : temGiro ? rumoG : rumoV;
+M.rumo = () => ((M.rumoCru() + offRumo) % 360 + 360) % 360;                // 0..360, cresce virando para a direita
+M.acertaRumo = h => { offRumo = h - M.rumoCru(); };
+
+// ------------------------------------------------------------ comandos que vao para o tanque (de qualquer modo)
+let cmd = { x: 0, y: 0, t: 0, manual: false }; M.sensor = { d: -1, s: 0, t: 0 };
+M.aoComando = (caminho, j) => {
+  const m = caminho.match(/^\/j\?x=(-?\d+)&y=(-?\d+)/);
+  if (m) cmd = { x: +m[1], y: +m[2], t: Date.now(), manual: /&m=1/.test(caminho) };
+  if (j && typeof j === 'object' && 'd' in j) M.sensor = { d: +j.d, s: +j.s, t: Date.now() };
+};
+// obstaculo na frente pela camera: coisa grande embaixo no meio da imagem
+function obstaculoCamera() {
+  const V = window.visao; if (!V || !V.ligada || Date.now() - (V.ultObjetos || 0) > 1500) return false;
+  const l = (V.objetos || []).concat(V.corpos || []);
+  return l.some(o => { const cx = o.cx !== undefined ? o.cx : o.x, w = o.w || 0, h = o.h || 0, base = (o.cy !== undefined ? o.cy : o.y) + h / 2;
+    if (V.seguindo && !V.segueObj && !V.trava && o.nome === 'person') return false;   // seguindo a pessoa: ela e o alvo
+    return base > 0.88 && w > 0.35 && Math.abs(cx - 0.5) < 0.3; });
+}
+const sensorOk = () => M.sensor.s && M.sensor.d > 0 && Date.now() - M.sensor.t < 1500;
+M.distFrente = () => sensorOk() ? M.sensor.d : 400;
+M.perto = () => (sensorOk() && M.sensor.d < (cfg.navPerto || 30)) || obstaculoCamera();
+// filtro de desvio: chamado pelo tankGet para todo /j automatico (devolve o caminho ajustado)
+M.filtra = caminho => {
+  if (cfg.desvio === false || /&m=1/.test(caminho)) return caminho;
+  const m = caminho.match(/^\/j\?x=(-?\d+)&y=(-?\d+)(.*)$/); if (!m || +m[2] <= 0) return caminho;
+  let y = +m[2];
+  if (M.perto()) { y = 0; M.bloqueado = Date.now(); }
+  else if (sensorOk() && M.sensor.d < 70) y = Math.round(y * lim((M.sensor.d - 30) / 40, 0.3, 1));   // chegando perto: devagar
+  return '/j?x=' + m[1] + '&y=' + y + m[3];
+};
+
+// ------------------------------------------------------------ onde esta: integra o que andou
+let ultInt = Date.now(), medeV = null;
+setInterval(() => {
+  const agora = Date.now(), dt = (agora - ultInt) / 1000; ultInt = agora;
+  if (agora - cmd.t > 600 || !cmd.y) { medeV = null; return; }               // a placa para sozinha 0,6 s sem comando
+  const v = cfg.navCmS * (cmd.y / 40) * fVel(), h = M.rumo() * Math.PI / 180;
+  M.x += v * dt * Math.sin(h); M.y += v * dt * Math.cos(h);
+  if (cmd.y > 0 && M.trilha) marcaTrilha();
+  // mede a velocidade de verdade: andando reto para frente na direcao de uma parede, a distancia diminui
+  if (cmd.y > 15 && !cmd.x && sensorOk() && M.sensor.d < 320 && M.sensor.d > 35) {
+    if (!medeV) medeV = { t: agora, d: M.sensor.d, h: M.rumo(), y: cmd.y };
+    else if (agora - medeV.t > 800) {
+      const vel = (medeV.d - M.sensor.d) / ((agora - medeV.t) / 1000);
+      if (vel > 3 && vel < 150 && Math.abs(difAng(M.rumo(), medeV.h)) < 4) { const k = (M.nMedidas = (M.nMedidas || 0) + 1) < 4 ? 0.6 : 0.3; cfg.navCmS = Math.round((cfg.navCmS * (1 - k) + vel * 40 / medeV.y / fVel() * k) * 10) / 10; salvaCfg(); }
+      medeV = null;
+    }
+  } else medeV = null;
+}, 100);
+
+// ------------------------------------------------------------ lugares e caminhos (guardados no celular)
+const CHAVE = 'mapaCasa';
+let casa; try { casa = JSON.parse(localStorage.getItem(CHAVE) || 'null'); } catch (e) { casa = null; }
+if (!casa || !casa.lugares) casa = { lugares: [], caminhos: [] };
+const salva = () => { try { localStorage.setItem(CHAVE, JSON.stringify(casa)); } catch (e) { log('mapa: não coube na memória'); } };
+const q8 = v => { const a = new Int8Array(v.length); for (let i = 0; i < v.length; i++) a[i] = lim(Math.round(v[i] * 400), -127, 127); return btoa(String.fromCharCode(...new Uint8Array(a.buffer))); };
+const dq = s => { const b = atob(s), a = new Int8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = (b.charCodeAt(i) << 24) >> 24; const f = new Float32Array(a.length); let n = 0; for (let i = 0; i < a.length; i++) { f[i] = a[i]; n += a[i] * a[i]; } n = Math.sqrt(n) || 1; for (let i = 0; i < a.length; i++) f[i] /= n; return f; };
+const cacheV = new Map(); const vetor = vw => { if (!cacheV.has(vw.e)) cacheV.set(vw.e, dq(vw.e)); return cacheV.get(vw.e); };
+const nomeOk = n => String(n || '').toLowerCase().replace(/^(o|a|os|as|no|na|pro|pra|para o|para a)\s+/, '').trim();
+M.acha = nome => { nome = nomeOk(nome); return casa.lugares.find(l => l.nome === nome) || casa.lugares.find(l => l.nome.includes(nome) || nome.includes(l.nome)); };
+M.lugares = () => casa.lugares.map(l => l.nome);
+
+// trilha desde o ultimo lugar ensinado (pontos a cada ~30 cm)
+M.trilha = null;
+function marcaTrilha() { const t = M.trilha, u = t.pts[t.pts.length - 1]; if (!u || Math.hypot(M.x - u[0], M.y - u[1]) > 30) t.pts.push([Math.round(M.x), Math.round(M.y)]); }
+
+let gerNav = 0;
+const vivo = g => g === gerNav;
+// gira ate o rumo pedido, em passinhos conferidos (aumenta a forca se nao girou)
+async function giraPara(alvo, g) {
+  let semMudar = 0;
+  for (let i = 0; i < 60 && vivo(g); i++) {
+    const err = difAng(alvo, M.rumo()); if (Math.abs(err) < 7) break;
+    const antes = M.rumo(), xLog = Math.sign(err) * Math.min(45, 14 + Math.abs(err) * 0.3) + Math.sign(err) * (cfg.giroForca || 0);
+    const fim = Date.now() + (Math.abs(err) > 40 ? 320 : 200);
+    while (Date.now() < fim && vivo(g)) { await tankGet('/j?x=' + Math.round(xLog * (cfg.giroInv ? -1 : 1)) + '&y=0').catch(() => {}); await esp(110); }
+    await tankGet('/j?x=0&y=0').catch(() => {}); await esp(350);
+    const mudou = difAng(M.rumo(), antes);
+    if (Math.abs(mudou) < 1.5) { if (++semMudar >= 2) { semMudar = 0; cfg.giroForca = Math.min(45, (cfg.giroForca || 0) + 4); salvaCfg(); } }
+    else { semMudar = 0; if (Math.sign(mudou) !== Math.sign(err) && Math.abs(mudou) > 4) { cfg.giroInv = !cfg.giroInv; salvaCfg(); log('mapa: lado do giro trocado; corrigi'); } }
+  }
+}
+// anda para frente um pouco (o filtro de desvio vale aqui); devolve false se encontrou obstaculo
+async function anda(ms, y, xLog, g) {
+  const fim = Date.now() + ms;
+  while (Date.now() < fim && vivo(g)) {
+    if (M.perto()) { await tankGet('/j?x=0&y=0').catch(() => {}); return false; }
+    await tankGet('/j?x=' + Math.round((xLog || 0) * (cfg.giroInv ? -1 : 1)) + '&y=' + y).catch(() => {});
+    await esp(120);
+  }
+  return true;
+}
+// desvio: olha para os dois lados (sensor), vai para o mais livre, depois volta ao rumo
+async function desvia(g) {
+  const h0 = M.rumo(); let melhor = null;
+  for (const lado of [-55, 55]) {
+    await giraPara((h0 + lado + 360) % 360, g); await esp(400);
+    const d = M.distFrente() - (obstaculoCamera() ? 200 : 0);
+    if (!melhor || d > melhor.d) melhor = { lado, d };
+  }
+  if (!vivo(g)) return false;
+  if (melhor.d < 40) {                                          // fechado dos dois lados: da re e tenta de novo
+    await giraPara(h0, g); const fim = Date.now() + 700;
+    while (Date.now() < fim && vivo(g)) { await tankGet('/j?x=0&y=-35').catch(() => {}); await esp(120); }
+    return false;
+  }
+  // contorna: sai de lado ~45 cm, volta ao rumo e passa pelo obstaculo (~70 cm), conferindo o sensor
+  const vel = Math.max(5, cfg.navCmS * cfg.navY / 40 * fVel());
+  await giraPara((h0 + melhor.lado + 360) % 360, g);
+  await anda(Math.max(900, 50 / vel * 1000), cfg.navY, 0, g);
+  await giraPara(h0, g);
+  if (!M.perto()) await anda(Math.max(1200, 80 / vel * 1000), cfg.navY, 0, g);
+  return true;
+}
+
+// reconhece onde esta pela imagem (compara com as vistas guardadas de cada lugar)
+M.ondeEstou = async function (girar) {
+  if (!casa.lugares.length) return null;
+  const vistas = [];
+  const olha = async () => { const e = await visao.assinatura(); if (e) vistas.push({ e, h: M.rumo() }); };
+  await olha();
+  if (girar) { const g = gerNav, h0 = M.rumo(); for (let k = 1; k < 4 && vivo(g); k++) { await giraPara((h0 + k * 90) % 360, g); await esp(300); await olha(); } }
+  let best = null, segundo = 0;
+  for (const l of casa.lugares) {
+    let bl = null;
+    for (const vw of l.vistas) for (const a of vistas) { const s = visao.parecido(a.e, vetor(vw)); if (!bl || s > bl.s) bl = { s, l, dh: difAng(vw.h, a.h) }; }
+    if (!bl) continue;
+    if (!best || bl.s > best.s) { segundo = best ? best.s : 0; best = bl; } else if (bl.s > segundo) segundo = bl.s;
+  }
+  if (!best || best.s < 0.6 || best.s - segundo < 0.03) return null;
+  // corrige a posicao e o rumo pelo lugar reconhecido
+  M.x = best.l.x; M.y = best.l.y; M.acertaRumo(M.rumo() + best.dh); M.ok = true; M.lugar = best.l.nome;
+  return { nome: best.l.nome, s: best.s };
+};
+
+// "aqui e o quarto": grava o lugar e o caminho desde o ultimo lugar
+M.ensina = async function (nome) {
+  nome = nomeOk(nome); if (!nome) return 'qual é o nome do lugar?';
+  if (!window.visao) return 'sem câmera';
+  const g = ++gerNav;
+  let l = M.acha(nome); if (l && l.nome !== nome) l = null;
+  if (!casa.lugares.length) { M.x = 0; M.y = 0; M.acertaRumo(0); }
+  if (!l) { l = { nome, x: Math.round(M.x), y: Math.round(M.y), vistas: [] }; casa.lugares.push(l); } else { l.x = Math.round(l.x * 0.5 + M.x * 0.5); l.y = Math.round(l.y * 0.5 + M.y * 0.5); M.x = l.x; M.y = l.y; }
+  // caminho desde o lugar anterior
+  if (M.trilha && M.trilha.de && M.trilha.de !== nome && M.trilha.pts.length >= 1) {
+    const pts = M.trilha.pts.concat([[l.x, l.y]]);
+    casa.caminhos = casa.caminhos.filter(c => !((c.a === M.trilha.de && c.b === nome) || (c.a === nome && c.b === M.trilha.de)));
+    casa.caminhos.push({ a: M.trilha.de, b: nome, pts });
+  }
+  // olha em volta: 8 vistas
+  const h0 = M.rumo(), novas = [];
+  for (let k = 0; k < 8 && vivo(g); k++) {
+    if (k) await giraPara((h0 + k * 45) % 360, g);
+    await esp(350); const e = await visao.assinatura(); if (e) novas.push({ h: Math.round(M.rumo()), e: q8(e) });
+  }
+  if (vivo(g)) await giraPara(h0, g);
+  l.vistas = novas.concat(l.vistas).slice(0, 16);
+  M.trilha = { de: nome, pts: [[l.x, l.y]] }; M.ok = true; M.lugar = nome;
+  salva();
+  return 'aprendi: aqui é ' + nome + ' (' + novas.length + ' vistas)' + (casa.caminhos.some(c => c.b === nome || c.a === nome) ? ' e o caminho até aqui' : '');
+};
+
+// caminho (lista de pontos) entre dois lugares pelos caminhos gravados (menor distancia)
+function planeja(de, para) {
+  const dist = {}, ant = {}, fila = [de]; dist[de] = 0;
+  const comp = pts => pts.reduce((s, p, i) => i ? s + Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0, 0);
+  while (fila.length) {
+    fila.sort((a, b) => dist[a] - dist[b]); const u = fila.shift();
+    for (const c of casa.caminhos) {
+      const v = c.a === u ? c.b : c.b === u ? c.a : null; if (!v) continue;
+      const nd = dist[u] + comp(c.pts);
+      if (dist[v] === undefined || nd < dist[v]) { dist[v] = nd; ant[v] = { u, pts: c.a === u ? c.pts : c.pts.slice().reverse() }; fila.push(v); }
+    }
+  }
+  if (dist[para] === undefined) return null;
+  let pts = [], v = para; const passa = [];
+  while (v !== de) { pts = ant[v].pts.concat(pts); passa.unshift(v); v = ant[v].u; }
+  return { pts, passa };
+}
+// vai ate um ponto (com desvio); devolve false se nao conseguiu
+async function vaiAte(px, py, g, ultimo) {
+  let tent = 0;
+  for (let i = 0; i < 200 && vivo(g); i++) {
+    const dx = px - M.x, dy = py - M.y, d = Math.hypot(dx, dy);
+    if (d < 25 || (tent && !ultimo && d < 70)) return true;       // o ponto ficou atras/dentro do obstaculo: segue para o proximo
+    const alvo = (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360, err = difAng(alvo, M.rumo());
+    if (Math.abs(err) > 25) { await giraPara(alvo, g); continue; }
+    const ok = await anda(Math.min(900, d / Math.max(5, cfg.navCmS * cfg.navY / 40 * fVel()) * 1000), cfg.navY, err * 0.6, g);
+    if (!ok) { if (++tent > 5) return false; balao('Desviando… 🚧', 1500); await desvia(g); }
+  }
+  return false;
+}
+M.vaiPara = async function (nome) {
+  const l = M.acha(nome); if (!l) return 'não conheço ' + nomeOk(nome) + '. Me leve até lá e diga "aqui é ' + nomeOk(nome) + '".';
+  if (!window.visao) return 'sem câmera';
+  const g = ++gerNav; M.navegando = true;
+  try {
+    // onde estou? (se nao tiver certeza, olha em volta)
+    let aqui = M.ok && M.lugar ? M.acha(M.lugar) : null;
+    if (!aqui || Date.now() - (M.okEm || 0) > 120000) { const r = await M.ondeEstou(true); aqui = r ? M.acha(r.nome) : aqui; }
+    if (!vivo(g)) return 'parei';
+    if (!aqui) return 'não sei onde estou. Me leve até um lugar que eu conheço ou diga "aqui é ..."';
+    if (aqui.nome === l.nome) return 'já estou ' + (/^[aeiou]/.test(l.nome) ? 'na ' : 'no ') + l.nome;
+    const p = planeja(aqui.nome, l.nome);
+    if (!p) return 'não sei o caminho de ' + aqui.nome + ' até ' + l.nome + '. Me leve uma vez de um até o outro, dizendo o nome de cada lugar.';
+    log('mapa: indo de', aqui.nome, 'para', l.nome, 'passando por', p.passa.join(' > '), '(' + p.pts.length + ' pontos)');
+    M.trilha = null;
+    const comp = Math.hypot(p.pts[p.pts.length - 1][0] - p.pts[0][0], p.pts[p.pts.length - 1][1] - p.pts[0][1]);
+    for (let i = 0; i < p.pts.length; i++) {
+      // ja passou deste ponto (por exemplo, depois de contornar algo)? pula para o seguinte
+      while (i < p.pts.length - 1 && Math.hypot(p.pts[i + 1][0] - M.x, p.pts[i + 1][1] - M.y) < Math.hypot(p.pts[i][0] - M.x, p.pts[i][1] - M.y)) i++;
+      const pt = p.pts[i];
+      if (!await vaiAte(pt[0], pt[1], g, i === p.pts.length - 1)) { if (!vivo(g)) return 'parei'; return 'não consegui chegar: o caminho está fechado'; }
+      // a imagem manda: se ja estou vendo o lugar de destino perto do fim do caminho, cheguei
+      if (i >= p.pts.length - 3 && i < p.pts.length - 1) { await tankGet('/j?x=0&y=0').catch(() => {}); const rr = await M.ondeEstou(false); if (rr && rr.nome === l.nome && rr.s > 0.85) break; }
+    }
+    await tankGet('/j?x=0&y=0').catch(() => {});
+    let r = await M.ondeEstou(false);
+    // o caminho acabou mas a imagem ainda nao e do destino: a distancia medida errou; continua na mesma direcao aos poucos
+    for (let k = 0; k < 8 && vivo(g) && r && r.nome !== l.nome; k++) {
+      const ult = p.pts[p.pts.length - 1], pen = p.pts[Math.max(0, p.pts.length - 2)];
+      const rumoFim = (Math.atan2(ult[0] - pen[0], ult[1] - pen[1]) * 180 / Math.PI + 360) % 360;
+      if (Math.abs(difAng(rumoFim, M.rumo())) > 20) await giraPara(rumoFim, g);
+      if (!await anda(Math.max(800, Math.min(2000, comp * 0.15 / Math.max(5, cfg.navCmS * cfg.navY / 40 * fVel()) * 1000)), cfg.navY, 0, g)) await desvia(g);
+      await tankGet('/j?x=0&y=0').catch(() => {}); await esp(300); r = await M.ondeEstou(false);
+    }
+    if (!vivo(g)) return 'parei';
+    if (r && r.nome === l.nome) { M.x = l.x; M.y = l.y; }
+    M.lugar = l.nome; M.ok = true; M.okEm = Date.now(); M.trilha = { de: l.nome, pts: [[l.x, l.y]] };
+    return 'cheguei ' + (/a$/.test(l.nome) ? 'na ' : 'no ') + l.nome + (r && r.nome !== l.nome ? ' (mas parece ' + r.nome + ')' : '');
+  } finally { if (vivo(g)) M.navegando = false; tankGet('/j?x=0&y=0').catch(() => {}); }
+};
+// passear: anda pela casa sem bater (desvia), e vai reconhecendo os lugares
+M.passeia = async function (on) {
+  const g = ++gerNav;
+  if (on === false) { M.passeando = false; tankGet('/j?x=0&y=0').catch(() => {}); return 'parei de passear'; }
+  M.passeando = true; const fim = Date.now() + 5 * 60000; let ultOlha = 0;
+  (async () => {
+    while (vivo(g) && Date.now() < fim) {
+      if (!await anda(1500, cfg.navY, 0, g)) { if (!vivo(g)) break; await desvia(g); }
+      if (Math.random() < 0.15) await giraPara((M.rumo() + (Math.random() < 0.5 ? -1 : 1) * (40 + Math.random() * 80) + 360) % 360, g);
+      if (Date.now() - ultOlha > 8000 && casa.lugares.length) { ultOlha = Date.now(); await tankGet('/j?x=0&y=0').catch(() => {}); const r = await M.ondeEstou(false); if (r && r.nome !== M.lugarDito) { M.lugarDito = r.nome; balao('📍 ' + r.nome, 2500); } }
+    }
+    if (vivo(g)) { M.passeando = false; tankGet('/j?x=0&y=0').catch(() => {}); }
+  })();
+  return 'passeando pela casa (desviando das coisas)';
+};
+M.para = () => { gerNav++; M.navegando = M.passeando = false; };
+M.esquece = () => { casa = { lugares: [], caminhos: [] }; cacheV.clear(); M.trilha = null; M.ok = false; M.lugar = ''; salva(); return 'esqueci o mapa da casa'; };
+M.resumo = () => casa.lugares.length ? 'lugares que eu conheço: ' + casa.lugares.map(l => l.nome).join(', ') + '. Caminhos: ' + (casa.caminhos.map(c => c.a + '↔' + c.b).join(', ') || 'nenhum ainda') + '.' + (M.lugar ? ' Acho que estou ' + (/a$/.test(M.lugar) ? 'na ' : 'no ') + M.lugar + '.' : '') : 'ainda não conheço nenhum lugar. Me leve até um cômodo e diga "aqui é a sala".';
+M.casa = () => casa;
+
+// sempre ligado: parado e sem nada para fazer, de vez em quando confere onde esta pela imagem
+setInterval(async () => {
+  if (!casa.lugares.length || M.navegando || M.passeando || !window.visao || !visao.ligada || Date.now() - cmd.t < 3000) return;
+  if (Date.now() - (M.okEm || 0) < 20000) return;
+  const r = await M.ondeEstou(false); if (r) { M.okEm = Date.now(); if (r.nome !== M.lugarDito) { M.lugarDito = r.nome; log('mapa: estou ' + r.nome + ' (' + r.s.toFixed(2) + ')'); } }
+}, 10000);
+})();

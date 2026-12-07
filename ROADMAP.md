@@ -90,6 +90,15 @@ Legenda: ✅ feito · 🚧 fazendo · ⏳ na fila
   - Babá: trava em quem está na frente (ou no que está no meio), fica mais longe e avisa movimento brusco ou imagem muito diferente.
   - Aprende também com os movimentos que ele faz sozinho (olhadinha, mexidinha do modo bebê): parar ou seta esquerda reprova; muito reprovado ele não faz mais.
 
+- Mapa da casa e Casa inteligente ✅ 1.22.0 (só o app; a placa não muda)
+  - Sempre ligado em todos os modos (passear, seguir, babá, explorar): o sensor e a câmera freiam e desviam antes de bater.
+  - Sabe onde está: giroscópio do celular para o rumo, câmera para conferir o giro e reconhecimento de lugares (cada cômodo vira uma "foto-assinatura" guardada no celular). Não usa ARCore porque a câmera de trás não olha para a frente.
+  - "Aqui é a sala/quarto/cozinha" ensina o cômodo; "vai para o quarto" planeja o caminho pelos cômodos e portas que ele já percorreu e confirma que chegou pela imagem. "Onde você está?", "passear" e "esquece o mapa".
+  - Andando sozinho usa a velocidade mais baixa; o R1/R2 do controle sobe essa base na hora.
+  - Funciona melhor com a casa clara.
+  - Tuya / Smart Life (nuvem, data center Western America): Ajustes > Casa inteligente guarda o Access ID e o Secret só no celular. Reconhece os aparelhos pelo mesmo nome do app ("desligar tv", "liga a luz do quarto"), sem ligar para acento ou artigo. A lista se atualiza sozinha (ao abrir, a cada 30 min e quando não acha um nome); "atualiza os aparelhos" força na hora.
+  - Seguir: se o alvo sumir e ele chutar o lado errado, depois de ~70° volta e procura do outro lado.
+
 ## Ideias futuras (ainda não aprovadas)
 Corrida, batalha, pega-pega, adivinhação, quiz, modo noturno, personalidades.
 

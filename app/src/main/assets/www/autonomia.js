@@ -434,9 +434,19 @@ async function vaiProLivre() {
   } finally { movendo--; }
 }
 FERRAMENTAS.push({ name: 'self.tanque.mapa',
-  description: 'Mapa de obstáculos em volta (bússola + sensor). acao=ver: diz onde tem obstáculo e onde está livre. acao=ir_livre: vira e anda para o lado mais livre.',
-  inputSchema: { type: 'object', properties: { acao: { type: 'string', enum: ['ver', 'ir_livre'] } }, required: ['acao'] },
-  run: a => a.acao === 'ir_livre' ? vaiProLivre() : descreveMapa() });
+  description: 'Mapa da casa. ver=obstáculos em volta; lugares=cômodos conhecidos; onde=onde estou; ensinar+lugar ("aqui é o quarto"); ir+lugar (vai até lá desviando); passear.',
+  inputSchema: { type: 'object', properties: { acao: { type: 'string', enum: ['ver', 'ir_livre', 'lugares', 'onde', 'ensinar', 'ir', 'passear'] }, lugar: { type: 'string' } }, required: ['acao'] },
+  run: async a => {
+    const M = window.mapa;
+    if (a.acao === 'ir_livre') return vaiProLivre();
+    if (!M || a.acao === 'ver') return descreveMapa();
+    if (a.acao === 'lugares') return M.resumo();
+    if (a.acao === 'onde') { const r = await M.ondeEstou(true); return r ? 'estou ' + r.nome : 'não reconheci o lugar. ' + M.resumo(); }
+    if (a.acao === 'ensinar') return M.ensina(a.lugar);
+    if (a.acao === 'passear') { comecaAtividade('passear'); return M.passeia(true); }
+    if (a.acao === 'ir') { if (!M.acha(a.lugar)) return 'não conheço ' + a.lugar + '. ' + M.resumo(); comecaAtividade('ir'); M.vaiPara(a.lugar).then(r => { balao(r, 5000); log(r); }); return 'indo para ' + a.lugar + ' (aviso quando chegar)'; }
+    return 'ação inválida';
+  } });
 
 // ============================================================ modos do menu (engrenagem)
 window.avisaPais = (texto, foto) => { try { NV.aviso && NV.aviso(texto, foto || ''); } catch (e) { } log('aviso para os pais:', texto); };
@@ -446,7 +456,7 @@ window.FRASES_JOGOS = (window.FRASES_JOGOS || []).concat(Object.values(FR_MODOS)
 A.modo = null;   // 'vigia' | 'explora' | 'palmas'
 A.paraModo = () => paraModoMenu();
 function paraModoMenu() {
-  if (A.modo === 'vigia' || A.modo === 'explora') { tankGet('/m?v=0').catch(() => {}); paraVivo(); }
+  if (A.modo === 'vigia' || A.modo === 'explora') { if (window.mapa) mapa.para(); tankGet('/j?x=0&y=0').catch(() => {}); paraVivo(); }
   clearInterval(A.modoT); A.modo = null;
 }
 // ---- VIGIA DA CASA: patrulha (anda um pouco, para e olha), foto de quem nao conhece e aviso no celular dos pais
@@ -460,8 +470,8 @@ A.vigia = async on => {
   A.modoT = setInterval(() => {
     if (A.modo !== 'vigia' || !window.visao) return;
     const t = Date.now(), ciclo = (t - vigiaFase) % 100000;           // 30 s andando, 70 s parado olhando
-    if (ciclo < 2000 && tanqueLivreParaJogo()) { tankGet('/m?v=1').catch(() => {}); mantemVivo(); }
-    else if (ciclo > 30000 && ciclo < 32500) { tankGet('/m?v=0').catch(() => {}); paraVivo(); }
+    if (ciclo < 2000 && tanqueLivreParaJogo() && window.mapa && !mapa.passeando) mapa.passeia(true);   // patrulha devagar, desviando
+    else if (ciclo > 30000 && ciclo < 32500 && window.mapa && mapa.passeando) mapa.para();
     const recentes = t - (visao.ultPessoas || 0) < 3000 ? visao.pessoas : [];
     const quem = recentes.find(p => p.nome), estranho = recentes.find(p => !p.nome && p.w > 0.08);
     const chave = estranho ? '?' : quem ? quem.nome : (ciclo > 33000 && visao.movimento > 0.08 ? 'mov' : '');
@@ -481,7 +491,7 @@ A.explora = async on => {
   A.modo = 'explora';
   if (window.visao && !visao.ligada) { await visao.liga(); atualizaBotoesCam(); }
   falaX(FR_MODOS.exploraLiga, { balao: false });
-  if (tanqueLivreParaJogo()) { tankGet('/m?v=1').catch(() => {}); mantemVivo(); }
+  if (tanqueLivreParaJogo() && window.mapa) mapa.passeia(true);   // anda devagar pela casa desviando (velocidade do R1/R2)
   let ultComentario = Date.now();
   A.modoT = setInterval(() => {
     if (A.modo !== 'explora' || !window.visao) return;

@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.21.0';
+const VERSAO = '1.22.0';
 const OTA_PADRAO = 'https://api.tenclass.net/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -26,8 +26,10 @@ let paradaAte = 0;
 function tankGet(caminho) {
   return new Promise(res => {
     if (Date.now() < paradaAte && /^\/(j\?x=(?!0&y=0)|m\?v=[1-9]|man\?)/.test(caminho)) { res({ status: 200, body: '{}' }); return; }   // parada de emergencia: ignora movimento atrasado
+    if (window.mapa) caminho = mapa.filtra(caminho);   // desvio de obstaculos: vale para todo comando automatico para frente
+    const manual = /&m=1/.test(caminho);
     caminho = caminho.replace('&m=1', '');   // a velocidade escolhida (R1/R2) e aplicada na propria placa
-    const id = N.seq++; N.tank[id] = res;
+    const id = N.seq++; N.tank[id] = r => { try { if (window.mapa) { let j = null; try { j = JSON.parse(r.body); } catch (e) { } mapa.aoComando(caminho + (manual ? '&m=1' : ''), j); } } catch (e) { } res(r); };
     if (window.olhaComando) olhaComando(caminho);   // os olhos ja olham para onde o tanque vai virar
     NV.tank(id, 'http://' + cfg.tq + caminho);
   }).then(r => {
@@ -925,7 +927,7 @@ async function mcp(p) {
     if (!f) return responde(id, null, { code: -32602, message: 'Unknown tool: ' + prm.name });
     log('ferramenta', prm.name, prm.arguments || {});
     const nm = prm.name, ar = prm.arguments || {};
-    const kv = nm === 'self.app' ? 'app:' + ar.acao : nm === 'self.tanque.parar' ? 'parar' : /^self\.tanque\.(andar|modo|manobra|seguir_pessoa)$/.test(nm) ? 'tanque' : '';
+    const kv = nm === 'self.casa.aparelho' && ar.acao !== 'listar' && ar.acao !== 'estado' ? 'casa' : nm === 'self.app' ? 'app:' + ar.acao : nm === 'self.tanque.parar' ? 'parar' : /^self\.tanque\.(andar|modo|manobra|seguir_pessoa)$/.test(nm) ? 'tanque' : '';
     if (kv && ultCmdVoz.k === kv && Date.now() - ultCmdVoz.t < 8000 && ar.ligar !== false) return responde(id, extra({ content: [{ type: 'text', text: 'já estou fazendo isso (entendi pelo comando de voz)' }], isError: false }));
     // seguindo, quem manda nas esteiras e no pescoco e a camera (local); a IA so conversa
     if (window.visao && visao.seguindo && /^self\.tanque\.(andar|modo|manobra|olhar|mapa)$/.test(nm))
@@ -1182,6 +1184,7 @@ function encerraAtividade(motivo) {
   if (A) { if (A.jogo) A.joga('parar'); if (A.modo && A.paraModo) A.paraModo(); if (A.paraMusica) A.paraMusica(); }
   if (window.bebe && bebe.babaOn) bebe.baba(false);
   if (window.visao && visao.seguindo) visao.para();
+  if (window.mapa) mapa.para();
   clearInterval(andandoT); gerMov++; paraVivo();
   const p = document.getElementById('pptTela'); if (p) p.style.display = 'none';
   if (ATV.nome) log('atividade encerrada:', ATV.nome, motivo || '');
@@ -1230,6 +1233,11 @@ const CMD_VOZ = [
   [/\b(me segue|me siga|segue eu|siga-me|me acompanha)\b/, () => { if (!window.visao) return; assumeMovimento('seguir'); visao.segue().then(atualizaBotoesCam); reage('feliz', 1500, false); falaX('Vou atrás de você!', { balao: false }); }, 'tanque'],
   [/\bvem (aqui|cá|ca)(?=$|[\s,.!?])|\bvenha\b/, () => { assumeMovimento('seguir'); if (window.visao) { visao.segue().then(() => setTimeout(() => visao.seguindo && !visao.segueObj && visao.para(), 15000)); atualizaBotoesCam && atualizaBotoesCam(); } else anda(0, 50, 1500); falaX('Tô indo!', { balao: false }); }, 'tanque'],
   [/\b(gira|girar|roda|rodar|dá uma volta|da uma volta)\b/, () => { assumeMovimento('voz'); tankGet('/man?v=2').catch(() => {}); falaX('Uhuu, girando!', { balao: false }); }, 'tanque'],
+  [/\baqui (é|e|fica) (o |a |os |as )?([\wà-úç ]{2,25})$/, t => { if (!window.mapa) return; const n = t.match(/\baqui (é|e|fica) (o |a |os |as )?([\wà-úç ]{2,25})$/)[3].trim(); falaX('Tá bom! Deixa eu olhar em volta.', { balao: false }); mapa.ensina(n).then(r => { log(r); balao('📍 ' + r, 4000); }); }, 'app:mapa'],
+  [/\b(vai|volta|vamos|leva|ir|anda) (para|pra|pro|até|ate)( o| a| os| as)? (?!frente|tr[aá]s|direita|esquerda|l[aá]\b|c[aá]\b)([\wà-úç ]{2,25})$/, t => { if (!window.mapa) return; const n = t.match(/\b(vai|volta|vamos|leva|ir|anda) (para|pra|pro|até|ate)( o| a| os| as)? ([\wà-úç ]{2,25})$/)[4].trim(); if (!mapa.acha(n)) { falaX('Eu ainda não conheço esse lugar.', { balao: false }); balao(mapa.resumo(), 6000); return; } falaX('Tô indo!', { balao: false }); mapa.vaiPara(n).then(r => { log(r); balao(r, 5000); if (/^cheguei/.test(r)) falaX('Cheguei!', { balao: false }); }); }, 'app:mapa'],
+  [/\bonde (você está|voce esta|tu está|tu ta|estamos|você tá|vc ta)\b|\bque lugar é esse\b/, () => { if (!window.mapa) return; mapa.ondeEstou(true).then(r => { const t = r ? 'Estou ' + (/a$/.test(r.nome) ? 'na ' : 'no ') + r.nome + '!' : 'Não sei onde estou.'; balao(t, 4000); falaX(t, { balao: false }); }); }, 'app:mapa'],
+  [/\b(passear|passeia|vai passear|explora|explorar)\b/, () => { if (window.mapa) { falaX('Vou passear!', { balao: false }); mapa.passeia(true); } }, 'tanque'],
+  [/\besquece o mapa\b/, () => { if (window.mapa) balao(mapa.esquece(), 3000); }, 'app:mapa'],
   [/\b(volta|voltar|pra trás|para trás|ré|re)(?=$|[\s,.!?])/, () => { anda(0, -45, 1300); falaX('Voltando!', { balao: false }); }, 'tanque'],
   [/\b(vai pra frente|para frente|pra frente|anda)\b/, () => { anda(0, 50, 1500); falaX('Andando!', { balao: false }); }, 'tanque'],
   [/\b(vira|virar) (pra|para a|para) direita\b/, () => { anda(55, 0, 700); falaX('Virando pra direita!', { balao: false }); }, 'tanque'],
@@ -1242,13 +1250,20 @@ const CMD_VOZ = [
   [/\b(muito bem|gostei|adorei|amei|curti|isso a[ií]|legal|perfeito|mandou bem)(?=$|[\s,.!?])/, () => { if (window.aprende) aprende.nota(+1, 'voz'); }, 'nota'],
   [/\b(modo beb[eê]|brinca com (a|o) (neném|nenem|bebê|bebe))(?=$|[\s,.!?])/, () => { menuFaz('bebe', undefined, true); }, 'app:bebe'],
   [/\b(bab[aá] eletr[oô]nica|modo bab[aá]|cuida d[oa] beb[eê])(?=$|[\s,.!?])/, () => { menuFaz('baba', true, true); }, 'app:baba'],
+  [/^\s*(liga|ligar|acende|acender|desliga|desligar|apaga|apagar) (a |o |as |os )?(.{2,40})$/, t => { const m = t.match(/^\s*(liga|ligar|acende|acender|desliga|desligar|apaga|apagar) (a |o |as |os )?(.{2,40})$/), on = /^(liga|acend)/.test(m[1]); tuya.liga(m[3], on).then(r => { balao('💡 ' + r, 3000); falaX(on ? 'Liguei!' : 'Desliguei!', { balao: false }); }).catch(e => balao(String(e.message || e), 5000)); }, 'casa'],
+  [/\batualiza (os )?(aparelhos|dispositivos)\b/, () => { if (!window.tuya || !tuya.configurado()) { balao('Configure em Ajustes > Casa inteligente', 4000); return; } tuya.atualiza().then(l => { balao('💡 ' + tuya.lista(), 6000); falaX('Pronto! Atualizei os aparelhos.', { balao: false }); }); }, 'app:casa'],
 ];
-window.FRASES_JOGOS = (window.FRASES_JOGOS || []).concat(['Vou aprender a virar. Um minutinho!', 'Pronto! Aprendi a virar!', 'Não consegui virar.', 'Tá bom! Vou seguir isso!', 'Vou atrás de você!', 'Parei!', 'Tô indo!', 'Uhuu, girando!', 'Voltando!', 'Andando!', 'Virando pra direita!', 'Virando pra esquerda!']);
+window.FRASES_JOGOS = (window.FRASES_JOGOS || []).concat(['Pronto! Atualizei os aparelhos.', 'Liguei!', 'Desliguei!', 'Tá bom! Deixa eu olhar em volta.', 'Eu ainda não conheço esse lugar.', 'Cheguei!', 'Não sei onde estou.', 'Vou passear!', 'Vou aprender a virar. Um minutinho!', 'Pronto! Aprendi a virar!', 'Não consegui virar.', 'Tá bom! Vou seguir isso!', 'Vou atrás de você!', 'Parei!', 'Tô indo!', 'Uhuu, girando!', 'Voltando!', 'Andando!', 'Virando pra direita!', 'Virando pra esquerda!']);
 let ultCmdVoz = { k: '', t: 0 }, chamadasF = [];   // o XiaoZhi tambem ouve a frase e pode pedir a mesma coisa pela ferramenta: nao repete
 function comandoVoz(txt) {
   const t = String(txt || '').toLowerCase();
   if (!t || t.length > 60 || (window.bebe && bebe.ativo)) return false;    // frases longas sao conversa, nao comando
-  for (const [re, f, k] of CMD_VOZ) if (re.test(t)) { log('comando de voz:', t); ultCmdVoz = { k, t: Date.now() }; if (k === 'tanque' || k === 'app:danca') comecaAtividade(k); f(t); return true; }
+  for (const [re, f, k] of CMD_VOZ) if (re.test(t)) {
+    if (k === 'casa' && !(window.tuya && tuya.configurado() && tuya.acha(t.replace(re, '$3')))) { if (window.tuya && tuya.configurado()) tuya.atualiza(); continue; }   // nao achou: talvez o nome mudou (atualiza para a IA achar)
+    log('comando de voz:', t); ultCmdVoz = { k, t: Date.now() };
+    if (k === 'tanque' || k === 'app:danca' || (k === 'app:mapa' && !/onde|esquece/.test(t))) comecaAtividade(k);
+    f(t); return true;
+  }
   return false;
 }
 // ---------------------------------------------------------------- recados e lembretes
@@ -1689,6 +1704,7 @@ async function lerTanque() {
   let prox = 250;
   try {
     const j = await tankGet('/rs');
+    if (j && j.vel > 0 && j.vel !== cfg.vel) { cfg.vel = j.vel; salvaCfg(); }   // velocidade do R1/R2 guardada na placa
     if (j && typeof j === 'object') {
       if (Math.abs(j.ox) > 0.2 || j.ov > 0.4) {                  // virando ou de re
         const lado = cfg.curvaInv ? 1 : -1;                        // direita do robo = esquerda da tela (tela virada pra frente)

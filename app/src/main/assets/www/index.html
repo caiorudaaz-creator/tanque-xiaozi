@@ -186,6 +186,16 @@ body.bebe #balao,body.bebe #sCtl,body.bebe #micInd{display:none!important}
   <input id="psMac" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="f8:2f:a8:7b:13:56">
   <div class="row"><button id="psManda">Gravar este endereço no ESP32-CAM</button></div>
   <small>O controle chega pelo ESP32-CAM, ligado por fio na placa do tanque. O controle só conecta no endereço que está gravado nele (padrão f8:2f:a8:7b:13:56). Para trocar daqui, o fio do pino 17 do tanque precisa estar no IO15 do ESP32-CAM. Só o ESP32-CAM reinicia.</small>
+  <h2 style="margin-top:18px">Casa inteligente (Tuya / Smart Life) 💡</h2>
+  <div id="tuSt" class="wfst">Não configurado.</div>
+  <label>Access ID (Client ID)</label>
+  <input id="tuId" autocapitalize="off" autocomplete="off" spellcheck="false">
+  <label>Access Secret (Client Secret)</label>
+  <input id="tuSec" type="password" autocapitalize="off" autocomplete="off" spellcheck="false">
+  <label>Data center <select id="tuReg"><option value="us">Western America (Brasil)</option><option value="ueaz">Eastern America</option><option value="eu">Central Europe</option><option value="weaz">Western Europe</option><option value="in">India</option><option value="cn">China</option></select></label>
+  <div class="row"><button class="pr" id="tuSalva">Salvar e buscar aparelhos</button><button id="tuApaga">Apagar</button></div>
+  <div id="tuLista"></div>
+  <small>Os códigos ficam só neste celular. Depois é só falar: "liga a luz do quarto", "desliga a tomada". Os nomes são os do app Smart Life. A conta do Smart Life precisa estar vinculada ao projeto (Devices &gt; Link App Account).</small>
   <h2 style="margin-top:18px">Outro celular ou PC 📱</h2>
   <div id="camPc" class="wfst">—</div>
   <small>No navegador de outro celular ou PC ligado no mesmo Wi-Fi: o primeiro endereço é o controle do tanque com a câmera; o segundo mostra a câmera e os avisos da babá e do vigia. O celular só manda imagem enquanto alguém está assistindo.</small>
@@ -210,6 +220,8 @@ body.bebe #balao,body.bebe #sCtl,body.bebe #micInd{display:none!important}
 <script src="olhos.js"></script>
 <script src="app.js"></script>
 <script src="autonomia.js"></script>
+<script src="mapa.js"></script>
+<script src="tuya.js"></script>
 <script src="bebe.js"></script>
 <script src="aprende.js"></script>
 <script src="menu.js"></script>

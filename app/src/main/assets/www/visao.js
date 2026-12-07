@@ -1,6 +1,6 @@
 // Visao do bichinho: acha rostos com a camera da frente (MediaPipe, roda no proprio celular,
 // sem internet), marca o alvo, faz os olhos seguirem a pessoa e, se pedirem, segue com o tanque.
-import { FaceDetector, ObjectDetector, PoseLandmarker, FilesetResolver } from './mp/vision_bundle.mjs';
+import { FaceDetector, ObjectDetector, PoseLandmarker, ImageEmbedder, FilesetResolver } from './mp/vision_bundle.mjs';
 import R from './rastreio.js';
 
 const V = window.visao = {
@@ -114,6 +114,27 @@ V.fotoNova = async function (lado = 640, q = 0.8) {
 };
 V.quadroIdade = () => ultQuadroEm ? Date.now() - ultQuadroEm : 1e9;
 
+// "impressao digital" do lugar: vetor da imagem (MobileNet, no celular) para reconhecer os comodos
+let embedder = null, embCarregando = null;
+async function carregaEmbedder() {
+  if (embedder) return embedder;
+  if (!embCarregando) embCarregando = (async () => {
+    const fs = visionFs || await FilesetResolver.forVisionTasks(new URL('mp/wasm', location.href).href);
+    embedder = await ImageEmbedder.createFromOptions(fs, { baseOptions: { modelAssetPath: new URL('mp/lugar.tflite', location.href).href, delegate: 'CPU' }, runningMode: 'IMAGE', l2Normalize: true, quantize: false });
+    return embedder;
+  })().catch(e => { embCarregando = null; window.appLog && appLog('modelo de lugar falhou: ' + (e.message || e)); return null; });
+  return embCarregando;
+}
+const ec = document.createElement('canvas'); ec.width = 224; ec.height = 168;
+V.assinatura = async function () {
+  if (!await V.liga()) return null;
+  const e = await carregaEmbedder(); if (!e) return null;
+  await V.fotoNova(160, 0.5);                                     // garante um quadro novo
+  ec.getContext('2d').drawImage(video, 0, 0, ec.width, ec.height);
+  try { const r = e.embed(ec); return Float32Array.from(r.embeddings[0].floatEmbedding); } catch (er) { return null; }
+};
+V.parecido = (a, b) => { let s = 0; const n = Math.min(a.length, b.length); for (let i = 0; i < n; i++) s += a[i] * b[i]; return s; };   // cosseno (ja normalizados)
+
 V.desliga = function () {
   V.para();
   V.ligada = false; rodando = false; ultQuadroEm = 0; pv.classList.remove('vis');
@@ -181,6 +202,7 @@ function laco() {
     });
   }
   try { odometria(inv); } catch (e) { }
+  if (V.seguindo && !xCmd && Math.abs(V.fluxo) < 0.01 && V.movimento > 0.18) V.bruscoEm = Date.now();
   if (R.ativo) { const tr = performance.now(); try { R.passo(video); } catch (e) { } mede('rastreio', tr); }
   const agora = performance.now();
   // um pesado por vez e com folga: depois de um modelo pesado, espera 3x o tempo que ele levou (no maximo ~25% do tempo
@@ -640,6 +662,7 @@ function passo() {
       if (agora - trk.perdeuEm > 2500) { window.reage && reage('feliz', 1500); fala('Achei!'); }
     }
     trk.fase = 'segue'; trk.avisou = false;
+    if (!xCmd && (Math.abs(trk.vx) > 0.8 || Math.abs(trk.vy) > 0.8)) V.bruscoEm = agora;   // o alvo deu um pulo (tanque parado)
     const lead = 0.2, ex = lim(trk.x + trk.vx * lead, 0, 1) - 0.5, ey = lim(trk.y + trk.vy * lead, 0, 1) - 0.45;
     // esteiras: histerese (comeca a virar fora de 0,14; para dentro de 0,05)
     if (!trk.virando && Math.abs(ex) > 0.14) trk.virando = true;
@@ -689,12 +712,17 @@ function passo() {
         x = passinho(agora, 1100, 250) ? trk.lado * 18 : 0;       // passinho para o lado estimado e espera a camera
         if (trk.vert && cfg.camCabeca !== false) { cabV = lim(cabV + trk.vert * 3, 0, 100); cabQuer = cabV; }
         if (trk.w > 0.5) y = -20;
-      } else { trk.fase = 'busca'; trk.buscaIni = agora; trk.pulsoIni = 0; trk.girou = 0; trk.rumoAnt = null; window.reage && reage('curioso', 2500, false); window.ficaCurioso && ficaCurioso(6000); }
+      } else { trk.fase = 'busca'; trk.buscaIni = agora; trk.pulsoIni = 0; trk.girou = 0; trk.rumoAnt = null; trk.trocou = false; trk.invBusca = !!cfg.giroInv; trk.trocaIni = agora; trk.girouTroca = 0; window.reage && reage('curioso', 2500, false); window.ficaCurioso && ficaCurioso(6000); }
     }
     if (trk.fase === 'busca') {
       const b = agora - trk.buscaIni, rb = window.rumoBussola ? rumoBussola() : null;
       if (rb != null) { if (trk.rumoAnt != null) trk.girou += Math.abs(((rb - trk.rumoAnt + 540) % 360) - 180); trk.rumoAnt = rb; }
-      const deuVolta = rb != null ? trk.girou >= 350 : b > 55000;
+      if (trk.invBusca !== !!cfg.giroInv) { trk.invBusca = !!cfg.giroInv; trk.trocou = false; trk.trocaIni = agora; trk.girouTroca = trk.girou; }   // o lado do giro foi corrigido: recomeca a conta
+      if (!trk.trocou && (rb != null ? trk.girou - trk.girouTroca >= 70 : agora - trk.trocaIni > 12000)) {   // chute errado? volta e procura do outro lado
+        trk.trocou = true; trk.lado = -trk.lado; trk.girou = -70;
+        window.appLog && appLog('seguir: não está para esse lado; procuro do outro');
+      }
+      const deuVolta = rb != null ? trk.girou >= 350 : b > 67000;
       if (!deuVolta && b < 75000) {
         if (!trk.pulsoIni) trk.pulsoIni = agora;
         x = (window.bebe && bebe.babaOn) ? 0 : passinho(agora, 1500, 220) ? trk.lado * 14 : 0;   // volta inteira em passinhos com pausa para olhar; na baba so olha

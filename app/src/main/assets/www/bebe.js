@@ -414,7 +414,7 @@ B.baba = async on => {
     if (mov > 0.05) mexeu++; else mexeu = Math.max(0, mexeu - 1);
     // movimento brusco (com o tanque parado, para nao confundir com o giro dele): avisa na hora
     const assentou = Date.now() - babaDesde > 3000;   // logo que trava, a velocidade estimada ainda esta pulando
-    const brusco = assentou && !trk.virando && trk.fase === 'segue' && (Math.abs(trk.vx || 0) > 0.9 || Math.abs(trk.vy || 0) > 0.9 || mov > 0.18);
+    const brusco = assentou && Date.now() - (visao.bruscoEm || 0) < 1500;   // a visao marca quando o alvo pula ou a imagem mexe muito com o tanque parado
     const diferente = assentou && !trk.virando && (visao.mudanca || 0) > 0.25;   // a imagem ficou muito diferente do que era (alguem entrou, luz, coisa nova)
     if (diferente && !brusco && Date.now() - ultDiferente > 20000) {
       ultDiferente = Date.now(); window.reage && reage('surpresa', 2000, false); window.balao && balao('Opa! Algo mudou na imagem 👀', 4000);
