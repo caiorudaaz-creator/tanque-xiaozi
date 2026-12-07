@@ -99,6 +99,9 @@ Legenda: ✅ feito · 🚧 fazendo · ⏳ na fila
   - Tuya / Smart Life (nuvem, data center Western America): Ajustes > Casa inteligente guarda o Access ID e o Secret só no celular. Reconhece os aparelhos pelo mesmo nome do app ("desligar tv", "liga a luz do quarto"), sem ligar para acento ou artigo. A lista se atualiza sozinha (ao abrir, a cada 30 min e quando não acha um nome); "atualiza os aparelhos" força na hora.
   - Seguir: se o alvo sumir e ele chutar o lado errado, depois de ~70° volta e procura do outro lado.
 
+- Botões do interruptor ✅ 1.23.0
+  - Interruptor de vários botões (ex.: "Sala" com 3 botões): cada botão vira um aparelho com o nome que ele tem no Smart Life ("liga o lustre"). Sem nome, vale "sala 1", "sala dois", "botão 3 da sala". "Liga/desliga tudo da sala" (ou só "a sala") mexe nos três.
+
 ## Ideias futuras (ainda não aprovadas)
 Corrida, batalha, pega-pega, adivinhação, quiz, modo noturno, personalidades.
 

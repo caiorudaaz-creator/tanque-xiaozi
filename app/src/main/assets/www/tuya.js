@@ -39,6 +39,33 @@ async function pegaToken() {
   token = { v: r.access_token, ate: Date.now() + (r.expire_time - 120) * 1000, uid: r.uid };
   return token;
 }
+// interruptor de varios botoes (switch_1, switch_2...): cada botao vira um "aparelho" com o nome dado no Smart Life
+const EXTENSO = ['', 'um', 'dois', 'tres', 'quatro', 'cinco', 'seis', 'sete', 'oito'];
+async function nomesBotoes(id) {
+  for (const p of ['/v1.0/devices/' + id + '/multiple-names', '/v1.0/iot-03/devices/' + id + '/multiple-names']) {
+    try {
+      const r = await chama('GET', p), l = Array.isArray(r) ? r : (r && (r.list || r.names)) || (r && typeof r === 'object' ? Object.entries(r).map(([identifier, name]) => ({ identifier, name })) : []);
+      const m = {};
+      for (const x of l) { const k = String(x.identifier || x.code || x.dp_id || x.dpId || ''), nm = x.name || x.value; if (k && typeof nm === 'string' && nm.trim()) m[/^\d+$/.test(k) ? 'switch_' + k : k] = nm.trim(); }
+      return m;
+    } catch (e) { }
+  }
+  return {};
+}
+async function botoes(d) {
+  let st = d.status;
+  if (!st || !st.length) { try { st = d.status = await chama('GET', '/v1.0/iot-03/devices/' + d.id + '/status'); } catch (e) { return []; } }
+  const cods = (st || []).map(x => x.code).filter(c => /^switch_\d+$/.test(c)).sort((a, b) => +a.split('_')[1] - +b.split('_')[1]);
+  if (cods.length < 2) return [];
+  d.canais = cods;
+  const nomes = await nomesBotoes(d.id);
+  return cods.map(c => {
+    const n = +c.split('_')[1], proprio = nomes[c] && !/^(switch|interruptor|botao|botão|chave)\s*\d+$/i.test(nomes[c]) ? nomes[c] : '';
+    const apelidos = [d.nome + ' ' + n, d.nome + ' ' + EXTENSO[n], d.nome + ' botao ' + n, 'botao ' + n + ' ' + d.nome, d.nome + ' botao ' + EXTENSO[n]];
+    if (proprio) apelidos.push(proprio + ' ' + d.nome);
+    return { id: d.id, nome: proprio || d.nome + ' ' + n, apelidos, codigo: c, pai: d.nome, cat: d.cat, online: d.online, status: d.status };
+  });
+}
 // lista os aparelhos das contas do Smart Life vinculadas ao projeto
 T.busca = async function () {
   let l = [];
@@ -52,13 +79,16 @@ T.busca = async function () {
     if (!/permission|not exist|uri path invalid|No permissions/i.test(e.message)) throw e;
     const r = await chama('GET', '/v2.0/cloud/thing/device?page_size=20'); l = Array.isArray(r) ? r : (r.list || []);
   }
-  T.aparelhos = l.map(d => ({ id: d.id, nome: d.name || d.customName || d.id, cat: d.category, online: d.online !== false && d.isOnline !== false, status: d.status || [] }));
+  const base = l.map(d => ({ id: d.id, nome: d.name || d.customName || d.id, cat: d.category, online: d.online !== false && d.isOnline !== false, status: d.status || [] }));
+  const lista = [];
+  for (const d of base) { lista.push(d); try { lista.push(...await botoes(d)); } catch (e) { } }
+  T.aparelhos = lista;
   localStorage.setItem('tuyaAparelhos', JSON.stringify(T.aparelhos));
   return T.aparelhos;
 };
 try { T.aparelhos = JSON.parse(localStorage.getItem('tuyaAparelhos') || '[]'); } catch (e) { }
 // acha o aparelho pelo nome falado (sem acento, palavras em comum)
-const tira = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\b(o|a|os|as|do|da|de|dos|das|no|na)\b/g, ' ').replace(/\s+/g, ' ').trim();
+const tira = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\b(o|a|os|as|do|da|de|dos|das|no|na|tudo|todos|todas|botoes)\b/g, ' ').replace(/\s+/g, ' ').trim();
 const SINONIMOS = [['televisao', 'tv'], ['televisor', 'tv'], ['ar condicionado', 'ar'], ['lampada', 'luz'], ['abajur', 'luz'], ['ventilador', 'ventilador']];
 T.acha = function (nome, semSinonimo) {
   let n = tira(nome); if (!n) return null;
@@ -69,14 +99,16 @@ T.acha = function (nome, semSinonimo) {
 function achaNome(n) {
   let best = null, bs = 0;
   for (const d of T.aparelhos) {
-    const a = tira(d.nome); if (a === n) return d;
-    const pa = a.split(' '), pn = n.split(' '), comum = pn.filter(w => pa.some(x => x === w || (w.length > 3 && (x.startsWith(w) || w.startsWith(x))))).length;
+    const nomes = [d.nome, ...(d.apelidos || [])].map(tira);
+    if (nomes.includes(n)) return d;
+    const a = nomes[0], pa = a.split(' '), pn = n.split(' '), comum = pn.filter(w => pa.some(x => x === w || (w.length > 3 && (x.startsWith(w) || w.startsWith(x))))).length;
     const s = comum / Math.max(pn.length, 1) + (a.includes(n) || n.includes(a) ? 0.5 : 0);
     if (s > bs) { bs = s; best = d; }
   }
   return bs >= 0.5 ? best : null;
 }
 async function codigoLiga(d) {   // switch_led, switch_1, switch...
+  if (d.codigo) return d.codigo;
   let st = d.status;
   if (!st || !st.length) { try { st = await chama('GET', '/v1.0/iot-03/devices/' + d.id + '/status'); d.status = st; } catch (e) { st = []; } }
   const c = (st || []).map(x => x.code);
@@ -90,10 +122,11 @@ T.liga = async function (nome, ligar) {
   const code = await codigoLiga(d);
   let valor = ligar;
   if (ligar === undefined) { const s = (d.status || []).find(x => x.code === code); valor = !(s && s.value); }   // alterna
-  await chama('POST', '/v1.0/iot-03/devices/' + d.id + '/commands', { commands: [{ code, value: !!valor }] });
-  const s = (d.status || []).find(x => x.code === code); if (s) s.value = !!valor;
+  const cods = d.canais && !d.codigo ? d.canais : [code];   // o interruptor inteiro: todos os botoes
+  await chama('POST', '/v1.0/iot-03/devices/' + d.id + '/commands', { commands: cods.map(c => ({ code: c, value: !!valor })) });
+  for (const c of cods) { const s = (d.status || []).find(x => x.code === c); if (s) s.value = !!valor; }
   window.diario && diario((valor ? 'ligou ' : 'desligou ') + d.nome);
-  return (valor ? 'liguei ' : 'desliguei ') + d.nome;
+  return (valor ? 'liguei ' : 'desliguei ') + (d.canais && !d.codigo ? 'tudo de ' : '') + d.nome;
 };
 T.estado = async function (nome) {
   const d = T.acha(nome); if (!d) return 'não achei ' + nome;
@@ -108,21 +141,21 @@ T.lista = () => T.aparelhos.length ? 'aparelhos: ' + T.aparelhos.map(d => d.nome
 
 // ferramenta para o XiaoZhi
 FERRAMENTAS.push({ name: 'self.casa.aparelho',
-  description: 'Aparelhos da casa (Tuya/Smart Life): luz, tomada... acao=ligar|desligar|estado|listar, nome = como está no Smart Life.',
+  description: 'Aparelhos da casa (Tuya/Smart Life): luz, tomada, botão de interruptor (cada botão pelo nome dele no Smart Life, ou \"sala 2\"; o nome do interruptor liga todos)... acao=ligar|desligar|estado|listar, nome = como está no Smart Life.',
   inputSchema: { type: 'object', properties: { acao: { type: 'string', enum: ['ligar', 'desligar', 'estado', 'listar'] }, nome: { type: 'string' } }, required: ['acao'] },
   run: a => a.acao === 'listar' ? (T.aparelhos.length ? T.lista() : T.busca().then(T.lista)) : a.acao === 'estado' ? T.estado(a.nome) : T.liga(a.nome, a.acao === 'ligar') });
 
 // tela de ajustes
 const $ = id => document.getElementById(id);
-function mostra(txt) { if ($('tuSt')) $('tuSt').textContent = txt; if ($('tuLista')) $('tuLista').innerHTML = T.aparelhos.map(d => '<div class="wfst">' + (d.online ? '🟢 ' : '⚪ ') + d.nome.replace(/</g, '&lt;') + ' <small>(' + (d.cat || '') + ')</small></div>').join(''); }
-function preenche() { if (!$('tuId')) return; $('tuId').value = conta.id || ''; $('tuSec').value = conta.sec ? '••••••••' : ''; $('tuReg').value = conta.reg || 'us'; mostra(T.configurado() ? T.aparelhos.length + ' aparelho(s)' : 'Não configurado.'); }
+function mostra(txt) { if ($('tuSt')) $('tuSt').textContent = txt; if ($('tuLista')) $('tuLista').innerHTML = T.aparelhos.map(d => '<div class="wfst">' + (d.pai ? '&nbsp;&nbsp;↳ ' : '') + (d.online ? '🟢 ' : '⚪ ') + d.nome.replace(/</g, '&lt;') + ' <small>(' + (d.cat || '') + ')</small></div>').join(''); }
+function preenche() { if (!$('tuId')) return; $('tuId').value = conta.id || ''; $('tuSec').value = conta.sec ? '••••••••' : ''; $('tuReg').value = conta.reg || 'us'; mostra(T.configurado() ? T.aparelhos.filter(d => !d.pai).length + ' aparelho(s)' : 'Não configurado.'); }
 setTimeout(() => {
   preenche();
   if ($('tuSalva')) $('tuSalva').onclick = async () => {
     const id = $('tuId').value.trim(), sec = $('tuSec').value.trim();
     conta = { id, sec: /^•+$/.test(sec) ? conta.sec : sec, reg: $('tuReg').value }; token = null; grava(conta);
     mostra('Conectando na Tuya…');
-    try { const l = await T.busca(); mostra('Pronto! ' + l.length + ' aparelho(s). Fale: "liga a ' + (l[0] ? l[0].nome : 'luz') + '"'); }
+    try { const l = await T.busca(); const bt = l.filter(d => d.pai).length; mostra('Pronto! ' + (l.length - bt) + ' aparelho(s)' + (bt ? ' e ' + bt + ' botões de interruptor' : '') + '. Fale: "liga a ' + (l[0] ? l[0].nome : 'luz') + '"'); }
     catch (e) { mostra('Não deu: ' + (e.message || e)); }
   };
   if ($('tuApaga')) $('tuApaga').onclick = () => { conta = {}; token = null; grava(conta); T.aparelhos = []; localStorage.removeItem('tuyaAparelhos'); preenche(); };
