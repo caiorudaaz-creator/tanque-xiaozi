@@ -3,7 +3,7 @@
 // fotos da familia; musiquinhas; hora de dormir. O tanque fica lento, nunca avanca e para quando ela chega perto.
 // Para sair: segure o dedo 3 segundos no canto de cima, a esquerda.
 (() => {
-const B = window.bebe = { ativo: false };
+const B = window.bebe = { ativo: false, volume: 0.8 };
 const cv = document.getElementById('bebeTela'), g = cv.getContext('2d');
 let W = 0, H = 0;
 function ajusta() { const d = Math.min(devicePixelRatio || 1, 1.5); W = innerWidth; H = innerHeight; cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0); }
@@ -79,15 +79,19 @@ const CARETAS = [['surpresa', 'Ôôô!'], ['feliz', 'Iêêê!'], ['rindo', 'Hihi
 const MUSICAS = {
   brilha: { nome: 'Brilha brilha estrelinha', bpm: 100, n: 'C1 C1 G1 G1 A1 A1 G2 F1 F1 E1 E1 D1 D1 C2 G1 G1 F1 F1 E1 E1 D2 G1 G1 F1 F1 E1 E1 D2 C1 C1 G1 G1 A1 A1 G2 F1 F1 E1 E1 D1 D1 C2' },
   sino: { nome: 'Bate o sino pequenino', bpm: 120, n: 'E1 E1 E2 E1 E1 E2 E1 G1 C1 D1 E4 F1 F1 F1 F1 F1 E1 E1 E1 E1 D1 D1 E1 D2 G2' },
+  marcha: { nome: 'Marcha soldado', bpm: 120, n: 'C1 C1 C1 D1 E2 E2 D1 D1 D1 E1 F2 E2 C1 C1 C1 D1 E1 F1 G1 E1 D1 D1 E1 D1 C2' },
+  parabens: { nome: 'Parabéns pra você', bpm: 100, n: 'G.5 G.5 A1 G1 c1 B2 G.5 G.5 A1 G1 d1 c2 G.5 G.5 e1 c1 B1 A2 F.5 F.5 e1 c1 d1 c2' },
+  sapo: { nome: 'O sapo não lava o pé', bpm: 120, n: 'C1 E1 G1 G1 G1 A1 G1 E1 C1 E1 G1 G1 G1 A1 G2 F1 F1 D1 D1 E1 E1 C2' },
+  ciranda: { nome: 'Ciranda cirandinha', bpm: 110, n: 'G1 G1 E1 G1 G1 E1 G1 A1 G1 F1 E1 D2 F1 F1 D1 F1 F1 D1 F1 G1 F1 E1 D1 C2' },
   jacques: { nome: 'Frei Martinho', bpm: 110, n: 'C1 D1 E1 C1 C1 D1 E1 C1 E1 F1 G2 E1 F1 G2 G.5 A.5 G.5 F.5 E1 C1 G.5 A.5 G.5 F.5 E1 C1 C1 g31 C2 C1 g31 C2' },
 };
-function tocaMusica(m, lento = 1, aoBater) {
+function tocaMusica(m, lento = 1, aoBater, fora) {
   const ms = 60000 / m.bpm * lento; let t = 0, k = 0;
   const notas = m.n.split(' ').map(x => { const nn = x.match(/^([A-Ga-g]3?)([\d.]+)$/); return [NOTA[nn[1]], +nn[2]]; });
   const timers = [];
   for (const [f, d] of notas) {
     const i = k++;
-    timers.push(setTimeout(() => { if (!B.ativo) return; nota(f, 0, d * ms / 1000 * 0.95, lento > 1 ? 0.12 : 0.2, lento > 1 ? 'sine' : 'triangle'); aoBater && aoBater(i, f); }, t));
+    timers.push(setTimeout(() => { if (!B.ativo && !fora) return; nota(f, 0, d * ms / 1000 * 0.95, lento > 1 ? 0.12 : 0.2, lento > 1 ? 'sine' : 'triangle'); aoBater && aoBater(i, f); }, t));
     t += d * ms;
   }
   return { fim: t, para: () => timers.forEach(clearTimeout) };
@@ -350,8 +354,62 @@ function reduz(arquivo) {
   });
 }
 // frases fixas do modo bebe (para guardar antes com a voz do XiaoZhi)
+// ------------------------------------------------------------ ouvir o bebe: choro e risada (pelo nivel do microfone)
+const nivel = []; let ultChoro = 0, ultRiso = 0, picos = [];
+B.ouve = m => {
+  if (!B.ativo && !B.babaOn) return;
+  if (Date.now() < (window.vozLocalAte || 0)) return;
+  const t = performance.now();
+  nivel.push(m); if (nivel.length > 50) nivel.shift();               // ~3 s (quadros de 60 ms)
+  if (m > 0.12 && (!picos.length || t - picos[picos.length - 1] > 140)) picos.push(t);
+  picos = picos.filter(p => t - p < 2000);
+  const alto = nivel.filter(x => x > 0.09).length / nivel.length;
+  if (nivel.length >= 45 && alto > 0.65 && Date.now() - ultChoro > 20000) { ultChoro = Date.now(); nivel.length = 0; aoChoro(); }
+  else if (picos.length >= 5 && alto < 0.5 && Date.now() - ultRiso > 8000) { ultRiso = Date.now(); picos = []; aoRiso(); }
+};
+function aoChoro() {
+  window.avisaPais && avisaPais('O bebê está chorando 😢', window.visao && visao.ligada ? visao.foto(640, 0.7) : '');
+  if (!B.ativo) return;                                              // na baba eletronica so avisa
+  fala('Shhh… tá tudo bem.');
+  try { if (B.atual && B.atual.prox) clearTimeout(B.atual.prox); } catch (e) { }
+  setTimeout(() => { if (B.ativo) tocaMusica(MUSICAS.brilha, 1.7); }, 1800);
+}
+function aoRiso() {
+  if (!B.ativo) return;
+  fala(sorteia(['Hihi! Que risada gostosa!', 'Uhuu! Que alegria!']));
+  festa(4);
+}
+// ------------------------------------------------------------ baba eletronica: olha e segue o bebe de longe e avisa quando ele acorda
+let babaT = 0, babaCfg = null, quietoDesde = 0, dormindoBebe = false, mexeu = 0;
+B.baba = async on => {
+  clearInterval(babaT);
+  if (!on) {
+    B.babaOn = false; if (window.visao) visao.para();
+    if (babaCfg) { cfg.distMin = babaCfg.d; cfg.velSegue = babaCfg.v; babaCfg = null; }
+    window.avisaPais && avisaPais('Babá eletrônica desligada');
+    return 'babá eletrônica desligada';
+  }
+  if (!window.visao) return 'sem câmera';
+  B.babaOn = true; quietoDesde = Date.now(); dormindoBebe = false; mexeu = 0;
+  babaCfg = { d: cfg.distMin, v: cfg.velSegue };
+  cfg.distMin = Math.max(80, (cfg.bebeDist || 40) * 2); cfg.velSegue = 35;    // de longe e devagar
+  try { await mic.inicia(); } catch (e) { }
+  await visao.segue(); window.atualizaBotoesCam && atualizaBotoesCam();
+  window.avisaPais && avisaPais('Babá eletrônica ligada: estou olhando o bebê');
+  babaT = setInterval(() => {
+    if (!B.babaOn) return;
+    const mov = visao.movimento || 0;
+    if (mov > 0.05) mexeu++; else mexeu = Math.max(0, mexeu - 1);
+    if (mov < 0.02) { if (!dormindoBebe && Date.now() - quietoDesde > 180000) { dormindoBebe = true; window.avisaPais && avisaPais('O bebê dormiu 😴'); } }
+    else quietoDesde = Date.now();
+    if (dormindoBebe && mexeu >= 3) { dormindoBebe = false; mexeu = 0; quietoDesde = Date.now(); window.avisaPais && avisaPais('O bebê acordou! 👶', visao.foto(640, 0.7)); }
+  }, 1500);
+  return 'babá eletrônica ligada';
+};
+B.musicas = () => Object.keys(MUSICAS);
+B.toca = (k, aoBater) => { const nomes = Object.keys(MUSICAS); const m = MUSICAS[k] || MUSICAS[nomes[(Math.random() * nomes.length) | 0]]; return tocaMusica(m, 1, aoBater, true); };
 B.frases = () => {
-  const f = ['Cadê?', 'Achou!', 'Hihi!', 'Hora de nanar…', 'Ei! Olha aqui!', 'Cadê você?', 'Uhuu! Aqui!', 'Psiu! Olha!', 'Oi! Você chegou pertinho!', 'Olá! Que bom te ver!', 'Bu! Hihi!', 'Oi!', 'Você falou!', 'Que lindo!', 'Ôôô!', 'Olha quem é!'];
+  const f = ['Shhh… tá tudo bem.', 'Hihi! Que risada gostosa!', 'Uhuu! Que alegria!', 'Cadê?', 'Achou!', 'Hihi!', 'Hora de nanar…', 'Ei! Olha aqui!', 'Cadê você?', 'Uhuu! Aqui!', 'Psiu! Olha!', 'Oi! Você chegou pertinho!', 'Olá! Que bom te ver!', 'Bu! Hihi!', 'Oi!', 'Você falou!', 'Que lindo!', 'Ôôô!', 'Olha quem é!'];
   if (window.cfg && cfg.bebeNome) f.push('Oi, ' + cfg.bebeNome + '!', cfg.bebeNome + '!');
   for (const b of BICHOS) f.push('Olha o ' + b[1] + '! ' + b[2], b[2]);
   for (const fo of FORMAS) for (const c of CORES_NOME) f.push(fo[0].toUpperCase() + fo.slice(1) + ' ' + c[0] + '!');

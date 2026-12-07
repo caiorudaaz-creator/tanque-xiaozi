@@ -343,6 +343,14 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface
         public String camEndereco() { return CameraWeb.endereco(); }
+        /** Aviso para a pagina dos pais (http://IP:8080): texto e foto opcional (JPEG base64). */
+        @JavascriptInterface
+        public void aviso(String texto, String fotoB64) {
+            if (camWeb == null) return;
+            byte[] f = null;
+            try { if (fotoB64 != null && !fotoB64.isEmpty()) f = Base64.decode(fotoB64, Base64.DEFAULT); } catch (Exception ignored) { }
+            camWeb.aviso(texto == null ? "" : texto, f);
+        }
         @JavascriptInterface
         public String ids() {
             String mac = prefs.getString("mac", null), uuid = prefs.getString("uuid", null);

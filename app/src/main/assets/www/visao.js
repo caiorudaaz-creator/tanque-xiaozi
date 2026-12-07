@@ -1,6 +1,6 @@
 // Visao do bichinho: acha rostos com a camera da frente (MediaPipe, roda no proprio celular,
 // sem internet), marca o alvo, faz os olhos seguirem a pessoa e, se pedirem, segue com o tanque.
-import { FaceDetector, ObjectDetector, FilesetResolver } from './mp/vision_bundle.mjs';
+import { FaceDetector, ObjectDetector, PoseLandmarker, FilesetResolver } from './mp/vision_bundle.mjs';
 
 const V = window.visao = {
   ligada: false, ligando: null, seguindo: false,
@@ -28,7 +28,7 @@ V.nomeEn = function (pt) {   // 'copo' -> 'cup'
   for (const k in PT) if (PT[k].startsWith(pt) || pt.startsWith(PT[k])) return k;
   return null;
 };
-let objDet = null, ultObj = 0;
+let objDet = null, ultObj = 0, poseDet = null, poseCarregando = false, ultPose = 0, visionFs = null;
 let video, det, rodando = false, ultFrame = -1, travado = null;
 const pv = document.getElementById('cam'), pg = pv.getContext('2d');
 
@@ -42,7 +42,7 @@ V.liga = function () {
       video.muted = true; video.playsInline = true; video.srcObject = st;
       await video.play();
       const base = new URL('mp/wasm', location.href).href;
-      const fs = await FilesetResolver.forVisionTasks(base);
+      const fs = visionFs = await FilesetResolver.forVisionTasks(base);
       const opc = d => ({ baseOptions: { modelAssetPath: new URL('mp/face.tflite', location.href).href, delegate: d }, runningMode: 'VIDEO', minDetectionConfidence: 0.6 });
       try { det = await FaceDetector.createFromOptions(fs, opc('GPU')); }
       catch (e) { det = await FaceDetector.createFromOptions(fs, opc('CPU')); }
@@ -102,10 +102,61 @@ function laco() {
     } catch (e) { }
   }
   if (agora - ultPix > 250) { ultPix = agora; analisaPixels(); }
+  if (gestosLigado() && agora - ultPose > 220) { ultPose = agora; olhaPose(agora); }
   escolheAlvo();
   if (pessoasLigado() && agora - ultRec > 1200 && V.rostos.length) reconhece();
   desenhaPrevia();
   window.aoVerRostos && aoVerRostos(V);
+}
+
+// ------------------------------------------------------------ gestos (pose do corpo): acenar, apontar, maos para cima
+const gestosLigado = () => !window.cfg || cfg.gestos !== false;
+const histPulso = [];   // [t, x] do pulso que esta levantado
+const ultGesto = {};
+function carregaPose() {
+  if (poseDet || poseCarregando || !visionFs) return;
+  poseCarregando = true;
+  PoseLandmarker.createFromOptions(visionFs, { baseOptions: { modelAssetPath: new URL('mp/pose.task', location.href).href, delegate: 'GPU' }, runningMode: 'VIDEO', numPoses: 1 })
+    .catch(() => PoseLandmarker.createFromOptions(visionFs, { baseOptions: { modelAssetPath: new URL('mp/pose.task', location.href).href, delegate: 'CPU' }, runningMode: 'VIDEO', numPoses: 1 }))
+    .then(d => { poseDet = d; window.appLog && appLog('gestos prontos'); })
+    .catch(e => { window.appLog && appLog('gestos falharam: ' + (e.message || e)); })
+    .finally(() => { poseCarregando = false; });
+}
+function gesto(nome, lado) {
+  const t = Date.now(); if (t - (ultGesto[nome] || 0) < 5000) return;
+  ultGesto[nome] = t; V.ultGesto = { nome, lado, t };
+  window.appLog && appLog('gesto: ' + nome + (lado ? ' ' + lado : ''));
+  window.aoGesto && aoGesto(nome, lado);
+}
+function olhaPose(agora) {
+  if (!poseDet) { carregaPose(); return; }
+  let r; try { r = poseDet.detectForVideo(video, agora + 1); } catch (e) { return; }
+  const p = r.landmarks && r.landmarks[0]; if (!p) { histPulso.length = 0; return; }
+  const vis = k => (p[k].visibility === undefined || p[k].visibility > 0.5);
+  const inv = window.cfg && cfg.camInv, X = k => inv ? 1 - p[k].x : p[k].x;   // x no lado do robo (como os rostos)
+  const nariz = p[0], oE = p[11], oD = p[12], pE = p[15], pD = p[16];
+  if (!vis(0) || !vis(11) || !vis(12)) return;
+  const ombro = Math.abs(oE.x - oD.x) || 0.2;
+  // maos para cima: os dois pulsos acima do nariz
+  if (vis(15) && vis(16) && pE.y < nariz.y && pD.y < nariz.y) { histPulso.length = 0; return gesto('festa'); }
+  // apontar: braco esticado para o lado na altura do ombro
+  for (const [pk, ok] of [[15, 11], [16, 12]]) {
+    if (!vis(pk)) continue;
+    const dx = X(pk) - X(ok), dy = Math.abs(p[pk].y - p[ok].y);
+    if (dy < ombro * 0.45 && Math.abs(dx) > ombro * 1.6) return gesto('aponta', dx > 0 ? 'direita' : 'esquerda');
+  }
+  // acenar: um pulso acima do ombro, balancando de um lado pro outro
+  const k = vis(15) && pE.y < oE.y ? 15 : vis(16) && pD.y < oD.y ? 16 : -1;
+  if (k < 0) { histPulso.length = 0; return; }
+  histPulso.push([agora, p[k].x]); while (histPulso.length && agora - histPulso[0][0] > 1800) histPulso.shift();
+  let trocas = 0, dir = 0, amp = 0;
+  for (let i = 1; i < histPulso.length; i++) {
+    const d = histPulso[i][1] - histPulso[i - 1][1];
+    if (Math.abs(d) < 0.01) continue;
+    const s = Math.sign(d); if (dir && s !== dir) trocas++; dir = s;
+  }
+  const xs = histPulso.map(h => h[1]); amp = Math.max(...xs) - Math.min(...xs);
+  if (trocas >= 3 && amp > ombro * 0.4) { histPulso.length = 0; gesto('aceno'); }
 }
 
 // ------------------------------------------------------------ pixels: marca colorida da caminha e movimento (guarda noturno)
@@ -397,6 +448,26 @@ async function passo() {
   }
 }
 
+// cor do que esta no meio da camera ("que cor e essa?")
+const NOMES_COR = [[0, 'vermelho'], [22, 'laranja'], [48, 'amarelo'], [75, 'verde-claro'], [130, 'verde'], [180, 'azul-claro'], [220, 'azul'], [270, 'roxo'], [315, 'rosa'], [345, 'vermelho']];
+V.corCentro = function () {
+  if (!V.ligada || !video || video.readyState < 2) return null;
+  const c = document.createElement('canvas'); c.width = 24; c.height = 24;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  const vw = video.videoWidth, vh = video.videoHeight, l = Math.min(vw, vh) * 0.25;
+  g.drawImage(video, (vw - l) / 2, (vh - l) / 2, l, l, 0, 0, 24, 24);
+  const d = g.getImageData(0, 0, 24, 24).data;
+  let r = 0, gg = 0, b = 0, n = d.length / 4;
+  for (let i = 0; i < d.length; i += 4) { r += d[i]; gg += d[i + 1]; b += d[i + 2]; }
+  r /= n; gg /= n; b /= n;
+  const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), cc = mx - mn, lum = (mx + mn) / 2;
+  if (cc < 22) return lum > 200 ? 'branco' : lum < 55 ? 'preto' : 'cinza';
+  let h = mx === r ? 60 * (((gg - b) / cc) % 6) : mx === gg ? 60 * ((b - r) / cc + 2) : 60 * ((r - gg) / cc + 4);
+  if (h < 0) h += 360;
+  if (h > 15 && h < 45 && lum < 110) return 'marrom';
+  let nome = 'vermelho'; for (const [ang, nm] of NOMES_COR) if (h >= ang) nome = nm;
+  return nome;
+};
 // descricao para a IA
 V.descreve = function () {
   if (!V.ligada) return 'câmera desligada';
@@ -416,6 +487,7 @@ V.descreve = function () {
   }
   if (V.objetos.length) t += ' Coisas que reconheço: ' + V.objetos.map(o => o.pt + ' ' + lado(o)).join('; ') + '.';
   if (V.seguindo) t += V.segueObj ? ' Estou seguindo: ' + (PT[V.segueObj] || V.segueObj) + '.' : ' Estou seguindo a pessoa.';
+  const cor = V.corCentro(); if (cor) t += ' A cor do que está bem no meio da câmera é ' + cor + '.';
   if (V.sensorOk && V.dist > 0) t += ' Sensor de distância: ' + Math.round(V.dist) + ' cm.';
   return t;
 };

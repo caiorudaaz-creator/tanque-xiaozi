@@ -89,6 +89,14 @@ body.bebe #top,body.bebe #vida,body.bebe #bar,body.bebe #cam,body.bebe #sub,body
     <button data-m="esconde">🙈 Esconde-esconde</button>
     <button data-m="pararJogo">⏹️ Parar brincadeira</button>
     <button data-m="bebe">👶 Modo bebê</button>
+    <button data-m="baba">📡 Babá eletrônica</button>
+    <button data-m="musica">🎵 Música e dança</button>
+    <button data-m="palmas">👏 Dança com palmas</button>
+    <button data-m="explora">🧭 Explorar</button>
+    <button data-m="vigia">🛡️ Vigia da casa</button>
+    <button data-m="tabuada">✖️ Tabuada</button>
+    <button data-m="perguntas">❓ Perguntas</button>
+    <button data-m="ler">📖 Ler lição</button>
     <button data-m="camera">👀 Câmera</button>
     <button data-m="segue">🎯 Me seguir</button>
     <button data-m="controle">🕹️ Controle do tanque</button>
@@ -181,6 +189,9 @@ body.bebe #top,body.bebe #vida,body.bebe #bar,body.bebe #cam,body.bebe #sub,body
   <input type="range" id="iCar" min="2" max="60" step="1">
   <label><input type="checkbox" id="iRot" style="width:auto"> Rotina do dia (bom dia, boa tarde, dorme à noite e acorda de manhã)</label>
   <div class="row"><label style="flex:1">Dorme às <input id="iDorme" type="time"></label><label style="flex:1">Acorda às <input id="iAcorda" type="time"></label></div>
+  <label>Cidade (para a previsão do tempo no bom dia)</label>
+  <input id="iCidade" placeholder="ex.: Campinas" autocomplete="off">
+  <label><input type="checkbox" id="iDesp" style="width:auto"> Despertar com música na hora de acordar</label>
   <label><input type="checkbox" id="iCam2" style="width:auto"> Ir pra caminha quando a bateria do tanque estiver fraca</label>
   <div class="row"><label style="flex:1">Cor da marca <select id="iCorC"><option value="verde">verde</option><option value="azul">azul</option><option value="rosa">rosa</option><option value="vermelho">vermelho</option><option value="amarelo">amarelo</option><option value="laranja">laranja</option></select></label><label style="flex:1">Bateria abaixo de <b id="vBatC"></b><input type="range" id="iBatC" min="10" max="60" step="5"></label></div>
   <small>A caminha é um lugar com uma folha de papel bem colorida em pé (uns 20 x 30 cm), na altura da câmera. Ele procura essa cor, vai até ela e dorme.</small>

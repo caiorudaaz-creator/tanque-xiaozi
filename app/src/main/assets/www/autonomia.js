@@ -34,12 +34,13 @@ function rotina() {
   if (!ehNoite && pet.dormindo && h >= acordar && h < acordar + 3 && localStorage.getItem('acordouDia') !== hoje()) {
     localStorage.setItem('acordouDia', hoje());
     pet.acorda(false); reage('feliz', 2500); som('oi'); balao('Bom dia! ☀️ Dormi bem!');
+    if (cfg.despertar !== false) { falaX('Bom dia! Hora de acordar!', { balao: false }); setTimeout(() => window.bebe && bebe.toca && bebe.toca('brilha'), 3500); }
   }
   // primeira pessoa que ele ve em cada periodo: cumprimenta conforme a hora
   if (!pet.dormindo && vendoAlguem()) {
     const chave = hoje() + periodo(h);
     if (A.cumprimentou !== chave && !A.jogo) {
-      const extra = h >= 11.5 && h < 13.5 ? ' Pergunte se já almoçou.' : h >= 6 && h < 9 ? ' Pergunte se dormiu bem.' : '';
+      const extra = (h >= 11.5 && h < 13.5 ? ' Pergunte se já almoçou.' : h >= 6 && h < 9 ? ' Pergunte se dormiu bem.' : '') + (h >= 5 && h < 12 && A.previsaoTxt ? ' Conte a previsão do tempo: ' + A.previsaoTxt : '');
       const ok = puxaConversa('(É ' + periodo(h) + ', ' + horaTxt(h) + '. Você acabou de ver alguém pela primeira vez neste período. Dê ' + saudacao(h).replace(/[^\wÀ-ú ]/g, '').trim().toLowerCase() + ' de um jeito alegre.' + extra + ')', true);
       if (ok || !ws.aberto || estado === 'parado') { A.cumprimentou = chave; reage('feliz', 2200); balao(saudacao(h)); }   // se nao deu agora, tenta de novo daqui a pouco
     }
@@ -234,7 +235,7 @@ A.joga = function (nome) {
 };
 
 FERRAMENTAS.push({ name: 'self.brincadeira',
-  description: 'Brincadeiras com a criança, usando câmera e tanque. jogo: ppt (pedra, papel e tesoura pelo controle), estatua (você dança e para; quem mexer perde), esconde (você conta até 10 e procura), pega (você corre atrás e depois foge), parar.',
+  description: 'Brincadeiras: ppt (pedra, papel e tesoura pelo controle de PS3), estatua, esconde, pega, parar.',
   inputSchema: { type: 'object', properties: { jogo: { type: 'string', enum: ['ppt', 'estatua', 'esconde', 'pega', 'parar'] } }, required: ['jogo'] },
   run: a => A.joga(a.jogo) });
 
@@ -348,6 +349,8 @@ const env = [];            // nivel de cada quadro de 60 ms (ultimos ~6 s)
 let musica = 0, dancando = false, batida = 0, ultBatida = 0, ultDancinha = 0;
 window.aoQuadroMic = m => {
   env.push(m); if (env.length > 100) env.shift();
+  ouvePalma(m);
+  window.bebe && bebe.ouve && bebe.ouve(m);
   if (dancando && batida && performance.now() - ultBatida > batida * 0.95) { ultBatida = performance.now(); rosto.pulo = 0.6; }
 };
 function ouveMusica() {
@@ -438,6 +441,128 @@ FERRAMENTAS.push({ name: 'self.tanque.mapa',
   description: 'Mapa de obstáculos em volta (bússola + sensor). acao=ver: diz onde tem obstáculo e onde está livre. acao=ir_livre: vira e anda para o lado mais livre.',
   inputSchema: { type: 'object', properties: { acao: { type: 'string', enum: ['ver', 'ir_livre'] } }, required: ['acao'] },
   run: a => a.acao === 'ir_livre' ? vaiProLivre() : descreveMapa() });
+
+// ============================================================ modos do menu (engrenagem)
+window.avisaPais = (texto, foto) => { try { NV.aviso && NV.aviso(texto, foto || ''); } catch (e) { } log('aviso para os pais:', texto); };
+const FR_MODOS = { vigiaLiga: 'Modo vigia ligado. Vou cuidar da casa!', vigiaDesliga: 'Modo vigia desligado.', exploraLiga: 'Vou explorar a casa!', exploraDesliga: 'Cansei de explorar!',
+  musica: 'Música! Bora dançar!', gostou: 'Gostou da minha dança?', palmasLiga: 'Bate palmas que eu danço!', palmasDesliga: 'Parei de dançar.', estudo: 'Hora de estudar!' };
+window.FRASES_JOGOS = (window.FRASES_JOGOS || []).concat(Object.values(FR_MODOS), ['Bom dia! Hora de acordar!']);
+A.modo = null;   // 'vigia' | 'explora' | 'palmas'
+function paraModoMenu() {
+  if (A.modo === 'vigia' || A.modo === 'explora') { tankGet('/m?v=0').catch(() => {}); paraVivo(); }
+  clearInterval(A.modoT); A.modo = null;
+}
+// ---- VIGIA DA CASA: patrulha (anda um pouco, para e olha), foto de quem nao conhece e aviso no celular dos pais
+let vigiaFase = 0, ultAvisoVigia = {};
+A.vigia = async on => {
+  paraModoMenu();
+  if (!on) { falaX(FR_MODOS.vigiaDesliga, { balao: false }); return 'vigia desligado'; }
+  A.modo = 'vigia'; vigiaFase = Date.now();
+  if (window.visao && !visao.ligada) { await visao.liga(); atualizaBotoesCam(); }
+  falaX(FR_MODOS.vigiaLiga, { balao: false }); avisaPais('Modo vigia ligado');
+  A.modoT = setInterval(() => {
+    if (A.modo !== 'vigia' || !window.visao) return;
+    const t = Date.now(), ciclo = (t - vigiaFase) % 100000;           // 30 s andando, 70 s parado olhando
+    if (ciclo < 2000 && tanqueLivreParaJogo()) { tankGet('/m?v=1').catch(() => {}); mantemVivo(); }
+    else if (ciclo > 30000 && ciclo < 32500) { tankGet('/m?v=0').catch(() => {}); paraVivo(); }
+    const recentes = t - (visao.ultPessoas || 0) < 3000 ? visao.pessoas : [];
+    const quem = recentes.find(p => p.nome), estranho = recentes.find(p => !p.nome && p.w > 0.08);
+    const chave = estranho ? '?' : quem ? quem.nome : (ciclo > 33000 && visao.movimento > 0.08 ? 'mov' : '');
+    if (!chave || t - (ultAvisoVigia[chave] || 0) < (chave === '?' ? 60000 : 300000)) return;
+    ultAvisoVigia[chave] = t;
+    const foto = visao.foto(640, 0.7);
+    if (chave === '?') { avisaPais('Pessoa que eu não conheço na frente do tanque!', foto); NV.salvaFoto && foto && NV.salvaFoto(foto, 'vigia'); reage('surpresa', 2000); }
+    else if (chave === 'mov') avisaPais('Vi movimento perto do tanque.', foto);
+    else avisaPais('Vi ' + chave + '.', foto);
+  }, 1500);
+  return 'vigia ligado: patrulho a casa e aviso no celular dos pais (página do tanque, porta 8080)';
+};
+// ---- EXPLORAR comentando o que ve
+A.explora = async on => {
+  paraModoMenu();
+  if (!on) { falaX(FR_MODOS.exploraDesliga, { balao: false }); return 'parei de explorar'; }
+  A.modo = 'explora';
+  if (window.visao && !visao.ligada) { await visao.liga(); atualizaBotoesCam(); }
+  falaX(FR_MODOS.exploraLiga, { balao: false });
+  if (tanqueLivreParaJogo()) { tankGet('/m?v=1').catch(() => {}); mantemVivo(); }
+  let ultComentario = Date.now();
+  A.modoT = setInterval(() => {
+    if (A.modo !== 'explora' || !window.visao) return;
+    if (Date.now() - ultComentario > 25000 && (visao.objetos.length || visao.rostos.length || visao.corpos.length)) {
+      if (puxaConversa('(Você está explorando a casa sozinho com o tanque. A câmera vê: ' + visao.descreve() + ' Comente o que achou numa frase curta e curiosa.)', true)) ultComentario = Date.now();
+    }
+    if (Date.now() - ultComentario > 180000) A.explora(false);    // 3 min sem nada: cansa
+  }, 3000);
+  return 'explorando';
+};
+// ---- MUSICA: toca uma musica e danca no ritmo
+A.musica = () => {
+  if (!window.bebe || !bebe.toca) return 'sem músicas';
+  falaX(FR_MODOS.musica, { balao: false }); reage('rindo', 2500);
+  setTimeout(() => {
+    let lado = 1;
+    const m = bebe.toca(null, i => { rosto.pulo = 0.7; if (i % 4 === 0 && tanqueLivreParaJogo()) { lado = -lado; anda(45 * lado, 0, 250); } });
+    setTimeout(() => { if (tanqueLivreParaJogo()) tankGet('/man?v=4').catch(() => {}); falaX(FR_MODOS.gostou, { balao: false }); }, m.fim + 400);
+  }, 2500);
+  return 'tocando música';
+};
+// ---- DANCAR COM PALMAS: cada palma = um passinho
+let ultPalma = 0, ladoPalma = 1;
+A.palmas = on => {
+  paraModoMenu();
+  if (!on) { falaX(FR_MODOS.palmasDesliga, { balao: false }); return 'parei'; }
+  A.modo = 'palmas'; falaX(FR_MODOS.palmasLiga, { balao: false });
+  A.modoT = setInterval(() => { if (Date.now() - ultPalma > 120000 && A.modo === 'palmas') A.palmas(false); }, 10000);
+  ultPalma = Date.now();
+  return 'dançando com palmas';
+};
+function ouvePalma(m) {
+  if (A.modo !== 'palmas' || estado === 'falando' || Date.now() < vozLocalAte) return;
+  const n = env.length; if (n < 10) return;
+  const media = env.slice(-30).reduce((a, b) => a + b, 0) / Math.min(30, n);
+  if (m > 0.12 && m > media * 3 && performance.now() - (ouvePalma.t || 0) > 250) {
+    ouvePalma.t = performance.now(); ultPalma = Date.now();
+    rosto.pulo = 0.8; ladoPalma = -ladoPalma;
+    if (tanqueLivreParaJogo()) anda(50 * ladoPalma, 0, 220);
+  }
+}
+// ---- ESTUDO: tabuada, perguntas e ler o que mostrarem para a camera (a IA conduz)
+A.estudo = tipo => {
+  falaX(FR_MODOS.estudo, { balao: false });
+  const t = { tabuada: 'Comece um treino de tabuada com a criança: pergunte uma conta de cada vez (ex.: quanto é 7 vezes 8?), espere a resposta, diga se acertou com carinho e explique se errou. Faça 10 contas e no fim diga quantas acertou.',
+    perguntas: 'Comece um jogo de perguntas de escola para criança (ciências, português, geografia, animais): uma pergunta por vez, espere a resposta, explique a resposta certa numa frase. Faça 8 perguntas e diga o placar.',
+    ler: 'Peça para a criança mostrar para a câmera o texto ou a lição. Quando ela mostrar, use self.camera.take_photo com a pergunta "leia o texto da foto" e leia em voz alta devagar; depois ajude a entender.' }[tipo] || '';
+  setTimeout(() => { if (!puxaConversa('(' + t + ')', true)) msg({ type: 'listen', state: 'detect', text: '(' + t + ')' }); }, 2500);
+  return 'estudo: ' + tipo;
+};
+// ---- ROTINA: previsao do tempo (Open-Meteo, sem chave) para o bom dia
+const TEMPO = { 0: 'céu limpo', 1: 'quase sem nuvens', 2: 'algumas nuvens', 3: 'nublado', 45: 'neblina', 48: 'neblina', 51: 'garoa', 53: 'garoa', 55: 'garoa forte', 61: 'chuva fraca', 63: 'chuva', 65: 'chuva forte', 80: 'pancadas de chuva', 81: 'pancadas de chuva', 82: 'chuva muito forte', 95: 'trovoadas', 96: 'trovoadas', 99: 'trovoadas' };
+A.previsao = async () => {
+  const cid = String(cfg.cidade || '').trim(); if (!cid) return '';
+  try {
+    let g = JSON.parse(localStorage.getItem('geoCidade') || 'null');
+    if (!g || g.nome !== cid) {
+      const r = await (await fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&language=pt&name=' + encodeURIComponent(cid))).json();
+      const x = r.results && r.results[0]; if (!x) return '';
+      g = { nome: cid, lat: x.latitude, lon: x.longitude }; localStorage.setItem('geoCidade', JSON.stringify(g));
+    }
+    const f = await (await fetch('https://api.open-meteo.com/v1/forecast?timezone=auto&forecast_days=1&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&latitude=' + g.lat + '&longitude=' + g.lon)).json();
+    const d = f.daily; if (!d) return '';
+    return 'Previsão de hoje em ' + cid + ': ' + (TEMPO[d.weather_code[0]] || 'tempo variado') + ', mínima de ' + Math.round(d.temperature_2m_min[0]) + ' e máxima de ' + Math.round(d.temperature_2m_max[0]) + ' graus' + (d.precipitation_probability_max[0] >= 40 ? ', com ' + d.precipitation_probability_max[0] + '% de chance de chuva' : '') + '.';
+  } catch (e) { log('previsão do tempo falhou:', String(e.message || e)); return ''; }
+};
+A.previsaoTxt = ''; A.previsaoDia = '';
+setInterval(() => { if (cfg.cidade && A.previsaoDia !== hoje()) A.previsao().then(t => { if (t) { A.previsaoTxt = t; A.previsaoDia = hoje(); } }); }, 60000);
+FERRAMENTAS.push({ name: 'self.modos',
+  description: 'Modos do amiguinho: vigia (cuida da casa e avisa os pais), explorar, musica (toca e dança), palmas (dança com palmas), estudo_tabuada, estudo_perguntas, estudo_ler, previsao (tempo de hoje), parar.',
+  inputSchema: { type: 'object', properties: { modo: { type: 'string', enum: ['vigia', 'explorar', 'musica', 'palmas', 'estudo_tabuada', 'estudo_perguntas', 'estudo_ler', 'previsao', 'parar'] } }, required: ['modo'] },
+  run: async a => {
+    const m = a.modo;
+    if (m === 'vigia') return A.vigia(true); if (m === 'explorar') return A.explora(true); if (m === 'musica') return A.musica();
+    if (m === 'palmas') return A.palmas(true); if (m.startsWith('estudo_')) return A.estudo(m.slice(7));
+    if (m === 'previsao') return (await A.previsao()) || 'não sei a cidade: peça para colocarem a cidade nos Ajustes';
+    paraModoMenu(); return 'modo parado';
+  } });
 
 setInterval(() => { if (window.bebe && bebe.ativo) return; try { rotina(); humor(); caminha(); guarda(); ouveMusica(); } catch (e) { log('autonomia:', String(e.message || e)); } }, 2000);
 })();
