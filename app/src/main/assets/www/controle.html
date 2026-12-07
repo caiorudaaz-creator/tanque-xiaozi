@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0B0F14">
+<title>Controle do tanque</title>
+<style>
+:root{--bg:#0B0F14;--c1:#151C24;--ln:#232C36;--tx:#E6EDF3;--mu:#8B98A5;--ac:#2DD4BF;--az:#38BDF8;--am:#F59E0B;--er:#F87171}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none}
+button{font:inherit;color:inherit}
+#app{position:fixed;inset:0;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.top{display:flex;align-items:center;gap:8px;padding:8px 10px;height:54px;flex:none}
+.sp{flex:1}
+.net{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--mu);min-width:0;white-space:nowrap}
+.net i{width:9px;height:9px;border-radius:50%;background:var(--er);flex:none}.net.ok i{background:var(--ac)}
+.seg{display:flex;background:var(--c1);border:1px solid var(--ln);border-radius:12px;padding:3px;gap:2px}
+.seg button{border:0;background:none;border-radius:9px;padding:7px 12px;font-size:14px;color:var(--mu)}
+.seg button.on{background:var(--az);color:#04121f;font-weight:700}
+.bt{border:1px solid var(--ln);background:var(--c1);border-radius:12px;padding:8px 12px;font-size:14px;display:flex;align-items:center;gap:6px}
+.bt.on{background:var(--am);color:#231500;border-color:var(--am);font-weight:700}
+#parar{background:#3b1518;border-color:#7f1d1d;color:#fecaca;font-weight:800;letter-spacing:.5px;padding:8px 16px}
+#parar.on{background:var(--er);color:#fff;border-color:var(--er)}
+.ic{width:42px;height:42px;border-radius:12px;border:1px solid var(--ln);background:var(--c1);font-size:22px;line-height:1;padding:0;flex:none}
+.main{flex:1;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;padding:0 10px 10px;min-height:0}
+.lado{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0}
+.lado .t{font-size:13px;color:var(--mu);text-align:center}
+.joy{--tam:min(25vw,58vh,250px);width:var(--tam);height:var(--tam);flex:none;border-radius:50%;background:radial-gradient(circle,#1b2532 0 55%,#121921 56%);border:2px solid var(--ln);position:relative;touch-action:none}
+.joy::before,.joy::after{content:"";position:absolute;background:var(--ln);left:50%;top:12%;bottom:12%;width:2px;transform:translateX(-50%)}
+.joy::after{top:50%;left:12%;right:12%;bottom:auto;width:auto;height:2px;transform:translateY(-50%)}
+.knob{position:absolute;left:50%;top:50%;width:38%;height:38%;margin:-19% 0 0 -19%;border-radius:50%;background:var(--k);box-shadow:0 4px 16px rgba(0,0,0,.5);z-index:1;transition:transform .08s}
+.joy.mexe .knob{transition:none}
+.video{position:relative;width:min(44vw,calc((100vh - 74px) * 4 / 3));aspect-ratio:4/3;background:#05080b;border-radius:14px;overflow:hidden;border:1px solid var(--ln);display:flex;align-items:center;justify-content:center}
+.video img{width:100%;height:100%;object-fit:contain;display:block}
+.video .sem{position:absolute;color:var(--mu);font-size:14px;text-align:center;padding:12px}
+.hud{position:absolute;left:8px;right:8px;bottom:8px;display:flex;gap:8px;align-items:center;font-size:13px}
+.hud span{background:rgba(5,8,11,.72);border-radius:8px;padding:4px 8px}
+.dist{flex:1;height:6px;border-radius:3px;background:rgba(255,255,255,.15);overflow:hidden}.dist b{display:block;height:100%;width:0;background:var(--ac);transition:width .2s}
+.aviso{position:absolute;top:8px;left:8px;right:8px;text-align:center}.aviso span{background:rgba(127,29,29,.9);border-radius:8px;padding:4px 10px;font-size:13px}
+/* menu de tres pontinhos */
+.dim{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;z-index:5}.dim.on{display:block}
+.sheet{position:fixed;top:0;right:0;bottom:0;width:min(420px,92vw);background:var(--c1);border-left:1px solid var(--ln);z-index:6;transform:translateX(105%);transition:transform .2s;overflow:auto;padding:14px 16px calc(16px + env(safe-area-inset-bottom))}
+.sheet.on{transform:none}
+.sheet h2{font-size:17px;margin:0}.sheet h3{font-size:13px;color:var(--mu);margin:16px 0 8px;font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{border:1px solid var(--ln);background:#1C2530;border-radius:10px;padding:9px 12px;font-size:14px}
+.chips button.on{background:var(--ac);color:#04201C;border-color:var(--ac);font-weight:700}
+.end{font-size:14px;background:#0F151C;border-radius:10px;padding:10px;word-break:break-all;user-select:text;-webkit-user-select:text}
+small{color:var(--mu);font-size:12px;line-height:1.4;display:block;margin-top:6px}
+#vira{position:fixed;inset:0;background:var(--bg);z-index:9;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:20px}
+@media (orientation:portrait){body:not(.app) #vira{display:flex}}
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="top">
+    <button class="ic" id="fechar" aria-label="Fechar o controle" style="display:none">✕</button>
+    <div class="net" id="net"><i></i><span>…</span></div>
+    <div class="sp"></div>
+    <div class="seg" id="cond" role="radiogroup" aria-label="Modo de condução"><button data-v="0">Eco</button><button data-v="1">Normal</button><button data-v="2">Drive</button></div>
+    <button class="bt" id="turbo" aria-label="Turbo (segure; só no Drive)">⚡ Turbo</button>
+    <button class="bt" id="parar">PARAR</button>
+    <div class="sp"></div>
+    <span class="net" id="bat"></span>
+    <button class="ic" id="mais" aria-label="Mais funções">⋮</button>
+  </div>
+  <div class="main">
+    <div class="lado"><div class="joy" id="jE" style="--k:var(--ac)"><div class="knob"></div></div><div class="t">Esteiras</div></div>
+    <div class="video" id="video">
+      <img id="img" alt="câmera do tanque">
+      <div class="sem" id="sem">Ligando a câmera…</div>
+      <div class="aviso" id="aviso"></div>
+      <div class="hud"><span id="dTxt">— cm</span><div class="dist"><b id="dBar"></b></div><span id="mTxt">Manual</span></div>
+    </div>
+    <div class="lado"><div class="joy" id="jP" style="--k:var(--am)"><div class="knob"></div></div><div class="t">Pescoço ↕ · girar devagar ↔<br><small style="margin:0">toque duas vezes: centraliza</small></div></div>
+  </div>
+</div>
+
+<div class="dim" id="dim"></div>
+<div class="sheet" id="sheet" role="dialog" aria-label="Mais funções">
+  <div style="display:flex;align-items:center"><h2>Mais funções</h2><div class="sp"></div><button class="ic" id="sFecha" aria-label="Fechar">✕</button></div>
+  <h3>Modos automáticos do tanque</h3>
+  <div class="chips" id="modos"></div>
+  <h3>Manobras</h3>
+  <div class="chips" id="manobras"></div>
+  <h3>Luz e cabeça</h3>
+  <div class="chips"><button id="luz">🔦 Lanterna</button><button id="cen">🎯 Centralizar a cabeça</button><button id="cam">👀 Câmera</button></div>
+  <h3>Usar em outro celular ou PC</h3>
+  <div class="end" id="end">—</div>
+  <small>Abra este endereço no navegador de outro aparelho ligado no mesmo Wi-Fi do celular do tanque. Os dois controles funcionam juntos.</small>
+  <div class="chips" id="sairApp" style="margin-top:16px;display:none"><button id="sair">✕ Fechar o controle</button></div>
+</div>
+
+<div id="vira"><div style="font-size:54px">📱↔️</div><div style="font-size:18px">Vire o celular de lado para usar o controle</div><button class="bt" id="cheia">Tela cheia deitada</button></div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+// No app (dentro da tela do amiguinho) usa as funcoes dele; em outro celular fala com o app pela rede (porta 8080)
+const P = (() => { try { return new URLSearchParams(location.search).has('app') && parent !== window && parent.tankGet ? parent : null; } catch (e) { return null; } })();
+if (P) { document.body.classList.add('app'); $('fechar').style.display = ''; $('sairApp').style.display = ''; }
+
+function fx(u, ms = 1500) { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms); return fetch(u, { signal: c.signal, cache: 'no-store' }).finally(() => clearTimeout(t)); }
+function tq(c) {
+  if (P) return P.tankGet(c);
+  return fx('/tq' + c).then(r => { if (!r.ok) throw new Error('sem tanque'); return r.json(); });
+}
+
+// ---------------------------------------------------------------- estado
+let S = {}, conducao = 1, ok = false, ultOk = 0;
+function net(v) { ok = v; if (v) ultOk = Date.now(); const n = $('net'); n.classList.toggle('ok', v); n.lastChild.textContent = v ? 'Tanque conectado' : (P || ultOk ? 'Sem sinal do tanque' : 'Procurando o tanque…'); }
+const NOME_MODO = ['Manual', 'Explorar', 'Siga', 'Vai e volta', 'Radar', 'Fuja', 'Brincar'];
+function mostra(j) {
+  if (!j || typeof j !== 'object') return;
+  if ('conducao' in j) { conducao = j.conducao; marcaCond(); return; }   // resposta do /set
+  S = j; net(true);
+  if (j.cd !== undefined) { conducao = j.cd; marcaCond(); }
+  $('parar').classList.toggle('on', !!j.p); $('parar').textContent = j.p ? 'SOLTAR' : 'PARAR';
+  $('turbo').classList.toggle('on', !!j.tb);
+  const d = j.s && j.d > 0 ? Math.round(j.d) : null;
+  $('dTxt').textContent = d === null ? 'sensor —' : d + ' cm';
+  const f = d === null ? 0 : Math.max(0, Math.min(1, 1 - d / 150));
+  $('dBar').style.width = (f * 100) + '%'; $('dBar').style.background = d !== null && d <= (j.dp || 20) + 5 ? 'var(--er)' : d !== null && d <= (j.dl || 60) ? 'var(--am)' : 'var(--ac)';
+  $('mTxt').textContent = NOME_MODO[j.m] || 'Manobra';
+  $('bat').textContent = j.bp >= 0 ? '🔋 ' + j.bp + '%' : '';
+  $('aviso').innerHTML = j.p ? '<span>PARAR ligado: toque em SOLTAR</span>' : j.a ? '<span>' + String(j.a).replace(/</g, '&lt;') + '</span>' : '';
+  for (const b of $('modos').children) b.classList.toggle('on', +b.dataset.v === j.m);
+  $('luz').classList.toggle('on', j.lm === 2);
+}
+function marcaCond() { for (const b of $('cond').children) b.classList.toggle('on', +b.dataset.v === conducao); }
+
+// ---------------------------------------------------------------- joysticks (cada um segue o seu dedo)
+const J = { x: 0, y: 0 }, PZ = { x: 0, y: 0 }; let turbo = 0, jFim = 0;
+function joy(id, cb, duplo) {
+  const b = $(id), k = b.querySelector('.knob'); let pid = null, ultToque = 0;
+  const mv = e => {
+    const q = b.getBoundingClientRect(), R = q.width / 2;
+    let x = (e.clientX - q.left - R) / R, y = (e.clientY - q.top - R) / R; const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; }
+    k.style.transform = 'translate(' + x * R * 0.62 + 'px,' + y * R * 0.62 + 'px)';
+    const dz = v => Math.abs(v) < 0.1 ? 0 : v; cb(dz(x), dz(-y));
+  };
+  b.addEventListener('pointerdown', e => {
+    if (pid !== null) return; pid = e.pointerId; b.setPointerCapture(pid); b.classList.add('mexe'); mv(e); e.preventDefault();
+    if (duplo && Date.now() - ultToque < 300) duplo(); ultToque = Date.now();
+  });
+  b.addEventListener('pointermove', e => { if (e.pointerId === pid) mv(e); });
+  const up = e => { if (e.pointerId !== pid) return; pid = null; b.classList.remove('mexe'); k.style.transform = ''; cb(0, 0); jFim = Date.now() + 400; };
+  b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
+}
+joy('jE', (x, y) => { J.x = x; J.y = y; });
+joy('jP', (x, y) => { PZ.x = x; PZ.y = y; }, () => tq('/cen').then(mostra).catch(() => {}));
+const r = v => Math.round(v * 100);
+let ocupado = false, ultEnvio = 0;
+setInterval(() => {
+  if (ocupado) return;
+  const agora = Date.now();
+  const anda = J.x || J.y, pesc = PZ.x || PZ.y, ativo = anda || pesc || turbo;
+  let u;
+  if (ativo || agora < jFim) {
+    if (agora - ultEnvio < 90) return;
+    if (ativo) jFim = agora + 400;
+    // esteiras pelo joystick da esquerda; o da direita mexe o pescoco (cima/baixo) e gira as esteiras devagar (lados)
+    const x = anda ? J.x : PZ.x * 0.4, y = anda ? J.y : 0;
+    u = '/j?x=' + r(x) + '&y=' + r(y) + '&hx=0&hy=' + r(PZ.y) + '&t=' + turbo;
+    if (P && P.controleUsado && (x || y)) P.controleUsado();
+  } else if (agora - ultEnvio >= 400) u = '/st';
+  if (!u) return;
+  ocupado = true; ultEnvio = agora;
+  tq(u).then(mostra).catch(() => net(false)).finally(() => { ocupado = false; });
+}, 30);
+const tb = $('turbo');
+tb.onpointerdown = e => { turbo = 1; tb.setPointerCapture(e.pointerId); };
+tb.onpointerup = tb.onpointercancel = () => { turbo = 0; jFim = Date.now() + 400; };
+
+// ---------------------------------------------------------------- botoes principais
+$('cond').onclick = e => { const b = e.target.closest('button'); if (!b) return; conducao = +b.dataset.v; marcaCond(); tq('/set?k=conducao&v=' + conducao).then(mostra).catch(() => net(false)); };
+$('parar').onclick = () => tq('/p?v=' + (S.p ? 0 : 1)).then(mostra).catch(() => net(false));
+
+// ---------------------------------------------------------------- menu de tres pontinhos
+const abre = () => { $('dim').classList.add('on'); $('sheet').classList.add('on'); mostraEndereco(); };
+const fecha = () => { $('dim').classList.remove('on'); $('sheet').classList.remove('on'); };
+$('mais').onclick = abre; $('dim').onclick = fecha; $('sFecha').onclick = fecha;
+$('modos').innerHTML = [[0, '🕹️ Manual'], [6, '😄 Brincar'], [2, '✋ Siga a mão'], [5, '🏃 Fuja'], [1, '🧭 Explorar'], [4, '📡 Radar'], [3, '↔️ Vai e volta']].map(([v, n]) => '<button data-v="' + v + '">' + n + '</button>').join('');
+$('modos').onclick = e => { const b = e.target.closest('button'); if (b) tq('/m?v=' + b.dataset.v).then(mostra).catch(() => {}); };
+$('manobras').innerHTML = [[0, '↩️ Meia-volta esquerda'], [1, '↪️ Meia-volta direita'], [2, '🔄 Volta 360°'], [3, '〰️ Zigue-zague'], [4, '💃 Dancinha']].map(([v, n]) => '<button data-v="' + v + '">' + n + '</button>').join('');
+$('manobras').onclick = e => { const b = e.target.closest('button'); if (b) { tq('/man?v=' + b.dataset.v).then(mostra).catch(() => {}); fecha(); } };
+let ledAntes = 0;
+$('luz').onclick = () => { const v = S.lm === 2 ? (ledAntes === 2 ? 0 : ledAntes) : 2; if (v === 2) ledAntes = S.lm || 0; tq('/set?k=ledModo&v=' + v).then(() => tq('/st')).then(mostra).catch(() => {}); };
+$('cen').onclick = () => tq('/cen').then(mostra).catch(() => {});
+$('cam').onclick = () => camLigada ? camDesliga() : camLiga();
+function mostraEndereco() {
+  let u = '';
+  if (P) { try { u = P.enderecoControle ? P.enderecoControle() : ''; } catch (e) { } }
+  else u = location.origin + '/controle';
+  $('end').textContent = u || 'O celular do tanque não está em nenhum Wi-Fi';
+}
+const sair = () => { if (P && P.fechaControle) P.fechaControle(); };
+$('fechar').onclick = sair; $('sair').onclick = sair;
+
+// ---------------------------------------------------------------- camera no meio
+let camLigada = false, camT = 0;
+const img = $('img');
+function semImagem(t) { $('sem').textContent = t; $('sem').style.display = t ? '' : 'none'; }
+function camLiga() {
+  camLigada = true; $('cam').classList.add('on');
+  if (P) {
+    const v = P.visao; if (!v) { semImagem('Câmera carregando…'); return; }
+    (v.ligada ? Promise.resolve(true) : v.liga()).then(() => { P.atualizaBotoesCam && P.atualizaBotoesCam(); });
+    clearInterval(camT);
+    camT = setInterval(() => { const f = P.visao && P.visao.foto(480, 0.6); if (f) { img.src = 'data:image/jpeg;base64,' + f; semImagem(''); } }, 120);
+  } else {
+    fx('/liga').catch(() => {});
+    img.onload = () => semImagem('');
+    img.onerror = () => { semImagem('Sem imagem da câmera…'); setTimeout(() => { if (camLigada) img.src = '/video?' + Date.now(); }, 2000); };
+    img.src = '/video?' + Date.now();
+  }
+}
+function camDesliga() {
+  camLigada = false; $('cam').classList.remove('on'); clearInterval(camT); img.removeAttribute('src'); semImagem('Câmera desligada (⋮ → Câmera)');
+}
+camLiga();
+
+// ---------------------------------------------------------------- tela deitada no outro celular
+$('cheia').onclick = () => {
+  const d = document.documentElement;
+  (d.requestFullscreen ? d.requestFullscreen() : Promise.reject()).then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape')).catch(() => {});
+};
+document.addEventListener('contextmenu', e => e.preventDefault());
+window.addEventListener('pagehide', () => { tq('/j?x=0&y=0').catch(() => {}); });
+</script>
+</body>
+</html>

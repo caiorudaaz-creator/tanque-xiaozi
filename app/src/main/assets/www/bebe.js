@@ -431,7 +431,7 @@ B.entra = async function () {
   B.ativo = true; B.desligada = false; B.volume = cfg.bebeVolume / 100;
   document.body.classList.add('bebe'); ajusta();
   // pausa a conversa com o XiaoZhi e as coisas do modo normal
-  antes = { conversa: estado !== 'parado', uiVisivel };
+  antes = { conversa: estado !== 'parado' };
   usuarioParou = true; clearTimeout(reconT);
   if (estado !== 'parado') { try { msg({ type: 'abort' }); } catch (e) { } ws.fecha(); vaiPara('parado'); }
   if (window.autonomia && autonomia.jogo) autonomia.joga('parar');

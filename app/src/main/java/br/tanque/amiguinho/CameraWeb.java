@@ -18,10 +18,22 @@ import java.util.concurrent.atomic.AtomicInteger;
  *   /video                           imagem ao vivo (MJPEG)
  *   /liga  /desliga                  liga ou desliga a camera do app
  *   /st                              estado em JSON
+ *   /controle                        controle do tanque (joysticks + camera), para outro celular
+ *   /tq/j?x=..  /tq/st ...           repassa ao tanque (so as rotas do controle)
  * As fotos vem da pagina do app (camQuadro), so quando tem alguem assistindo.
  */
 class CameraWeb {
-    interface Acoes { void liga(); void desliga(); boolean ligada(); }
+    interface Acoes {
+        void liga(); void desliga(); boolean ligada();
+        /** GET no tanque (http://IP-DO-TANQUE + caminho); null se nao respondeu. */
+        String tanque(String caminho);
+        /** Arquivo do app (assets/www/nome), ou null. */
+        byte[] arquivo(String nome);
+        /** Alguem esta dirigindo pelo controle da rede. */
+        void dirigindo();
+    }
+    // so estas rotas do tanque passam pelo controle da rede
+    private static final String[] ROTAS_TANQUE = { "/j?", "/st", "/m?", "/man?", "/p?", "/cen", "/set?k=conducao&", "/set?k=ledModo&" };
 
     static final int PORTA = 8080;
     private final Acoes acoes;
@@ -110,9 +122,32 @@ class CameraWeb {
                 out.write(("HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: " + f.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
                 out.write(f); out.flush(); return;
             }
+            if (cam.equals("/controle") || cam.startsWith("/controle?") || cam.startsWith("/controle.html")) {
+                byte[] b = acoes.arquivo("controle.html");
+                if (b == null) { responde(out, "text/plain", "sem controle"); return; }
+                out.write(("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + b.length + "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+                out.write(b); out.flush(); return;
+            }
+            if (cam.startsWith("/tq/")) {
+                String c = cam.substring(3);
+                boolean pode = false;
+                for (String r : ROTAS_TANQUE) if (c.startsWith(r) || c.equals(r)) pode = true;
+                if (!pode) { erro(out, 403, "rota nao permitida"); return; }
+                if (c.startsWith("/j?") && !c.matches(".*[?&]x=0&y=0(&.*)?")) acoes.dirigindo();
+                String r = acoes.tanque(c);
+                if (r == null) { erro(out, 502, "{\"erro\":\"tanque nao respondeu\"}"); return; }
+                responde(out, "application/json", r); return;
+            }
             if (cam.startsWith("/st")) { responde(out, "application/json", "{\"ligada\":" + (acoes.ligada() ? 1 : 0) + ",\"assistindo\":" + assistindo.get() + "}"); return; }
             responde(out, "text/html; charset=utf-8", PAGINA);
         } catch (Exception ignored) { }
+    }
+
+    private static void erro(OutputStream out, int cod, String corpo) throws Exception {
+        byte[] b = corpo.getBytes(StandardCharsets.UTF_8);
+        out.write(("HTTP/1.1 " + cod + " Erro\r\nContent-Type: application/json\r\nContent-Length: " + b.length
+                + "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+        out.write(b); out.flush();
     }
 
     private static void responde(OutputStream out, String tipo, String corpo) throws Exception {
@@ -152,7 +187,7 @@ class CameraWeb {
         + "button.s{background:#24344f;color:#e5edf7}.av{max-width:560px;margin:8px auto;text-align:left;background:#152238;border-radius:12px;padding:10px}"
         + ".av b{color:#fbbf24}.av img{width:100%;border-radius:8px;margin-top:6px}#alerta{display:none;background:#dc2626;color:#fff;padding:12px;font-size:20px;font-weight:700}</style></head><body>"
         + "<div id=alerta onclick=\"this.style.display='none'\"></div>"
-        + "<h2>Câmera do tanque 🤖</h2><div id=st>...</div>"
+        + "<h2>Câmera do tanque 🤖</h2><div id=st>...</div><p><a href='/controle' style='color:#38bdf8;font-size:18px'>🕹️ Abrir o controle do tanque</a></p>"
         + "<img id=v src='/video' alt='câmera'><br>"
         + "<button onclick=\"fetch('/liga')\">Ligar a câmera</button><button class=s onclick=\"fetch('/desliga')\">Desligar</button>"
         + "<button class=s onclick='som()'>Testar alarme</button>"

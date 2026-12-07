@@ -99,6 +99,16 @@ public class MainActivity extends Activity {
             public void liga() { js("window.visao && !visao.ligada && visao.liga().then(function(){ window.atualizaBotoesCam && atualizaBotoesCam(); })"); }
             public void desliga() { js("window.visao && visao.ligada && (visao.desliga(), window.atualizaBotoesCam && atualizaBotoesCam())"); }
             public boolean ligada() { return camLigada; }
+            public String tanque(String caminho) { return tanqueAgora("http://" + tqHost + caminho); }
+            public byte[] arquivo(String nome) {
+                try (InputStream in = getAssets().open("www/" + nome)) {
+                    java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                    byte[] buf = new byte[8192]; int n;
+                    while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+                    return bo.toByteArray();
+                } catch (Exception e) { return null; }
+            }
+            public void dirigindo() { js("window.controleUsado && controleUsado()"); }
         });
         camWeb.inicia();
         cacheVoz = new CacheVoz(new java.io.File(getFilesDir(), "voz"));
@@ -152,6 +162,26 @@ public class MainActivity extends Activity {
         if (!temMic() || !temCam()) requestPermissions(PERMS, PEDE_MIC);
         // pagina servida por "https" interno: assim o navegador libera microfone e WebCodecs
         web.loadUrl("https://" + HOST + "/www/index.html");
+    }
+
+    private volatile String tqHost = "192.168.4.1";
+    /** GET sincrono no tanque (para o controle da rede); null se nao respondeu. */
+    private String tanqueAgora(String url) {
+        HttpURLConnection c = null;
+        try {
+            Network w = wifi;
+            URL u = new URL(url);
+            c = (HttpURLConnection) (w != null ? w.openConnection(u) : u.openConnection());
+            c.setConnectTimeout(1500); c.setReadTimeout(2000);
+            if (c.getResponseCode() != 200) return null;
+            try (InputStream in = c.getInputStream()) {
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[2048]; int n;
+                while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+                return bo.toString("UTF-8");
+            }
+        } catch (Exception e) { return null; }
+        finally { if (c != null) c.disconnect(); }
     }
 
     private static final String[] PERMS = {Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA};
@@ -540,6 +570,15 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** Endereco do tanque, para o controle da rede (porta 8080) repassar os comandos. */
+        @JavascriptInterface
+        public void camTanque(String host) { if (host != null && !host.isEmpty()) tqHost = host; }
+        /** Tela deitada enquanto o controle do tanque esta aberto no app. */
+        @JavascriptInterface
+        public void telaDeitada(boolean sim) {
+            ui.post(() -> setRequestedOrientation(sim ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                                      : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED));
+        }
         /** Comando para o ESP32, sempre pelo Wi-Fi (mesmo que o Android ache que ele "nao tem internet"). */
         @JavascriptInterface
         public void tank(final int id, final String url) {
@@ -695,11 +734,5 @@ public class MainActivity extends Activity {
             return "{\"wifiTanque\":" + (wifi != null) + ",\"celular\":" + (celular != null) + ",\"redes\":" + q(sb.toString()) + "}";
         }
 
-        @JavascriptInterface
-        public void abreControle(String url) {
-            ui.post(() -> {
-                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (Exception ignored) { }
-            });
-        }
     }
 }

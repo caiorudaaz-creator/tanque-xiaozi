@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.14.0';
+const VERSAO = '1.15.0';
 const OTA_PADRAO = 'https://api.tenclass.net/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -17,7 +17,7 @@ N.onTank = (id, status, body) => { const f = N.tank[id]; delete N.tank[id]; if (
 N.onWs = (tipo, dado) => ws.evento(tipo, dado);
 N.acha = {};
 N.onAcha = (id, txt) => { const f = N.acha[id]; delete N.acha[id]; if (f) f(txt); };
-N.onVolta = () => { if ($('sCfg').classList.contains('vis')) fechaCfg(); else if ($('sAt').classList.contains('vis')) cancelaAtivacao(); };
+N.onVolta = () => { if (window.fechaControle && $('sCtl').classList.contains('vis')) fechaControle(); else if ($('sCfg').classList.contains('vis')) fechaCfg(); else if ($('sModos').classList.contains('vis')) $('sModos').classList.remove('vis'); else if ($('sAt').classList.contains('vis')) cancelaAtivacao(); };
 
 function httpNet(method, url, headers, body) {
   return new Promise(res => { const id = N.seq++; N.http[id] = res; NV.http(id, method, url, JSON.stringify(headers || {}), body || ''); });
@@ -155,7 +155,6 @@ function desenha(t) {
   desenhaOlhos(g, cx, cy, s, { emo: rosto.emo, P: A, B: EMOCOES[rosto.emo].b, cor: corOlho(rosto.emo), tam: cfg.olhoTam / 100, alcance: cfg.alcance / 100, olhar: rosto.olhar, olharY: rosto.olharY,
     fechado, t, nivel: Math.max(rosto.boca, estado === 'ouvindo' ? Math.min(0.15, micNivel * 0.6) : 0), respira: !dorme, olhoMaior: rosto.olhoMaior, inclina: rosto.inclina, boca: cfg.boca, comendo: agora < rosto.comendoAte });
   // escutando: os olhos ganham um contorno fino
-  if (estado === 'ouvindo' && uiVisivel) { g.fillStyle = cor('#2DD4BF', 0.25 + micNivel * 2); g.beginPath(); g.arc(cx, H - 22, 4 + micNivel * 60, 0, 7); g.fill(); }
   requestAnimationFrame(desenha);
 }
 // olhar curioso: espia para os lados, inclina a cabeca, pisca duas vezes, levanta um olho
@@ -312,12 +311,7 @@ pet.humor = () => {
   if (pet.dormindo) return 'dormindo';
   return 'normal';   // parado o rosto fica SEMPRE no padrao quadrado; fome/sono/alegria so aparecem em reacoes rapidas
 };
-pet.barras = () => {
-  for (const [id, v] of [['nFome', pet.fome], ['nSono', pet.energia], ['nAleg', pet.alegria]]) {
-    const b = $(id); b.querySelector('i').style.width = v + '%'; b.classList.toggle('baixo', v < 25);
-  }
-  $('nSono').firstChild.textContent = pet.dormindo ? '☀️' : '🌙';
-};
+pet.barras = () => { window.menuAtualiza && menuAtualiza(); };   // fome/sono/alegria nao aparecem na tela (so os olhos)
 pet.ganha = (k, v) => { pet[k] = lim(pet[k] + v); pet.salva(); pet.barras(); };
 pet.come = () => {
   if (pet.dormindo) { balao('Zzz…'); return 'está dormindo'; }
@@ -401,7 +395,6 @@ const soltou = e => {
   if (pet.dormindo) { pet.acorda(true); return; }
   if (dur > 700) { reage('amor', 3000); som('feliz'); balao(sorteia(['Abraço! 🤗', 'Eu gosto de você!'])); pet.ganha('alegria', 8); return; }
   const agora = Date.now(); toques.push(agora); while (toques.length && agora - toques[0] > 2500) toques.shift();
-  if (toques.length >= 5) { toques.length = 0; mostraUi(!uiVisivel); return; }   // 5 toques rapidos: mostra/esconde os comandos
   const onde = ondeTocou(q.x, q.y);
   if (onde === 'olho') { reage('assustado', 1300); som('susto'); balao(sorteia(['Ai, meu olho! 😣', 'Ui!'])); }
   else if (onde === 'boca') { if (pet.fome < 60) { balao('Tem comida? 🍎'); reage('surpresa', 1500); som('oi'); } else { reage('rindo', 1200); som('risada'); } }
@@ -416,9 +409,6 @@ addEventListener('devicemotion', e => {
   const m = Math.hypot(a.x || 0, a.y || 0, a.z || 0);
   if (m > 32 && Date.now() - ultSacode > 4000) { ultSacode = Date.now(); if (pet.dormindo) pet.acorda(true); else { reage('tonto', 3000); som('tonto'); balao('Para de me sacudir! 😵'); } }
 });
-$('nFome').onclick = () => { audioSaida.inicia(); pet.come(); };
-$('nSono').onclick = () => { audioSaida.inicia(); if (pet.dormindo) pet.acorda(false); else pet.dorme(); };
-$('nAleg').onclick = () => { audioSaida.inicia(); pet.brinca(); };
 
 // ---------------------------------------------------------------- audio de saida (voz do XiaoZhi)
 const audioSaida = {
@@ -581,11 +571,8 @@ const ws = {
 function vaiPara(e) {
   estado = e;
   if (e === 'ouvindo') olhosConversa('ouvindo');
-  const mi = $('micInd'); if (mi) mi.classList.toggle('on', e === 'ouvindo');   // icone de microfone sobre os olhos
-  const b = $('mic');
-  b.className = e === 'ouvindo' ? 'on' : e === 'falando' ? 'fala' : '';
-  b.textContent = { parado: 'Falar', conectando: '…', ouvindo: 'Ouvindo', falando: 'Falando' }[e];
-  b.disabled = e === 'conectando';
+  const mi = $('micInd');   // pequeno microfone azul: aceso ouvindo, apagadinho parado (toque para conversar)
+  mi.classList.toggle('on', e === 'ouvindo'); mi.classList.toggle('parado', e === 'parado');
   // espera o bipe acabar para nao mandar o bipe junto com a fala
   clearTimeout(vaiPara.t);
   if (e === 'ouvindo' && cfg.bipe) { mic.envia = false; vaiPara.t = setTimeout(() => { if (estado === 'ouvindo') mic.envia = true; }, 220); }
@@ -802,9 +789,6 @@ const FERRAMENTAS = [
     description: 'Resumo da câmera sem foto: rostos, nomes, coisas, cor do meio. Para detalhes (o que está escrito) use self.camera.take_photo.',
     inputSchema: objeto({}),
     run: async () => { if (!window.visao) return 'câmera indisponível'; if (!visao.ligada) { await visao.liga(); atualizaBotoesCam(); await espera(1500); } return visao.descreve(); } },
-  { name: 'self.bebe.modo',
-    description: 'Liga o modo bebê: brincadeiras na tela para um bebê (você fica sem conversar até um adulto sair do modo). Use se pedirem "modo bebê" ou "brinca com a neném".',
-    inputSchema: objeto({}), run: () => { setTimeout(() => bebe.entra(), 4000); return 'vou ligar o modo bebê em 4 segundos; despeça-se dizendo que vai brincar com o bebê'; } },
   { name: 'self.camera.take_photo',
     description: 'Você tem uma câmera. Quando pedirem para ver algo ("o que é isso?", "o que eu tenho na mão?", "de que cor é?"), use para tirar uma foto e explicar. question: a pergunta sobre a foto.',
     inputSchema: objeto({ question: { type: 'string' } }, ['question']),
@@ -1034,33 +1018,34 @@ async function estadoTanque() {
 }
 
 // ---------------------------------------------------------------- botoes
-$('mic').onclick = () => {
+function micToca() {   // o unico botao de conversa: o microfone pequeno (ou o X do controle de PS3)
   audioSaida.inicia();
   if (estado === 'parado') { usuarioParou = false; tentativas = 0; if (pet.dormindo) pet.acorda(false); comeca(); }
   else if (estado === 'falando') { msg({ type: 'abort', reason: 'wake_word_detected' }); audioSaida.para(); comecaOuvir(); }
   else if (estado === 'ouvindo') {
-    if (!cfg.cont) { msg({ type: 'listen', state: 'stop' }); mic.envia = false; $('mic').textContent = 'Pensando'; }
-    else { usuarioParou = true; clearTimeout(reconT); msg({ type: 'abort' }); ws.fecha(); vaiPara('parado'); balao('Parei de ouvir. Toque em Falar para voltar.'); }
+    if (!cfg.cont) { msg({ type: 'listen', state: 'stop' }); mic.envia = false; }
+    else { usuarioParou = true; clearTimeout(reconT); msg({ type: 'abort' }); ws.fecha(); vaiPara('parado'); balao('Parei de ouvir. Toque no microfone para voltar.'); }
   }
-};
-$('bPara').onclick = () => { if (window.visao) visao.para(); atualizaBotoesCam(); parar().catch(e => legenda('', String(e.message || e))); };
-$('bCam').onclick = async () => {
-  if (!window.visao) return balao('Câmera carregando…');
-  if (visao.ligada) { visao.desliga(); cfg.camLiga = false; }
-  else { balao('Ligando os olhos… 👀'); if (await visao.liga()) cfg.camLiga = true; else balao('Não consegui ligar a câmera'); }
-  salvaCfg(); atualizaBotoesCam();
-};
-$('bSegue').onclick = async () => {
-  if (!window.visao) return;
-  if (visao.seguindo) { visao.para(); balao('Parei de seguir'); }
-  else { try { await visao.segue(); balao('Vou te seguir! 🎯'); reage('feliz', 1500); som('feliz'); } catch (e) { balao(String(e.message || e)); } }
-  atualizaBotoesCam();
-};
-function atualizaBotoesCam() {
-  const v = window.visao;
-  $('bCam').classList.toggle('at', !!(v && v.ligada));
-  $('bSegue').classList.toggle('at', !!(v && v.seguindo));
 }
+$('micInd').onclick = micToca;
+// acoes usadas pelo menu da engrenagem, pela voz e pelo controle de PS3 (uma funcao para cada coisa)
+function paraTanque() { if (window.visao) visao.para(); atualizaBotoesCam(); return parar().catch(e => String(e.message || e)); }
+async function cameraLiga(on) {
+  if (!window.visao) { balao('Câmera carregando…'); return 'câmera carregando'; }
+  if (on === undefined) on = !visao.ligada;
+  if (!on) { visao.desliga(); cfg.camLiga = false; balao('Câmera desligada'); }
+  else { balao('Ligando os olhos… 👀'); if (await visao.liga()) cfg.camLiga = true; else balao('Não consegui ligar a câmera'); }
+  salvaCfg(); atualizaBotoesCam(); return on ? 'câmera ligada' : 'câmera desligada';
+}
+async function segueLiga(on) {
+  if (!window.visao) return 'câmera indisponível';
+  if (on === undefined) on = !visao.seguindo;
+  if (!on) { visao.para(); balao('Parei de seguir'); }
+  else { try { await visao.segue(); balao('Vou te seguir! 🎯'); reage('feliz', 1500); som('feliz'); } catch (e) { balao(String(e.message || e)); } }
+  atualizaBotoesCam(); return on ? 'seguindo' : 'parei de seguir';
+}
+function atualizaBotoesCam() { window.menuAtualiza && menuAtualiza(); }
+window.atualizaBotoesCam = atualizaBotoesCam;
 // o que fazer quando a camera ve (ou deixa de ver) rostos
 let ultOi = 0, ultPerto = 0;
 function aoVerRostos(v) {
@@ -1267,22 +1252,7 @@ window.aoGesto = aoGesto;
 window.FRASES_JOGOS = (window.FRASES_JOGOS || []).concat(['Oi! Tchau!', 'Ebaaa! Festa!', 'Pra lá? Vou olhar!', 'Pra lá? Vou ver!']);
 window.aoVerObjetos = aoVerObjetos; window.aoReconhecer = aoReconhecer;
 window.addEventListener('visao-pronta', () => { if (cfg.camLiga) visao.liga().then(atualizaBotoesCam); });
-$('bBebe').onclick = () => { mostraUi(false); bebe.entra(); };
-// engrenagem pequena no canto: abre os modos (a tela fica so com os olhos)
-const MODOS_MENU = {
-  bebe: () => $('bBebe').click(), camera: () => $('bCam').click(), segue: () => $('bSegue').click(),
-  controle: () => $('bAbre').click(), para: () => $('bPara').click(), ajustes: () => $('gear').click(),
-  baba: () => { if (bebe.babaOn) bebe.baba(false); else bebe.baba(true); balao(bebe.babaOn ? 'Babá eletrônica desligada' : 'Babá eletrônica ligada 📡 Abra a página do tanque no seu celular'); },
-  musica: () => autonomia.musica(), palmas: () => autonomia.palmas(autonomia.modo !== 'palmas'), explora: () => autonomia.explora(autonomia.modo !== 'explora'),
-  vigia: () => autonomia.vigia(autonomia.modo !== 'vigia'), tabuada: () => autonomia.estudo('tabuada'), perguntas: () => autonomia.estudo('perguntas'), ler: () => autonomia.estudo('ler'),
-  ppt: () => autonomia.joga('ppt'), estatua: () => autonomia.joga('estatua'), esconde: () => autonomia.joga('esconde'), pararJogo: () => autonomia.joga('parar'),
-};
-window.MODOS_MENU = MODOS_MENU;
-$('engr').onclick = () => $('sModos').classList.add('vis');
-$('modosFecha').onclick = () => $('sModos').classList.remove('vis');
-$('modosLista').onclick = e => { const b = e.target.closest('button'); if (!b || !MODOS_MENU[b.dataset.m]) return; $('sModos').classList.remove('vis'); MODOS_MENU[b.dataset.m](); };
-$('bAbre').onclick = () => NV.abreControle('http://' + cfg.tq + '/');
-$('gear').onclick = () => {
+function abreAjustes() {
   $('iTq').value = cfg.tq; $('iOta').value = cfg.ota; $('iWake').value = cfg.wake; $('iCont').checked = cfg.cont;
   $('iDist').value = cfg.distMin; $('iVel').value = cfg.velSegue; $('iInv').checked = cfg.camInv; $('iCab').checked = cfg.camCabeca; $('iBoca').checked = cfg.boca; $('iAuto').checked = cfg.autoConecta; $('iSempre').checked = cfg.sempreOuve; $('iFiltro').checked = cfg.filtroRuido; $('iBipe').checked = cfg.bipe; $('iAcha').checked = cfg.achaTq; $('iVozN').checked = cfg.vozNativa; $('iEco').checked = cfg.eco; $('iObj').checked = cfg.objetos; $('iPes').checked = cfg.pessoas; $('iPuxa').checked = cfg.puxaConversa; listaPessoas();
   $('iAuton').checked = cfg.autonomo; $('iCar').value = cfg.carenteMin; $('vCar').textContent = cfg.carenteMin + ' min'; $('iRot').checked = cfg.rotina;
@@ -1297,7 +1267,8 @@ $('gear').onclick = () => {
   $('log').textContent = linhas.join('\n');
   $('sCfg').classList.add('vis');
   wfVer(); psVer();
-};
+}
+window.abreAjustes = abreAjustes;
 function fechaCfg() { $('sCfg').classList.remove('vis'); }
 $('sCfg').onclick = e => { if (e.target.id === 'sCfg') fechaCfg(); };
 $('cfgOk').onclick = () => {
@@ -1314,7 +1285,7 @@ $('cfgOk').onclick = () => {
   if (cfg.filtroRuido !== $('iFiltro').checked || cfg.eco !== $('iEco').checked) { cfg.filtroRuido = $('iFiltro').checked; cfg.eco = $('iEco').checked; balao('Feche e abra o app para mudar o microfone'); }
   if (cfg.vozNativa !== $('iVozN').checked) { cfg.vozNativa = $('iVozN').checked; audioSaida.config(audioSaida.sr); }
   salvaOlhosCfg();
-  salvaCfg(); fechaCfg(); testaTanque();
+  salvaCfg(); avisaTanqueCamWeb(); fechaCfg(); testaTanque();
 };
 $('cfgTeste').onclick = async () => {
   cfg.tq = $('iTq').value.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '') || cfg.tq;
@@ -1341,7 +1312,6 @@ async function listaFotosBebe() {
   }
 }
 $('bebeFotos').onchange = async e => { const a = Array.from(e.target.files || []); if (!a.length) return; $('bebeLista').textContent = 'Guardando fotos…'; await bebe.adicionaFotos(a); e.target.value = ''; listaFotosBebe(); };
-$('bebeVai').onclick = () => { leBebeCfg(); salvaCfg(); fechaCfg(); mostraUi(false); bebe.entra(); };
 $('bebeRosto').onclick = async () => {
   leBebeCfg(); salvaCfg();
   if (!cfg.bebeNome) { balao('Escreva o nome dela primeiro'); return; }
@@ -1498,7 +1468,16 @@ setInterval(() => {
   const lig = !!(window.visao && visao.ligada);
   if (NV.camQuer(lig) > 0 && lig) { const f = visao.foto(480, 0.6); if (f) NV.camQuadro(f); }
 }, 150);
-function mostraCamPc() { const el = $('camPc'); if (el && NV.camEndereco) { const u = NV.camEndereco(); el.textContent = u ? u : 'O celular não está em nenhum Wi-Fi'; } }
+function enderecoControle() { const u = NV.camEndereco ? NV.camEndereco() : ''; return u ? u + '/controle' : ''; }
+function mostraCamPc() { const el = $('camPc'); if (el && NV.camEndereco) { const u = NV.camEndereco(); el.innerHTML = u ? '🕹️ Controle: <b>' + u + '/controle</b><br>👀 Câmera e avisos: <b>' + u + '</b>' : 'O celular não está em nenhum Wi-Fi'; } }
+window.enderecoControle = enderecoControle;
+// o controle pela rede (outro celular) fala com o tanque passando por este app
+function avisaTanqueCamWeb() { try { NV.camTanque && NV.camTanque(cfg.tq); } catch (e) { } }
+avisaTanqueCamWeb(); setInterval(avisaTanqueCamWeb, 10000);
+// alguem esta dirigindo pelo controle (aqui ou em outro celular): o amiguinho nao mexe o tanque sozinho
+let controleAte = 0;
+window.controleUsado = () => { controleAte = Date.now() + 3000; if (window.visao && visao.seguindo) { visao.para(); atualizaBotoesCam(); } if (window.autonomia && autonomia.modo === 'explora') autonomia.explora(false); };
+window.dirigindo = () => Date.now() < controleAte;
 mostraCamPc(); setInterval(mostraCamPc, 5000);
 let camLig = null;
 function indicadorPs(j) {   // ESP32-CAM ligou/desligou: so avisa falando (a tela dos olhos fica limpa)
@@ -1513,7 +1492,8 @@ function indicadorPs(j) {   // ESP32-CAM ligou/desligou: so avisa falando (a tel
 }
 function controlePad(j) {
   indicadorPs(j);
-  if (padLig !== !!j.pad) { if (padLig !== null || j.pad) { if (j.pad && !(window.bebe && bebe.ativo)) { reage('feliz', 1500, false); falaX('Controle conectado! Bora brincar!', { balao: false }); } } padLig = !!j.pad; }
+  if (padLig !== !!j.pad) { chip('cPad', j.pad ? 'ok' : '', j.pad ? 'Controle PS3' : 'Controle PS3 desligado');
+    if (padLig !== null || j.pad) { if (j.pad && !(window.bebe && bebe.ativo)) { reage('feliz', 1500, false); falaX('Controle conectado! Bora brincar!', { balao: false }); } } padLig = !!j.pad; }
   if (padSeq === null) { padSeq = j.pe; return; }
   const novos = (j.pe - padSeq + 65536) % 65536; padSeq = j.pe;
   if (!novos) return;
@@ -1523,7 +1503,7 @@ function controlePad(j) {
 function botaoPad(e) {
   log('controle:', e);
   if (window.autonomia && autonomia.botaoPad && autonomia.botaoPad(e)) return;   // no jogo, os botoes viram escolhas
-  if (e === 'bebe') { if (window.bebe) { if (bebe.ativo || document.body.classList.contains('bebeFim')) bebe.sai(); else { mostraUi(false); bebe.entra(); } } return; }
+  if (e === 'bebe') { menuFaz('bebe'); return; }
   if (window.bebe && bebe.ativo) return;
   if (e === 'tonto') {
     reage('tonto', 3000, false); som('tonto'); balao(sorteia(['Tô tonto! 😵‍💫', 'Tudo girando… 🌀', 'Uôôô, para de girar!']), 3000);
@@ -1536,13 +1516,13 @@ function botaoPad(e) {
     pet.ganha('alegria', -3);
     return;
   }
-  if (e === 'falar') $('mic').click();
+  if (e === 'falar') micToca();
   else if (e.startsWith('vel:')) { const v = +e.slice(4); balao('Velocidade máxima ' + v + '% ' + (v >= 90 ? '🚀' : v >= 60 ? '🚗' : '🐢')); reage(v >= 70 ? 'feliz' : 'normal', 1000, false); }
   else if (e.startsWith('trim:')) { const v = +e.slice(5); balao('Alinhamento ' + (v > 0 ? '+' : '') + v + (v > 0 ? ' (puxa pra direita)' : v < 0 ? ' (puxa pra esquerda)' : ' (reto)')); }
   else if (e === 'buzina') { const c = sorteia(['rindo', 'surpresa', 'piscadinha', 'tonto', 'bravo', 'amor']); reage(c, 1600, false); som(sorteia(['risada', 'feliz', 'oi', 'tonto'])); balao(sorteia(['Bi bi! 🚗', 'Fom fom! 📯', 'Sai da frente! 😆', 'Tô passando!'])); }
   else if (e === 'foto') { if (window.autonomia) FERRAMENTAS.find(f => f.name === 'self.camera.guardar_foto').run({}).then(r => balao(/guardada/.test(r) ? 'Foto guardada! 📸' : r)).catch(er => balao(String(er.message || er))); }
-  else if (e === 'camera') { if (window.visao) { const lig = visao.ligada; (lig ? Promise.resolve(visao.desliga()) : visao.liga()).then(atualizaBotoesCam); balao(lig ? 'Câmera desligada' : 'Câmera ligada 👀'); } }
-  else if (e === 'segue') { if (window.visao) { if (visao.seguindo) { visao.para(); balao('Parei de seguir'); } else visao.segue().then(() => balao('Vou atrás de você! 🎯')); atualizaBotoesCam(); } }
+  else if (e === 'camera') menuFaz('camera');
+  else if (e === 'segue') menuFaz('segue');
   else if (e === 'careta') { const c = sorteia(['rindo', 'surpresa', 'piscadinha', 'tonto', 'bravo', 'amor', 'curioso']); reage(c, 2000, false); som(c === 'tonto' ? 'tonto' : c === 'bravo' ? 'bravo' : 'oi'); }
   else if (e.startsWith('modo:')) { const m = +e.slice(5); balao('Modo ' + (NOME_MODO_TQ[m] || m) + ' 🤖'); if (m) mantemVivo(); else paraVivo(); }
 }
@@ -1571,18 +1551,6 @@ async function lerTanque() {
 }
 lerTanque();
 chip('cXz', '', 'XiaoZhi');
-// tela limpa: so os olhos. 5 toques rapidos no rosto mostram os comandos; somem sozinhos depois de 30 s
-let uiVisivel = false, uiT = 0;
-function mostraUi(v) {
-  uiVisivel = v; document.body.classList.toggle('ui', v);
-  clearTimeout(uiT); if (v) uiT = setTimeout(escondeUiSeQuieto, 30000);
-  if (v) som('oi');
-}
-function escondeUiSeQuieto() {
-  if ($('sCfg').classList.contains('vis') || $('sAt').classList.contains('vis')) { uiT = setTimeout(escondeUiSeQuieto, 30000); return; }
-  mostraUi(false);
-}
-document.addEventListener('pointerdown', e => { if (uiVisivel && e.target !== cv) { clearTimeout(uiT); uiT = setTimeout(escondeUiSeQuieto, 30000); } }, true);
 if (cfg.autoConecta && !pet.dormindo) setTimeout(() => { if (estado === 'parado') comeca(); }, 1500);
 requestAnimationFrame(desenha);
 log('app pronto. ID', ids.mac);

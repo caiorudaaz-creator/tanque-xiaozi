@@ -8,37 +8,28 @@
 :root{--bg:#0B0F14;--card:#151C24;--line:#232C36;--tx:#E6EDF3;--mut:#8B98A5;--ac:#2DD4BF;--wa:#F59E0B;--er:#F87171}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:#000;color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;user-select:none}
-body:not(.ui) #top,body:not(.ui) #vida,body:not(.ui) #bar,body:not(.ui) #cam,body:not(.ui) #sub,body:not(.ui) #balao{display:none!important}
+#sub,#cam{display:none!important}
 #face{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
-#top{position:fixed;top:0;left:0;right:0;display:flex;gap:8px;align-items:center;padding:max(10px,env(safe-area-inset-top)) 12px 8px;pointer-events:none}
-.chip{display:flex;align-items:center;gap:6px;background:rgba(21,28,36,.85);border:1px solid var(--line);border-radius:99px;padding:5px 10px;font-size:13px;color:var(--mut)}
-.dot{width:8px;height:8px;border-radius:50%;background:#3A4552}
-.ok .dot{background:var(--ac)}.wa .dot{background:var(--wa)}.er .dot{background:var(--er)}
-#gear{margin-left:auto;margin-right:62px;pointer-events:auto;background:rgba(21,28,36,.85);border:1px solid var(--line);color:var(--tx);border-radius:12px;width:42px;height:42px;font-size:20px}
 #sub{position:fixed;left:120px;right:120px;bottom:max(10px,env(safe-area-inset-bottom));text-align:center;font-size:17px;line-height:1.3;color:#fff;text-shadow:0 1px 4px #000;pointer-events:none;min-height:22px}
 #sub .eu{color:#99F6E4;font-size:14px;display:block;margin-bottom:2px}
-#bar{position:fixed;right:max(12px,env(safe-area-inset-right));top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;gap:8px}
 #engr{position:fixed;right:max(10px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));width:34px;height:34px;border-radius:50%;border:0;background:rgba(21,28,36,.55);color:rgba(229,237,247,.75);font-size:18px;z-index:4;padding:0}
 body.bebe #engr{display:none}
-.modos{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
-.modos button{font-size:16px;padding:16px 8px;border-radius:14px;border:1px solid var(--line);background:#1c2a3d;color:var(--tx)}
-#micInd{position:fixed;left:max(14px,env(safe-area-inset-left));top:14px;font-size:30px;z-index:5;pointer-events:none;opacity:0;transition:opacity .25s}
-#micInd.on{opacity:.9;animation:micPulsa 1.4s ease-in-out infinite}
+#micInd{position:fixed;left:max(12px,env(safe-area-inset-left));top:12px;width:30px;height:30px;z-index:5;border:0;padding:4px;background:none;opacity:0;transition:opacity .25s;color:#38BDF8}
+#micInd svg{width:100%;height:100%;display:block}
+#micInd.on{opacity:.95;animation:micPulsa 1.4s ease-in-out infinite}
+#micInd.parado{opacity:.35;color:#94A3B8}
+.chip{display:inline-flex;align-items:center;gap:6px;background:#0F151C;border:1px solid var(--line);border-radius:99px;padding:4px 10px;font-size:12px;color:var(--mut)}
+.dot{width:8px;height:8px;border-radius:50%;background:#3A4552}
+.ok .dot{background:var(--ac)}.wa .dot{background:var(--wa)}.er .dot{background:var(--er)}
+#menuSt{display:flex;gap:6px;flex-wrap:wrap;margin:-4px 0 6px}
+.grupo h3{margin:14px 0 6px;font-size:14px;color:var(--mut);font-weight:600;letter-spacing:.3px}
+.modos{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.modos button{font-size:15px;padding:12px 8px;border-radius:12px;border:1px solid var(--line);background:#1c2a3d;color:var(--tx);text-align:left;min-width:0}
+.modos button.at{background:var(--ac);color:#04201C;border-color:var(--ac);font-weight:700}
+.menuDica{font-size:12px;color:var(--mut);margin-top:12px;line-height:1.4}
+#sCtl{position:fixed;inset:0;z-index:20;background:#000;display:none}#sCtl.vis{display:block}
+#sCtl iframe{border:0;width:100%;height:100%;display:block}
 @keyframes micPulsa{50%{transform:scale(1.15)}}
-body.bebe #micInd{display:none}
-#mic{width:66px;height:66px;border-radius:50%;border:none;background:var(--ac);color:#04201C;font-size:14px;font-weight:700;box-shadow:0 4px 20px rgba(45,212,191,.35)}
-#mic.on{background:var(--er);color:#fff;box-shadow:0 0 0 8px rgba(248,113,113,.2)}
-#mic.fala{background:var(--wa);color:#231500}
-#mic:disabled{opacity:.5}
-#cam{position:fixed;top:max(56px,env(safe-area-inset-top));right:110px;width:144px;height:108px;border-radius:12px;border:1px solid var(--line);display:none;background:#111}
-#cam.vis{display:block}
-.sm.at{background:var(--ac);color:#04201C;border-color:var(--ac)}
-.sm{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:rgba(21,28,36,.9);color:var(--tx);font-size:12px}
-#vida{position:fixed;left:max(12px,env(safe-area-inset-left));top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:12px}
-.nd{width:56px;height:56px;border-radius:16px;border:1px solid var(--line);background:rgba(21,28,36,.85);color:var(--tx);font-size:24px;position:relative;overflow:hidden;padding:0}
-.nd i{position:absolute;left:0;bottom:0;height:5px;background:var(--ac);transition:width .5s}
-.nd.baixo i{background:var(--er)}.nd.baixo{animation:pulsa 1.2s infinite}
-@keyframes pulsa{50%{border-color:var(--er)}}
 #balao{position:fixed;left:50%;top:14%;transform:translateX(-50%) scale(.6);opacity:0;background:#fff;color:#111;font-size:20px;font-weight:600;padding:8px 16px;border-radius:18px;transition:all .25s;pointer-events:none;white-space:nowrap}
 #balao.vis{opacity:1;transform:translateX(-50%) scale(1)}
 .sheet{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center;z-index:5}
@@ -52,7 +43,7 @@ body.bebe #micInd{display:none}
 .pn button.pr{background:var(--ac);color:#04201C;border:none;font-weight:700}
 #bebeTela,#bebeFimToque{display:none;position:fixed;inset:0;width:100%;height:100%;touch-action:none;z-index:50}
 body.bebe #bebeTela{display:block}body.bebeFim #bebeFimToque{display:block;background:#000;z-index:60}
-body.bebe #top,body.bebe #vida,body.bebe #bar,body.bebe #cam,body.bebe #sub,body.bebe #balao{display:none!important}
+body.bebe #balao,body.bebe #sCtl,body.bebe #micInd{display:none!important}
 .fotoB{display:flex;gap:8px;align-items:center;margin-top:6px}.fotoB img{width:56px;height:56px;object-fit:cover;border-radius:8px}.fotoB input{flex:1}.fotoB button{flex:none;min-width:0;padding:8px 10px}
 .wfst{background:#1C2530;border-radius:10px;padding:10px;font-size:14px;margin:6px 0}
 .wfr{display:flex;justify-content:space-between;padding:10px;border-radius:8px;background:#1C2530;margin-top:6px;font-size:15px}.wfr.esc{outline:2px solid var(--ac)}
@@ -66,53 +57,19 @@ body.bebe #top,body.bebe #vida,body.bebe #bar,body.bebe #cam,body.bebe #sub,body
 </head>
 <body>
 <canvas id="face"></canvas>
-<div id="top">
-  <div class="chip" id="cTq"><span class="dot"></span><span>Tanque</span></div>
-  <div class="chip" id="cXz"><span class="dot"></span><span>XiaoZhi</span></div>
-  <button id="gear" aria-label="Ajustes">⚙</button>
-</div>
 <div id="sub"></div>
 <canvas id="cam" width="192" height="144"></canvas>
 <div id="balao"></div>
-<div id="vida">
-  <button class="nd" id="nFome" aria-label="Dar comida">🍎<i></i></button>
-  <button class="nd" id="nSono" aria-label="Dormir ou acordar">🌙<i></i></button>
-  <button class="nd" id="nAleg" aria-label="Brincar">💛<i></i></button>
-</div>
-<div id="micInd" aria-hidden="true">🎤</div>
+<button id="micInd" aria-label="Microfone: toque para começar ou parar de conversar"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="8.5" y="2" width="7" height="13" rx="3.5"/><path d="M5 11a7 7 0 0 0 14 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M12 18v4M8.5 22h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
 <button id="engr" aria-label="Modos e ajustes">⚙</button>
 <div class="sheet" id="sModos"><div class="pn">
-  <h2>Modos</h2>
-  <div class="modos" id="modosLista">
-    <button data-m="ppt">✊ Pedra, papel e tesoura</button>
-    <button data-m="estatua">🗿 Estátua</button>
-    <button data-m="esconde">🙈 Esconde-esconde</button>
-    <button data-m="pararJogo">⏹️ Parar brincadeira</button>
-    <button data-m="bebe">👶 Modo bebê</button>
-    <button data-m="baba">📡 Babá eletrônica</button>
-    <button data-m="musica">🎵 Música e dança</button>
-    <button data-m="palmas">👏 Dança com palmas</button>
-    <button data-m="explora">🧭 Explorar</button>
-    <button data-m="vigia">🛡️ Vigia da casa</button>
-    <button data-m="tabuada">✖️ Tabuada</button>
-    <button data-m="perguntas">❓ Perguntas</button>
-    <button data-m="ler">📖 Ler lição</button>
-    <button data-m="camera">👀 Câmera</button>
-    <button data-m="segue">🎯 Me seguir</button>
-    <button data-m="controle">🕹️ Controle do tanque</button>
-    <button data-m="para">✋ Parar o tanque</button>
-    <button data-m="ajustes">⚙️ Ajustes</button>
-  </div>
-  <button id="modosFecha" style="width:100%">Fechar</button>
+  <h2>O que vamos fazer?</h2>
+  <div id="menuSt"><span class="chip" id="cXz"><span class="dot"></span><span>XiaoZhi</span></span><span class="chip" id="cTq"><span class="dot"></span><span>Tanque</span></span><span class="chip" id="cPad"><span class="dot"></span><span>Controle PS3</span></span></div>
+  <div id="menuGrupos"></div>
+  <div class="row"><button id="menuAjustes">⚙️ Ajustes</button><button id="modosFecha">Fechar</button></div>
+  <div class="menuDica">Tudo aqui também funciona falando, por exemplo: "vamos brincar de estátua", "liga o modo vigia", "abre o controle", "abre os ajustes".</div>
 </div></div>
-<div id="bar">
-  <button id="mic">Falar</button>
-  <button class="sm" id="bPara" aria-label="Parar o tanque">PARA</button>
-  <button class="sm" id="bCam" aria-label="Ligar a câmera">👀</button>
-  <button class="sm" id="bSegue" aria-label="Seguir a pessoa">🎯</button>
-  <button class="sm" id="bAbre" aria-label="Abrir controle do tanque">🎮</button>
-  <button class="sm" id="bBebe" aria-label="Modo bebê">👶</button>
-</div>
+<div id="sCtl"></div>
 
 <div class="sheet" id="sAt"><div class="pn">
   <h2>Ativar no XiaoZhi</h2>
@@ -148,7 +105,6 @@ body.bebe #top,body.bebe #vida,body.bebe #bar,body.bebe #cam,body.bebe #sub,body
   <label><input type="checkbox" id="iVozN" style="width:auto"> Voz tocada pelo Android (não corta; desligue só se ficar sem som)</label>
   <label><input type="checkbox" id="iEco" style="width:auto"> Cancelamento de eco (deixa o som mais baixo e abafado; só se ele se ouvir)</label>
   <label><input type="checkbox" id="iBoca" style="width:auto"> Mostrar boca no rosto</label>
-  <small>Dica: 5 toques rápidos no rosto mostram ou escondem os botões.</small>
   <h2 style="margin-top:18px">Olhos 👀</h2>
   <label>Cor dos olhos</label>
   <div id="cores"></div>
@@ -168,10 +124,10 @@ body.bebe #top,body.bebe #vida,body.bebe #bar,body.bebe #cam,body.bebe #sub,body
   <label><input type="checkbox" id="iCamAbre" style="width:auto"> Ligar a câmera ao abrir o app (para os olhos seguirem as pessoas)</label>
   <div class="row"><button id="olhosPadrao">Olhos no padrão</button></div>
   <h2 style="margin-top:18px">Modo Bebê 👶</h2>
-  <small>Brincadeiras na tela para bebê, sempre com um adulto junto. O tanque fica lento, só gira no lugar e para quando ela chega perto. Para sair, segure o dedo 3 segundos no canto de cima, à esquerda.</small>
+  <small>Brincadeiras na tela para bebê, sempre com um adulto junto. Para começar: engrenagem → Cuidar → Modo bebê, ou diga "modo bebê". O tanque fica lento, só gira no lugar e para quando ela chega perto. Para sair, segure o dedo 3 segundos no canto de cima, à esquerda.</small>
   <label>Nome da bebê</label>
   <input id="iBebeNome" autocomplete="off" placeholder="ex.: Alice">
-  <div class="row"><button id="bebeRosto">Aprender o rosto dela</button><button class="pr" id="bebeVai">Começar modo bebê</button></div>
+  <div class="row"><button id="bebeRosto">Aprender o rosto dela</button></div>
   <label>Duração da brincadeira: <b id="vBebeMin"></b></label>
   <input type="range" id="iBebeMin" min="3" max="20" step="1">
   <label>Parar quando ela chegar a: <b id="vBebeDist"></b></label>
@@ -229,9 +185,9 @@ body.bebe #top,body.bebe #vida,body.bebe #bar,body.bebe #cam,body.bebe #sub,body
   <input id="psMac" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="f8:2f:a8:7b:13:56">
   <div class="row"><button id="psManda">Gravar este endereço no ESP32-CAM</button></div>
   <small>O controle chega pelo ESP32-CAM, ligado por fio na placa do tanque. O controle só conecta no endereço que está gravado nele (padrão f8:2f:a8:7b:13:56). Para trocar daqui, o fio do pino 17 do tanque precisa estar no IO15 do ESP32-CAM. Só o ESP32-CAM reinicia.</small>
-  <h2 style="margin-top:18px">Câmera no PC 🖥️</h2>
+  <h2 style="margin-top:18px">Outro celular ou PC 📱</h2>
   <div id="camPc" class="wfst">—</div>
-  <small>Abra este endereço no navegador de um PC ligado no mesmo Wi-Fi do celular para ver a câmera do carrinho. Na página dá para ligar e desligar a câmera. O celular só manda imagem enquanto alguém está assistindo.</small>
+  <small>No navegador de outro celular ou PC ligado no mesmo Wi-Fi: o primeiro endereço é o controle do tanque com a câmera; o segundo mostra a câmera e os avisos da babá e do vigia. O celular só manda imagem enquanto alguém está assistindo.</small>
   <h2 style="margin-top:18px">Voz do XiaoZhi 🗣️</h2>
   <div id="vozSt" class="wfst">—</div>
   <div class="row"><button id="vozPrepara">Preparar falas do modo bebê e dos jogos</button><button id="vozLimpa">Esquecer falas guardadas</button></div>
@@ -254,6 +210,7 @@ body.bebe #top,body.bebe #vida,body.bebe #bar,body.bebe #cam,body.bebe #sub,body
 <script src="app.js"></script>
 <script src="autonomia.js"></script>
 <script src="bebe.js"></script>
+<script src="menu.js"></script>
 <script type="module" src="visao.js"></script>
 </body>
 </html>

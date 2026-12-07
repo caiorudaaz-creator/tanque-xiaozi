@@ -28,6 +28,16 @@ Legenda: ✅ feito · 🚧 fazendo · ⏳ na fila
 
 ## Tela do app
 - Tela principal só com os olhos, ícone de microfone quando está ouvindo e engrenagem pequena no canto inferior direito (abre os modos e os ajustes). ✅ 1.11.0
+- App reorganizado com uma lógica só ✅ 1.15.0
+  - Tela dos olhos: só os olhos, um microfone pequeno azul (aceso ouvindo; apagadinho parado, toque para conversar) e a engrenagem. Sem botões, chips, barras de fome/sono nem o atalho de 5 toques.
+  - Engrenagem = menu único em 5 grupos: Brincar (pedra/papel/tesoura, estátua, esconde, pega, música, palmas, parar), Cuidar (modo bebê, babá, vigia), Aprender (tabuada, perguntas, ler lição, o que você vê), Casa (previsão, recados, dormir/acordar, comida, caminha, foto), Dirigir (controle, câmera, me seguir, explorar, parar). Ajustes fica embaixo do menu. O estado (XiaoZhi, tanque, controle PS3) aparece no topo do menu.
+  - Cada função tem um caminho só: o menu, a voz (ferramenta self.app ou a ferramenta própria), o controle de PS3 e as sugestões usam a mesma ação. Removidos: botões laterais, botão de engrenagem de cima, "Começar modo bebê" dos Ajustes, ferramentas self.modos, self.brincadeira e self.bebe.modo (viraram self.app).
+  - Pela voz: "vamos brincar de estátua", "liga o vigia", "abre o controle", "abre os ajustes", "fecha"...
+  - Ele sugere sozinho: entediado com alguém na frente, convida para uma atividade do menu; à noite oferece a babá eletrônica (uma vez por noite).
+- Controle do tanque novo (deitado) ✅ 1.15.0
+  - Joystick das esteiras à esquerda, câmera no meio, joystick do pescoço à direita (cima/baixo mexe o pescoço; para os lados gira as esteiras devagar; dois toques centraliza).
+  - Na tela: Eco/Normal/Drive, Turbo (segurar), PARAR, bateria e distância. O resto no ⋮ (modos automáticos, manobras, lanterna, centralizar, câmera, endereço para outro celular).
+  - Mesmo controle em outro celular ou PC no mesmo Wi-Fi: http://IP-DO-CELULAR:8080/controle (o app repassa os comandos ao tanque). Enquanto alguém dirige, o amiguinho não mexe o tanque sozinho.
 
 ## Ideias futuras (ainda não aprovadas)
 Corrida, batalha, pega-pega, adivinhação, quiz, modo noturno, personalidades.

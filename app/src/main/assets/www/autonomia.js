@@ -11,7 +11,7 @@ function interagiu() { A.ultInteracao = Date.now(); if (A.carente) { A.carente =
 document.addEventListener('pointerdown', interagiu, true);
 const vendoAlguem = () => window.visao && visao.ligada && visao.rostos.length > 0;
 const conversando = () => estado === 'falando' || Date.now() - ultConversa < 20000;
-const tanqueLivre = () => tqOk && tqUlt && !tqUlt.m && !tqUlt.p && !movendo && !(window.visao && visao.seguindo) && !A.jogo;
+const tanqueLivre = () => !dirigindo() && tqOk && tqUlt && !tqUlt.m && !tqUlt.p && !movendo && !(window.visao && visao.seguindo) && !A.jogo;
 
 // ------------------------------------------------------------ rotina do dia
 function periodo(h) { return h < 5 ? 'madrugada' : h < 12 ? 'manhã' : h < 18 ? 'tarde' : 'noite'; }
@@ -67,12 +67,9 @@ function humor() {
     return;
   }
   // com alguem por perto e animado: convida para brincar
-  if (vendoAlguem() && !conversando() && pet.alegria > 55 && pet.energia > 40 && agora - ultConvite > 8 * 60000 && estado === 'ouvindo') {
-    ultConvite = agora;
-    const jogo = sorteia(['estátua', 'esconde-esconde', 'pega-pega']);
-    reage('feliz', 1800);
-    puxaConversa('(Você está animado e tem alguém na sua frente. Convide para brincar de ' + jogo + '. Se a pessoa topar, use self.brincadeira com jogo=' + { 'estátua': 'estatua', 'esconde-esconde': 'esconde', 'pega-pega': 'pega' }[jogo] + '.)');
-    return;
+  if (vendoAlguem() && !conversando() && !A.modo && pet.alegria > 40 && pet.energia > 30 && agora - ultConvite > 8 * 60000 && agora - ultConversa > 3 * 60000 && estado === 'ouvindo') {
+    const h = agoraH(), p = window.sugereAtividade && sugereAtividade(h >= 19 && h < cfg.horaDormir);   // sugestoes do menu (inclusive a baba a noite)
+    if (p) { ultConvite = agora; reage('feliz', 1800); puxaConversa(p); return; }
   }
   // cansado: boceja e as vezes cochila sozinho
   if (pet.energia < 20 && !conversando() && agora - ultAcao > 60000) {
@@ -203,7 +200,7 @@ const JOGOS = {
     return 'não conseguiu pegar a criança em 30 segundos';
   },
 };
-const tanqueLivreParaJogo = () => tqOk && tqUlt && !tqUlt.p;
+const tanqueLivreParaJogo = () => !dirigindo() && tqOk && tqUlt && !tqUlt.p;
 // olha os rostos por um tempo: true = alguem mexeu, false = ficou parado, null = ninguem na camera
 async function observaMovimento(ms) {
   if (!window.visao) return null;
@@ -234,10 +231,6 @@ A.joga = function (nome) {
   return Promise.resolve('começou a brincadeira ' + nome + '. Explique as regras rapidinho numa frase. O app cuida do resto e avisa quando acabar.');
 };
 
-FERRAMENTAS.push({ name: 'self.brincadeira',
-  description: 'Brincadeiras: ppt (pedra, papel e tesoura pelo controle de PS3), estatua, esconde, pega, parar.',
-  inputSchema: { type: 'object', properties: { jogo: { type: 'string', enum: ['ppt', 'estatua', 'esconde', 'pega', 'parar'] } }, required: ['jogo'] },
-  run: a => A.joga(a.jogo) });
 
 // ------------------------------------------------------------ diario (o que aconteceu hoje)
 function diario(txt) {
@@ -553,16 +546,6 @@ A.previsao = async () => {
 };
 A.previsaoTxt = ''; A.previsaoDia = '';
 setInterval(() => { if (cfg.cidade && A.previsaoDia !== hoje()) A.previsao().then(t => { if (t) { A.previsaoTxt = t; A.previsaoDia = hoje(); } }); }, 60000);
-FERRAMENTAS.push({ name: 'self.modos',
-  description: 'Modos do amiguinho: vigia (cuida da casa e avisa os pais), explorar, musica (toca e dança), palmas (dança com palmas), estudo_tabuada, estudo_perguntas, estudo_ler, previsao (tempo de hoje), parar.',
-  inputSchema: { type: 'object', properties: { modo: { type: 'string', enum: ['vigia', 'explorar', 'musica', 'palmas', 'estudo_tabuada', 'estudo_perguntas', 'estudo_ler', 'previsao', 'parar'] } }, required: ['modo'] },
-  run: async a => {
-    const m = a.modo;
-    if (m === 'vigia') return A.vigia(true); if (m === 'explorar') return A.explora(true); if (m === 'musica') return A.musica();
-    if (m === 'palmas') return A.palmas(true); if (m.startsWith('estudo_')) return A.estudo(m.slice(7));
-    if (m === 'previsao') return (await A.previsao()) || 'não sei a cidade: peça para colocarem a cidade nos Ajustes';
-    paraModoMenu(); return 'modo parado';
-  } });
 
 setInterval(() => { if (window.bebe && bebe.ativo) return; try { rotina(); humor(); caminha(); guarda(); ouveMusica(); } catch (e) { log('autonomia:', String(e.message || e)); } }, 2000);
 })();
