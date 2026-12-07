@@ -24,6 +24,7 @@ Legenda: ✅ feito · 🚧 fazendo · ⏳ na fila
 | 14 | Rotina da casa | ⏳ | | Bom dia com previsão do tempo, hora de dormir e despertar. |
 | 15 | Ajudante de estudo | ⏳ | | Tabuada, perguntas e ler um texto mostrado para a câmera. |
 | 16 | Toda fala com a voz escolhida no XiaoZhi (as novas e as antigas) | ⏳ | | Nada de voz do Android: avisos, jogos, modo bebê, autonomia etc. |
+| 17 | Modo bebê melhor e babá eletrônica | ⏳ | | Mais músicas; reagir quando o bebê chora ou ri; babá eletrônica que olha e segue o bebê de longe (sem chegar perto) e avisa no celular quando ele acorda. |
 
 ## Ideias futuras (ainda não aprovadas)
 Corrida, batalha, pega-pega, adivinhação, quiz, modo noturno, personalidades.
