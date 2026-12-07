@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.9.3';
+const VERSAO = '1.10.0';
 const OTA_PADRAO = 'https://api.tenclass.net/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -723,7 +723,8 @@ function aoTexto(s) {
       if (cfg.wake) msg({ type: 'listen', state: 'detect', text: cfg.wake });
       comecaOuvir();
       break;
-    case 'stt': window.aoOuvirFala && aoOuvirFala(m.text); legenda(m.text, ''); pet.ganha('alegria', 2); olhosConversa('pensando', m.text); break;
+    case 'stt': { const qm = quemEstaAqui(); if (qm && window.visao) visao.anotaFala(qm, m.text); }
+      window.aoOuvirFala && aoOuvirFala(m.text); legenda(m.text, ''); pet.ganha('alegria', 2); olhosConversa('pensando', m.text); break;
     case 'llm': olhosConversa('emocao', m.emotion, m.text); break;
     case 'tts':
       if (m.state === 'start') { falaAcabou = false; vaiPara('falando'); olhosConversa('falando'); }
@@ -806,8 +807,8 @@ const FERRAMENTAS = [
     inputSchema: objeto({ question: { type: 'string' } }, ['question']),
     run: (a, ctx) => tiraFoto(a.question, ctx) },
   { name: 'self.pessoas.memoria',
-    description: 'Memória de rostos. aprender+nome grava o rosto de quem está na frente (quando disserem "eu sou a Ana"); esquecer+nome; listar.',
-    inputSchema: objeto({ acao: { type: 'string', enum: ['aprender', 'esquecer', 'listar'] }, nome: { type: 'string' } }, ['acao']),
+    description: 'Memória das pessoas. aprender+nome grava o rosto ("eu sou a Ana"); lembrar+nome+fato guarda algo da pessoa (gosta de, aniversário, bicho...); saber+nome diz o que você sabe; esquecer; listar.',
+    inputSchema: objeto({ acao: { type: 'string', enum: ['aprender', 'lembrar', 'saber', 'esquecer', 'listar'] }, nome: { type: 'string' }, fato: { type: 'string' } }, ['acao']),
     run: a => memoriaPessoas(a) },
   { name: 'self.tanque.seguir_pessoa',
     description: 'Seguir com o tanque e a cabeça. Sem objeto: segue a pessoa ("me segue"). Com objeto em português (bola, copo, gato, ursinho de pelúcia...): segue a coisa.',
@@ -857,6 +858,8 @@ function memoriaPessoas(a) {
   if (a.acao === 'listar') { const l = visao.conhecidos(); return l.length ? 'conheço: ' + l.join(', ') : 'ainda não conheço ninguém pelo rosto'; }
   if (a.acao === 'esquecer') return visao.esquece(nome) ? 'esqueci o rosto de ' + nome : 'eu não conhecia ' + nome;
   if (!nome) throw new Error('falta o nome');
+  if (a.acao === 'lembrar') return visao.lembra(nome, a.fato) ? 'guardei: ' + nome + ' — ' + a.fato : 'não conheço ' + nome + ' pelo rosto ainda (use aprender primeiro)';
+  if (a.acao === 'saber') return sabeDe(nome) || 'não sei nada de ' + nome + ' ainda';
   reage('curioso', 3500); balao('Deixa eu gravar seu rosto, ' + nome + '! 📸');
   return visao.aprende(nome).then(n => { window.diario && diario('conheceu ' + nome); reage('feliz', 2500); balao('Prazer, ' + nome + '! 😄'); ultPessoa[nome.toLowerCase()] = Date.now(); return 'aprendi o rosto de ' + nome + ' (' + n + ' fotos). Agora eu reconheço ' + nome + '.'; });
 }
@@ -1102,6 +1105,24 @@ function aoVerObjetos(v) {
 // ---- pessoas reconhecidas
 const ultPessoa = {};
 let desconhecidoDesde = 0, ultPerguntaNome = 0;
+function quandoFoi(t) {
+  if (!t) return '';
+  const d = Math.round((Date.now() - t) / 86400000), h = Math.round((Date.now() - t) / 3600000);
+  return d >= 2 ? 'há ' + d + ' dias' : d === 1 ? 'ontem' : h >= 1 ? 'há ' + h + ' horas' : 'há pouco';
+}
+function sabeDe(nome) {   // resumo do que o amiguinho lembra da pessoa
+  const i = window.visao && visao.info(nome); if (!i) return '';
+  let t = '';
+  if (i.fatos.length) t += 'Você sabe de ' + i.nome + ': ' + i.fatos.map(f => f.t).join('; ') + '. ';
+  if (i.falas.length) t += 'Da última conversa (' + quandoFoi(i.falas[i.falas.length - 1].q) + '), ' + i.nome + ' disse: "' + i.falas.slice(-3).map(f => f.t).join('", "') + '". ';
+  if (i.visitas) t += 'Já viu ' + i.nome + ' ' + i.visitas + (i.visitas === 1 ? ' vez.' : ' vezes.');
+  return t.trim();
+}
+function quemEstaAqui() {   // nome da pessoa reconhecida nos ultimos segundos (para anotar o que ela fala)
+  if (!window.visao || Date.now() - (visao.ultPessoas || 0) > 6000) return '';
+  const l = (visao.pessoas || []).filter(p => p.nome);
+  return l.length === 1 ? l[0].nome : '';
+}
 function aoReconhecer(v) {
   if (!cfg.pessoas || pet.dormindo) return;
   const agora = Date.now();
@@ -1110,8 +1131,10 @@ function aoReconhecer(v) {
     const k = p.nome.toLowerCase(), ult = ultPessoa[k] || 0;
     ultPessoa[k] = agora;
     if (agora - ult > 10 * 60000) {                                     // nao via essa pessoa faz 10 min: cumprimenta
+      const antes = visao.visita(p.nome), sabe = sabeDe(p.nome);
       reage('feliz', 2500); som('oi'); balao('Oi, ' + p.nome + '! 👋'); window.diario && diario('viu ' + p.nome);
-      puxaConversa('(A pessoa chamada ' + p.nome + ' acabou de aparecer na sua frente. Você reconheceu o rosto. Cumprimente ' + p.nome + ' pelo nome, todo feliz, numa frase curta.)', true);
+      puxaConversa('(A pessoa chamada ' + p.nome + ' acabou de aparecer na sua frente. Você reconheceu o rosto.' + (antes ? ' A última vez que viu foi ' + quandoFoi(antes) + '.' : '') + (sabe ? ' ' + sabe : '') +
+        ' Cumprimente ' + p.nome + ' pelo nome, todo feliz, numa frase curta' + (sabe ? ', e comente algo que você lembra dela' : '') + '. Se ela contar algo importante sobre si, guarde com self.pessoas.memoria acao=lembrar.)', true);
     }
   }
   const novo = v.pessoas.find(p => !p.nome && p.w > 0.12);

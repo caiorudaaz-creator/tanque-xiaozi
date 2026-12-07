@@ -85,16 +85,18 @@ function laco() {
     return { x, y: (b.originY + b.height / 2) / vh, w: b.width / vw, h: b.height / vh, bx: b.originX / vw, by: b.originY / vh };
   });
   const agora = performance.now();
-  const querObj = objDet && (!window.cfg || cfg.objetos !== false || V.segueObj);
-  if (querObj && agora - ultObj > (V.segueObj ? 150 : 700)) {
+  const querObj = objDet && (!window.cfg || cfg.objetos !== false || V.seguindo);
+  if (querObj && agora - ultObj > (V.seguindo ? 150 : 700)) {
     ultObj = agora;
     try {
       const o = objDet.detectForVideo(video, agora + 0.5);
-      V.objetos = (o.detections || []).map(d => {
+      const todos = (o.detections || []).map(d => {
         const c = d.categories[0], b = d.boundingBox;
         let x = (b.originX + b.width / 2) / vw; if (inv) x = 1 - x;
         return { nome: c.categoryName, pt: PT[c.categoryName] || c.categoryName, score: c.score, x, y: (b.originY + b.height / 2) / vh, w: b.width / vw, h: b.height / vh, bx: b.originX / vw, by: b.originY / vh };
-      }).filter(o => o.nome !== 'person');
+      });
+      V.objetos = todos.filter(o => o.nome !== 'person');
+      V.corpos = todos.filter(o => o.nome === 'person' && o.score > 0.4);   // pessoas pelo corpo (ou parte dele)
       V.ultObjetos = Date.now();
       window.aoVerObjetos && aoVerObjetos(V);
     } catch (e) { }
@@ -206,6 +208,25 @@ V.aprende = async function (nome) {
   window.appLog && appLog('aprendi o rosto de ' + nome + ' (' + p.d.length + ' fotos)');
   return amostras.length;
 };
+// ---- o que o amiguinho sabe de cada pessoa (fica junto do rosto)
+const acha = (mem, nome) => mem.find(x => x.nome.toLowerCase() === String(nome || '').trim().toLowerCase());
+V.info = function (nome) { const p = acha(memoria(), nome); return p ? { nome: p.nome, fatos: p.fatos || [], falas: p.falas || [], visitas: p.visitas || 0, ultima: p.ultima || 0 } : null; };
+V.lembra = function (nome, fato) {
+  const mem = memoria(), p = acha(mem, nome); fato = String(fato || '').trim();
+  if (!p || !fato) return false;
+  p.fatos = (p.fatos || []).filter(f => f.t.toLowerCase() !== fato.toLowerCase()).concat([{ t: fato.slice(0, 140), q: Date.now() }]).slice(-20);
+  guardaMemoria(mem); return true;
+};
+V.anotaFala = function (nome, texto) {
+  const mem = memoria(), p = acha(mem, nome); texto = String(texto || '').trim();
+  if (!p || texto.length < 4) return;
+  p.falas = (p.falas || []).concat([{ t: texto.slice(0, 120), q: Date.now() }]).slice(-8);
+  guardaMemoria(mem);
+};
+V.visita = function (nome) {   // devolve quando foi a visita anterior
+  const mem = memoria(), p = acha(mem, nome); if (!p) return 0;
+  const antes = p.ultima || 0; p.ultima = Date.now(); p.visitas = (p.visitas || 0) + 1; guardaMemoria(mem); return antes;
+};
 V.esquece = function (nome) {
   const mem = memoria(), n = mem.length;
   const resto = mem.filter(p => p.nome.toLowerCase() !== String(nome).toLowerCase());
@@ -236,6 +257,8 @@ function escolheAlvo() {
   }
   if (V.alvo && (V.alvo.nome || V.alvo.caminha)) V.alvo = null;
   if (!V.rostos.length) {
+    const c = corpoAlvo();                       // sem rosto: segue pelo corpo (costas, pernas, meio corpo)
+    if (c) { V.alvo = c; V.ultVisto = agora; V.semNinguemDesde = 0; return; }
     if (V.alvo && agora - V.ultVisto > 1500) V.alvo = null;
     if (!V.alvo && !V.semNinguemDesde) V.semNinguemDesde = agora;
     return;
@@ -254,6 +277,19 @@ function escolheAlvo() {
   if (travado) travado = { x: melhor.x, y: melhor.y };
 }
 
+V.corpos = [];
+function corpoAlvo() {
+  if (!V.corpos.length || Date.now() - (V.ultObjetos || 0) > 900) return null;
+  let c;
+  if (V.alvo) {
+    c = V.corpos.reduce((a, b) => Math.abs(a.x - V.alvo.x) < Math.abs(b.x - V.alvo.x) ? a : b);
+    if (Math.abs(c.x - V.alvo.x) > 0.35 && V.corpos.length > 1) c = null;
+  }
+  if (!c) c = V.corpos.reduce((a, b) => a.w * a.h > b.w * b.h ? a : b);
+  // a cabeca mira um pouco abaixo do topo do corpo (onde fica o rosto)
+  return { x: c.x, y: Math.min(0.6, c.by + c.h * 0.12), w: c.w, h: c.h, by: c.by, corpo: true, ref: c };
+}
+
 // previa pequena da camera, espelhada como um espelho, com os rostos marcados
 function desenhaPrevia() {
   const W = pv.width, H = pv.height, inv = window.cfg && cfg.camInv;
@@ -267,6 +303,11 @@ function desenhaPrevia() {
     pg.lineWidth = eAlvo ? 3 : 1.5; pg.strokeStyle = eAlvo ? (V.seguindo ? '#F87171' : '#FBBF24') : 'rgba(251,191,36,.8)';
     pg.strokeRect(px, py, o.w * W, o.h * H);
     pg.fillStyle = pg.strokeStyle; pg.fillText((eAlvo && V.seguindo ? 'SEGUINDO ' : '') + o.pt, px + 2, Math.max(10, py + 11));
+  }
+  if (V.alvo && V.alvo.corpo) {
+    const c = V.alvo.ref, cxp = inv ? c.x : 1 - c.x, px = (cxp - c.w / 2) * W, py = c.by * H;
+    pg.lineWidth = 3; pg.strokeStyle = V.seguindo ? '#F87171' : '#A78BFA'; pg.strokeRect(px, py, c.w * W, c.h * H);
+    pg.fillStyle = pg.strokeStyle; pg.fillText(V.seguindo ? 'SEGUINDO (corpo)' : 'PESSOA (corpo)', px + 2, Math.max(10, py + 11));
   }
   for (const p of V.pessoas) if (p.nome && Date.now() - (V.ultPessoas || 0) < 3000) {
     const cxp = inv ? p.x : 1 - p.x; pg.fillStyle = '#A7F3D0'; pg.fillText(p.nome, (cxp - p.w / 2) * W, H - 4);
@@ -325,6 +366,9 @@ async function passo() {
       if (!tamRef) tamRef = Math.min(0.5, Math.max(0.12, a.w));
       if (a.w > tamRef * 1.5) y = -30;
       else if (a.w < tamRef * 0.8) y = Math.min(1, (tamRef - a.w) * 5) * velMax;
+    } else if (a.corpo) {                                             // pelo corpo: quanto maior na tela, mais perto
+      if (a.h > 0.97 && a.w > 0.55) y = -25;
+      else if (a.h < 0.72) y = Math.min(1, (0.82 - a.h) * 3) * velMax;
     } else {
       const alvoTam = 0.22;
       if (a.w > alvoTam * 1.6) y = -30;
@@ -360,7 +404,8 @@ V.descreve = function () {
   const lado = f => f.x < 0.38 ? 'à minha esquerda' : f.x > 0.62 ? 'à minha direita' : 'bem na minha frente';
   const perto = f => f.w > 0.35 ? 'bem perto' : f.w > 0.18 ? 'perto' : 'longe';
   let t;
-  if (!n) t = 'não estou vendo nenhum rosto agora' + (V.seguindo && !V.segueObj ? ' (estou procurando a pessoa que eu seguia)' : '') + '.';
+  const nc = Date.now() - (V.ultObjetos || 0) < 2000 ? V.corpos.length : 0;
+  if (!n) t = 'não estou vendo nenhum rosto agora' + (nc ? ', mas vejo ' + nc + (nc === 1 ? ' pessoa' : ' pessoas') + ' pelo corpo (de costas ou só uma parte)' : '') + (V.seguindo && !V.segueObj ? (V.alvo && V.alvo.corpo ? ' (estou seguindo pelo corpo)' : ' (estou procurando a pessoa que eu seguia)') : '') + '.';
   else {
     const recentes = Date.now() - (V.ultPessoas || 0) < 3000 ? V.pessoas : [];
     const nomes = recentes.filter(p => p.nome).map(p => p.nome), novos = recentes.filter(p => !p.nome).length;
