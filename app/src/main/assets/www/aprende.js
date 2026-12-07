@@ -15,6 +15,7 @@ let ultima = null;   // { chave, nome, t }
 
 // registra a acao que esta acontecendo (para receber a nota)
 AP.registra = (chave, nome) => { ultima = { chave, nome: nome || chave, t: Date.now() }; window.appLog && appLog('aprende: fazendo ' + (nome || chave)); };
+AP.ultimaHa = () => ultima ? Date.now() - ultima.t : 1e9;
 AP.peso = chave => pesos[chave] === undefined ? 0 : pesos[chave];
 AP.evitada = chave => AP.peso(chave) <= -3;
 // escolhe entre varias opcoes pelo peso aprendido (softmax); as muito reprovadas ficam de fora

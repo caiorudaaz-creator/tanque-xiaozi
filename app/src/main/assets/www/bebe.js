@@ -292,6 +292,7 @@ function cuidaBebe() {
 async function mexidinha() {   // so gira no lugar um pouquinho pra um lado e pro outro, devagar (nunca anda pra frente)
   if (tqUlt && tqUlt.d > 0 && tqUlt.d < cfg.bebeDist) return;
   if (window.dirigindo && dirigindo()) return;
+  if (window.aprende) { if (aprende.evitada('mov:mexidinha')) return; aprende.registra('mov:mexidinha', 'mexidinha no modo bebê'); }
   for (const x of [14, -14, 14, -14]) for (let i = 0; i < 3; i++) {     // bem suave: x baixo e sem tranco (a placa ja limita no modo bebe)
     if (!B.ativo) break;
     await tankGet('/j?x=' + x + '&y=0').catch(() => {}); await espera(130);
@@ -388,7 +389,7 @@ function aoRiso() {
   festa(4);
 }
 // ------------------------------------------------------------ baba eletronica: olha e segue o bebe de longe e avisa quando ele acorda
-let ultBrusco = 0, babaT = 0, babaCfg = null, quietoDesde = 0, dormindoBebe = false, mexeu = 0;
+let ultBrusco = 0, ultDiferente = 0, babaDesde = 0, babaT = 0, babaCfg = null, quietoDesde = 0, dormindoBebe = false, mexeu = 0;
 B.baba = async on => {
   clearInterval(babaT);
   if (!on) {
@@ -398,18 +399,28 @@ B.baba = async on => {
     return 'babá eletrônica desligada';
   }
   if (!window.visao) return 'sem câmera';
-  B.babaOn = true; quietoDesde = Date.now(); dormindoBebe = false; mexeu = 0;
+  B.babaOn = true; babaDesde = Date.now(); quietoDesde = Date.now(); dormindoBebe = false; mexeu = 0;
   babaCfg = { d: cfg.distMin, v: cfg.velSegue };
   cfg.distMin = 100; cfg.velSegue = 25;    // ~1 metro, observa devagar
   try { await mic.inicia(); } catch (e) { }
-  await visao.segue(); window.atualizaBotoesCam && atualizaBotoesCam();
+  if (!visao.ligada) { await visao.liga(); await new Promise(r => setTimeout(r, 1200)); }
+  const gente = visao.rostos.length || (Date.now() - (visao.ultObjetos || 0) < 2000 && (visao.corpos || []).length);
+  await (gente ? visao.segue() : visao.segueEste());   // trava em quem esta na frente (corpo, parte dele ou rosto) ou no que esta no meio
+  window.atualizaBotoesCam && atualizaBotoesCam();
   window.avisaPais && avisaPais('Babá eletrônica ligada: estou olhando o bebê');
   babaT = setInterval(() => {
     if (!B.babaOn) return;
     const mov = visao.movimento || 0, trk = visao.rastreio || {};
     if (mov > 0.05) mexeu++; else mexeu = Math.max(0, mexeu - 1);
     // movimento brusco (com o tanque parado, para nao confundir com o giro dele): avisa na hora
-    const brusco = !trk.virando && trk.fase === 'segue' && (Math.abs(trk.vx || 0) > 0.9 || Math.abs(trk.vy || 0) > 0.9 || mov > 0.18);
+    const assentou = Date.now() - babaDesde > 3000;   // logo que trava, a velocidade estimada ainda esta pulando
+    const brusco = assentou && !trk.virando && trk.fase === 'segue' && (Math.abs(trk.vx || 0) > 0.9 || Math.abs(trk.vy || 0) > 0.9 || mov > 0.18);
+    const diferente = assentou && !trk.virando && (visao.mudanca || 0) > 0.25;   // a imagem ficou muito diferente do que era (alguem entrou, luz, coisa nova)
+    if (diferente && !brusco && Date.now() - ultDiferente > 20000) {
+      ultDiferente = Date.now(); window.reage && reage('surpresa', 2000, false); window.balao && balao('Opa! Algo mudou na imagem 👀', 4000);
+      window.falaX && falaX('Opa! Algo mudou!', { balao: false }); window.avisaPais && avisaPais('Algo diferente na imagem da babá', visao.foto(640, 0.7));
+      window.appLog && appLog('babá: imagem diferente (' + (visao.mudanca || 0).toFixed(2) + ')');
+    }
     if (brusco && Date.now() - ultBrusco > 20000) {
       ultBrusco = Date.now(); window.reage && reage('surpresa', 2000, false); window.balao && balao('Opa! Movimento forte! 👀', 4000);
       window.falaX && falaX('Opa! Movimento forte!', { balao: false }); window.avisaPais && avisaPais('Movimento brusco perto do bebê', visao.foto(640, 0.7));

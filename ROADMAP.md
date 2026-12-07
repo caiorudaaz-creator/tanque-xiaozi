@@ -79,6 +79,17 @@ Legenda: ✅ feito · 🚧 fazendo · ⏳ na fila
   - Seguir: o "giro corrigido sozinho" podia ficar invertido e fazer ele girar sem parar; foi removido (Ajustes tem a opção manual). Vira e procura em passinhos com pausa para a câmera olhar. "Segue esse objeto" acha a mancha de cor que se destaca no meio (não gruda no móvel atrás). Pessoa: segue pelo corpo ou por uma parte dele.
   - Babá: ~1 m, só gira para manter a pessoa no meio, não roda procurando e avisa movimento brusco (voz, tela e página do tanque).
 
+- Seguir de verdade no tanque ✅ 1.21.0 (só o app; a placa não muda)
+  - Odometria pela câmera: a cada quadro mede quanto a imagem inteira andou para o lado. Assim o app sabe se as esteiras giraram mesmo, quanto e para que lado (só o pescoço tem servo; o giro é todo das esteiras).
+  - Seguindo, cada passinho de giro é conferido: se a imagem não andou, aumenta a força do giro; se andou 3 vezes para o lado errado, troca o lado sozinho. Fica salvo.
+  - "Aprende a virar" (voz) ou Menu > Dirigir > Aprender a virar: dá passinhos cada vez mais fortes até ver a imagem andar; guarda a força mínima e o lado, e volta para onde estava.
+  - Seguir é 100% local (câmera do celular → esteiras e pescoço). Enquanto segue, a IA não mexe no tanque (só conversa); "para" continua valendo.
+  - "Segue" sozinho trava no alvo automático: a pessoa (corpo, parte do corpo ou rosto) se tiver alguém, senão o que está no meio da câmera.
+  - O controle na tela/outro celular parado não solta mais o joystick da placa (cancelava o seguir).
+  - Câmera sempre ligada, analisando no celular; perguntas sobre o que ele vê usam o XiaoZhi (foto nova).
+  - Babá: trava em quem está na frente (ou no que está no meio), fica mais longe e avisa movimento brusco ou imagem muito diferente.
+  - Aprende também com os movimentos que ele faz sozinho (olhadinha, mexidinha do modo bebê): parar ou seta esquerda reprova; muito reprovado ele não faz mais.
+
 ## Ideias futuras (ainda não aprovadas)
 Corrida, batalha, pega-pega, adivinhação, quiz, modo noturno, personalidades.
 

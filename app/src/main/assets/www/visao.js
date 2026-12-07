@@ -126,6 +126,36 @@ V.desliga = function () {
 // a cada volta roda o detector de rostos (leve) e NO MAXIMO UM modelo pesado (objetos, gestos, quem e quem ou pixels).
 // Seguindo uma coisa, o rastreador de cores (leve) acha o objeto em todo quadro e o detector so confirma de vez em quando.
 let ultPesado = 0, livreEm = 0;
+// ODOMETRIA VISUAL: quanto a imagem inteira andou para o lado entre dois quadros. Mostra se as esteiras giraram
+// de verdade, quanto e para que lado (o tanque so tem servo na vertical; o giro e todo das esteiras).
+const OW = 64, OH = 36, oc = document.createElement('canvas'); oc.width = OW; oc.height = OH;
+const og = oc.getContext('2d', { willReadFrequently: true });
+let cinzaAnt = null, cenaRef = null; V.fluxo = 0; V.mudanca = 0; V.fluxoAcc = 0;
+function odometria(inv) {
+  og.drawImage(video, 0, 0, OW, OH);
+  const d = og.getImageData(0, 0, OW, OH).data, g = new Float32Array(OW * OH);
+  let m = 0; for (let i = 0, k = 0; k < OW * OH; i += 4, k++) { g[k] = d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11; m += g[k]; }
+  m /= OW * OH; for (let k = 0; k < OW * OH; k++) g[k] -= m;          // tira a diferenca de luz
+  if (cinzaAnt) {
+    const sad = new Float32Array(17);
+    for (let s = -8; s <= 8; s++) {
+      let t = 0, n = 0; const x0 = Math.max(0, s), x1 = Math.min(OW, OW + s);
+      for (let y = 0; y < OH; y++) { const r = y * OW; for (let x = x0; x < x1; x++) { t += Math.abs(g[r + x] - cinzaAnt[r + x - s]); n++; } }
+      sad[s + 8] = t / n;
+    }
+    let b = 8; for (let i = 0; i < 17; i++) if (sad[i] < sad[b]) b = i;
+    let f = b - 8;
+    if (b > 0 && b < 16) { const a = sad[b - 1], c = sad[b + 1], den = a - 2 * sad[b] + c; if (den > 0) f += 0.5 * (a - c) / den; }   // meio pixel
+    V.fluxo = (inv ? -f : f) / OW; V.fluxoAcc += V.fluxo;
+  }
+  cinzaAnt = g;
+  // cena de referencia (muda devagar): quanto a imagem de agora difere dela (0..1). Girando, a referencia recomeca.
+  if (!cenaRef || Math.abs(V.fluxo) > 0.004 || xCmd) { cenaRef = g.slice(); V.mudanca = 0; }
+  else {
+    let dsum = 0, dv = 0; for (let k = 0; k < OW * OH; k++) { dsum += Math.abs(g[k] - cenaRef[k]); dv += Math.abs(cenaRef[k]); cenaRef[k] = cenaRef[k] * 0.98 + g[k] * 0.02; }
+    V.mudanca = dsum / Math.max(1, dv);
+  }
+}
 V.tempos = {};   // ms medios de cada etapa (para ver o que pesa)
 const mede = (k, t0) => { const d = performance.now() - t0; V.tempos[k] = Math.round(((V.tempos[k] || d) * 0.8 + d * 0.2) * 10) / 10; };
 function laco() {
@@ -150,6 +180,7 @@ function laco() {
       return { x, y: (b.originY + b.height / 2) / vh, w: b.width / vw, h: b.height / vh, bx: b.originX / vw, by: b.originY / vh };
     });
   }
+  try { odometria(inv); } catch (e) { }
   if (R.ativo) { const tr = performance.now(); try { R.passo(video); } catch (e) { } mede('rastreio', tr); }
   const agora = performance.now();
   // um pesado por vez e com folga: depois de um modelo pesado, espera 3x o tempo que ele levou (no maximo ~25% do tempo
@@ -548,6 +579,49 @@ function atualizaRastro(a) {
 }
 function nomeAlvo() { return V.segueObj === 'caminha' ? 'minha caminha' : V.segueObj ? 'o ' + (PT[V.segueObj] || V.segueObj) : V.trava ? (R.nome ? 'o ' + (PT[R.nome] || R.nome) : 'o objeto') : 'você'; }
 function fala(txt) { if (window.bebe && (bebe.ativo || bebe.babaOn)) return; window.falaX ? falaX(txt) : window.balao && balao(txt); }
+// confere cada passinho de giro pela odometria visual: se a imagem nao andou, as esteiras nao venceram o atrito
+// (aumenta a forca); se andou para o lado errado varias vezes, o lado do giro esta trocado (corrige).
+const giroV = { ini: 0, sinal: 0, acc0: 0, solto: 0, sem: 0, contra: 0, pro: 0 };
+function vigiaGiro(agora, cfg) {
+  if (xCmd && !giroV.ini) { giroV.ini = agora; giroV.sinal = Math.sign(xCmd); giroV.acc0 = V.fluxoAcc; giroV.solto = 0; return; }
+  if (!giroV.ini) return;
+  if (xCmd) { giroV.solto = 0; return; }
+  if (!giroV.solto) { giroV.solto = agora; return; }
+  if (agora - giroV.solto < 300) return;                        // espera a imagem assentar
+  const mov = V.fluxoAcc - giroV.acc0, sinal = giroV.sinal; giroV.ini = 0;
+  if (Math.abs(mov) < 0.012) {
+    if (++giroV.sem >= 2) { giroV.sem = 0; cfg.giroForca = Math.min(45, (cfg.giroForca || 0) + 4); window.salvaCfg && salvaCfg(); window.appLog && appLog('seguir: as esteiras não viraram; força do giro +' + cfg.giroForca); }
+    return;
+  }
+  giroV.sem = 0;
+  if (Math.sign(mov) === sinal) giroV.contra++; else { giroV.pro++; giroV.contra = Math.max(0, giroV.contra - 1); }
+  if (giroV.contra >= 3) { giroV.contra = giroV.pro = 0; cfg.giroInv = !cfg.giroInv; window.salvaCfg && salvaCfg(); window.appLog && appLog('seguir: a câmera viu que o giro estava ao contrário; corrigi'); }
+  if (Math.abs(mov) > 0.3 && cfg.giroForca) { cfg.giroForca = Math.max(0, cfg.giroForca - 2); window.salvaCfg && salvaCfg(); }
+}
+V.giroV = giroV;
+// calibracao explicita ("aprende a virar"): passinhos cada vez mais fortes ate a imagem andar; acha a forca minima e o lado
+V.calibraGiro = async function () {
+  if (!await V.liga()) return 'não consegui ligar a câmera';
+  V.para(); const cfg = window.cfg, esp = ms => new Promise(r => setTimeout(r, ms));
+  await esp(600);
+  for (const s of [12, 18, 24, 30, 38, 46, 55, 65]) {
+    const a0 = V.fluxoAcc, fim = Date.now() + 380, bruto = Math.round(s * (cfg.giroInv ? -1 : 1));
+    while (Date.now() < fim) { await tankGet('/j?x=' + bruto + '&y=0').catch(() => {}); await esp(110); }
+    await tankGet('/j?x=0&y=0').catch(() => {}); await esp(700);
+    const mov = V.fluxoAcc - a0;
+    if (Math.abs(mov) > 0.02) {
+      const trocou = mov > 0;                                      // virou "para a direita" e a imagem foi para a direita: lado trocado
+      if (trocou) cfg.giroInv = !cfg.giroInv;
+      cfg.giroForca = Math.max(0, s - 14); window.salvaCfg && salvaCfg();
+      const fim2 = Date.now() + 380;                               // volta para onde estava
+      while (Date.now() < fim2) { await tankGet('/j?x=' + (-bruto) + '&y=0').catch(() => {}); await esp(110); }
+      await tankGet('/j?x=0&y=0').catch(() => {});
+      window.appLog && appLog('calibração do giro: força ' + s + ', lado ' + (trocou ? 'trocado (corrigi)' : 'certo') + ', imagem andou ' + (mov * 100).toFixed(0) + '%');
+      return 'aprendi a virar: preciso de força ' + s + (trocou ? ' e o lado estava trocado (corrigi)' : '');
+    }
+  }
+  return 'não vi a imagem andar nem com força 65: as esteiras não viraram (o PARAR está ligado, a bateria está fraca ou o chão prende muito)';
+};
 const passinho = (agora, periodo, liga) => (agora - trk.pulsoIni) % periodo < liga;
 function passo() {
   if (ocupadoTq) return;
@@ -586,7 +660,8 @@ function passo() {
       if (a.area < 0.25) { quer = 1; y = Math.min(1, (0.25 - a.area) * 6 + 0.3) * velMax * 0.7; }
     } else {
       const tam = coisa ? Math.max(a.w, a.h || 0) : a.corpo ? a.h : a.w;
-      if (!tamRef) tamRef = coisa ? lim(tam, 0.12, 0.45) : a.corpo ? 0.8 : 0.22;
+      const longe = window.bebe && bebe.babaOn;                       // baba: fica mais longe (alvo menor na imagem)
+      if (!tamRef) tamRef = coisa ? lim(tam, 0.12, 0.45) : a.corpo ? (longe ? 0.5 : 0.8) : (longe ? 0.12 : 0.22);
       const r = tam / tamRef;
       if (r > 1.5 || (a.h || 0) > 0.85) quer = -1; else if (r < 0.65) quer = 1; else if (trk.indo === 1 && r < 0.9) quer = 1; else if (trk.indo === -1 && r > 1.2) quer = -1;
       if (quer === 1) y = Math.min(1, (1 - r) * 1.5 + 0.35) * velMax;
@@ -633,12 +708,14 @@ function passo() {
   }
   // rampa: muda a velocidade aos poucos (sem tranco); parar e na hora
   xCmd = x === 0 ? 0 : (Math.sign(x) !== Math.sign(xCmd) ? x * 0.7 : rampa(xCmd, x, 6)); yCmd = y === 0 ? 0 : rampa(yCmd, y, 6);   // muda a velocidade aos poucos
+  vigiaGiro(agora, cfg);
   const parado = !xCmd && !yCmd;
   if ((trk.fase === 'procura' || trk.fase === 'busca') && window.tqOlharBusca) setTimeout(() => tqOlharBusca(trk.lado, trk.vert), 0);
   if (parado && agora - ultZero < 500) { mandaCab(cabQuer, agora); return; }   // parado: nao fica mandando comando
   if (parado) ultZero = agora; else ultZero = 0;
+  const forca = cfg.giroForca || 0, xEnv = xCmd ? Math.sign(xCmd) * Math.min(70, Math.abs(xCmd) + forca) : 0;
   ocupadoTq = true;
-  tankGet('/j?x=' + Math.round(xCmd * (cfg.giroInv ? -1 : 1)) + '&y=' + Math.round(yCmd)).then(j => {
+  tankGet('/j?x=' + Math.round(xEnv * (cfg.giroInv ? -1 : 1)) + '&y=' + Math.round(yCmd)).then(j => {
     if (j && typeof j === 'object') { V.dist = j.d; V.sensorOk = !!j.s; if (j.p) { V.para(); window.balao && balao('O PARAR está ligado'); } }
   }).catch(() => {}).finally(() => { ocupadoTq = false; mandaCab(cabQuer, Date.now()); });
 }

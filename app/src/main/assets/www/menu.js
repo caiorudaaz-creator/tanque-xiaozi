@@ -62,6 +62,7 @@ const MENU = [
   { g: 'Dirigir', id: 'camera', ic: '👀', nome: 'Câmera', voz: '', liga: on => cameraLiga(on), ativo: () => !!(window.visao && visao.ligada) },
   { g: 'Dirigir', id: 'segue', ic: '🎯', nome: 'Me seguir', semVoz: 'self.tanque.seguir_pessoa', liga: on => segueLiga(on), ativo: () => !!(window.visao && visao.seguindo) },
   { g: 'Dirigir', id: 'explorar', ic: '🧭', nome: 'Explorar a casa', voz: 'anda comentando', liga: on => A().explora(on), ativo: () => A().modo === 'explora' },
+  { g: 'Dirigir', id: 'calibra', ic: '🎯', nome: 'Aprender a virar', semVoz: 'diga "aprende a virar"', faz: () => window.visao ? visao.calibraGiro().then(r => { balao(r, 6000); return r; }) : 'sem câmera' },
   { g: 'Dirigir', id: 'parar', ic: '✋', nome: 'Parar o tanque', semVoz: 'self.tanque.parar', faz: () => paraTanque() },
   // ---- telas (so pela voz; no menu ficam embaixo)
   { id: 'menu', voz: '', faz: () => abreMenu() },
