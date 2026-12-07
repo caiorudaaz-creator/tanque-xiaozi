@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.23.0';
+const VERSAO = '1.24.0';
 const OTA_PADRAO = 'https://api.tenclass.net/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -1712,6 +1712,7 @@ async function lerTanque() {
       }
       // no modo automatico, mostra as reacoes do proprio tanque (susto com obstaculo etc.)
       ultEmoTq = j.e; tqUlt = j;
+      window.mapa && mapa.doTanque && mapa.doTanque(j);   // giroscopio do tanque (se tiver)
       if (j.s && j.d > 0) {   // algo apareceu de repente bem perto: leva um susto
         if (j.d < 12 && lerTanque.dAnt > 30 && Date.now() - (lerTanque.susto || 0) > 8000 && !(window.bebe && bebe.ativo)) { lerTanque.susto = Date.now(); reage('assustado', 1500, false); som('tonto'); }
         lerTanque.dAnt = j.d;

@@ -34,7 +34,46 @@ setInterval(() => {   // sem giroscopio: rumo pela odometria da camera (~62 grau
   const f = visao.fluxoAcc || 0; if (fluxoAnt !== null) rumoV += -(f - fluxoAnt) * 62; fluxoAnt = f;
 }, 100);
 let offRumo = 0;
-M.rumoCru = () => temGiro && cfg.giroSinal ? cfg.giroSinal * rumoG : temGiro ? rumoG : rumoV;
+// ------------------------------------------------------------ giroscopio do tanque (MPU-6050, opcional: Ajustes)
+// Ligado e funcionando, e ele que da o rumo (bem mais preciso que o celular). Desligado ou sem sensor: tudo como antes.
+if (cfg.imuUsa === undefined) cfg.imuUsa = false;
+M.imu = { estado: 0, t: 0, iy: null, rumo: 0, es: null, incl: 0, pedido: 0 };
+M.imuOk = () => !!cfg.imuUsa && M.imu.estado === 3 && Date.now() - M.imu.t < 2000;
+M.doTanque = j => {   // chamado a cada leitura do /rs
+  if (!j || j.im === undefined) return;                         // placa sem giroscopio (v5): ignora
+  const I = M.imu, antes = M.rumo(), eraOk = M.imuOk();
+  if ((j.im > 0) !== !!cfg.imuUsa && Date.now() - I.pedido > 5000) { I.pedido = Date.now(); tankGet('/imu?liga=' + (cfg.imuUsa ? 1 : 0)).catch(() => {}); }
+  if (j.im === 3) { if (I.iy != null) I.rumo += (j.iy - I.iy) * (cfg.giroInv ? -1 : 1); I.iy = j.iy; } else I.iy = null;   // lado logico do app
+  I.estado = j.im; I.t = Date.now(); I.incl = j.ii || 0;
+  if (eraOk !== M.imuOk()) { M.acertaRumo(antes); log('mapa: rumo pelo ' + (M.imuOk() ? 'giroscópio do tanque' : 'celular')); }
+  if (I.es != null && j.is !== I.es && j.ie) avisoImu(j.ie);
+  I.es = j.is;
+  mostraImu();
+};
+M.bateuEm = 0;
+function avisoImu(ev) {
+  const diz = t => window.falaX ? falaX(t) : window.balao && balao(t);
+  if (ev === 'bateu') { M.bateuEm = Date.now(); window.reage && reage('assustado', 1500, false); diz('Ops, bati!'); }
+  else if (ev === 'levantado') { window.pararTudo && pararTudo('levantado', true, { semFala: true }); window.reage && reage('assustado', 2500, false); diz('Ei, me põe no chão!'); }
+  else if (ev === 'inclinado') { M.bateuEm = Date.now(); diz('Está muito inclinado, parei.'); }
+  else if (ev === 'travou') { M.bateuEm = Date.now(); diz('Acho que travei.'); }
+  window.diario && diario('giroscópio: ' + ev);
+}
+function mostraImu() {
+  const el = document.getElementById('imuSt'); if (!el) return;
+  const e = M.imu.estado;
+  el.textContent = !cfg.imuUsa ? 'Desligado: o tanque usa o celular e a câmera (como antes).'
+    : e === 0 ? 'Pedindo para a placa ligar o sensor…' : e === 1 ? 'Ligado, mas a placa não achou o sensor (confira os fios no 21 e 22). Funciona sem ele.'
+    : e === 2 ? 'Sensor achado. Deixe o tanque parado 3 s no chão e depois gire uma vez para ele aprender o lado.'
+    : 'Funcionando: anda reto, gira medido, para se bater ou levantar. Inclinação ' + Math.round(M.imu.incl) + '°.';
+}
+setTimeout(() => {
+  const c = document.getElementById('iImu'); if (!c) return;
+  c.checked = !!cfg.imuUsa;
+  c.onchange = () => { cfg.imuUsa = c.checked; salvaCfg(); M.imu.pedido = Date.now(); tankGet('/imu?liga=' + (c.checked ? 1 : 0)).catch(() => {}); mostraImu(); };
+  mostraImu();
+}, 0);
+M.rumoCru = () => M.imuOk() ? M.imu.rumo : temGiro && cfg.giroSinal ? cfg.giroSinal * rumoG : temGiro ? rumoG : rumoV;
 M.rumo = () => ((M.rumoCru() + offRumo) % 360 + 360) % 360;                // 0..360, cresce virando para a direita
 M.acertaRumo = h => { offRumo = h - M.rumoCru(); };
 
@@ -55,7 +94,7 @@ function obstaculoCamera() {
 }
 const sensorOk = () => M.sensor.s && M.sensor.d > 0 && Date.now() - M.sensor.t < 1500;
 M.distFrente = () => sensorOk() ? M.sensor.d : 400;
-M.perto = () => (sensorOk() && M.sensor.d < (cfg.navPerto || 30)) || obstaculoCamera();
+M.perto = () => (sensorOk() && M.sensor.d < (cfg.navPerto || 30)) || obstaculoCamera() || Date.now() - M.bateuEm < 2500;   // giroscopio: bateu/travou = obstaculo
 // filtro de desvio: chamado pelo tankGet para todo /j automatico (devolve o caminho ajustado)
 M.filtra = caminho => {
   if (cfg.desvio === false || /&m=1/.test(caminho)) return caminho;
@@ -249,7 +288,7 @@ M.vaiPara = async function (nome) {
       const pt = p.pts[i];
       if (!await vaiAte(pt[0], pt[1], g, i === p.pts.length - 1)) { if (!vivo(g)) return 'parei'; return 'não consegui chegar: o caminho está fechado'; }
       // a imagem manda: se ja estou vendo o lugar de destino perto do fim do caminho, cheguei
-      if (i >= p.pts.length - 3 && i < p.pts.length - 1) { await tankGet('/j?x=0&y=0').catch(() => {}); const rr = await M.ondeEstou(false); if (rr && rr.nome === l.nome && rr.s > 0.85) break; }
+      if (i >= p.pts.length - 3 && i < p.pts.length - 1) { await tankGet('/j?x=0&y=0').catch(() => {}); const rr = await M.ondeEstou(false); if (rr && rr.nome === l.nome && rr.s > 0.85) { await anda(1200, cfg.navY, 0, g); break; } }   // ve o destino (talvez da porta): entra mais um pouco
     }
     await tankGet('/j?x=0&y=0').catch(() => {});
     let r = await M.ondeEstou(false);

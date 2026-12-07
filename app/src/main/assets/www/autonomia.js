@@ -386,7 +386,7 @@ window.aoOuvirFala = () => {
 // ------------------------------------------------------------ mapa de obstaculos pela bussola do celular
 const mapa = Array.from({ length: 12 }, () => null);   // 12 setores de 30 graus: {d, t}
 let rumo = null;
-window.rumoBussola = () => rumo;   // usado pela busca do seguir (volta de 360)
+window.rumoBussola = () => window.mapa && window.mapa.imuOk && window.mapa.imuOk() ? window.mapa.rumo() : rumo;   // giroscopio do tanque se ligado   // usado pela busca do seguir (volta de 360)
 function bussola(a, b, g) {   // rumo da bussola a partir da orientacao do celular (formula do W3C)
   const r = Math.PI / 180, cA = Math.cos(a * r), sA = Math.sin(a * r), sB = Math.sin(b * r), cG = Math.cos(g * r), sG = Math.sin(g * r);
   const Vx = -cA * sG - sA * sB * cG, Vy = -sA * sG + cA * sB * cG;
