@@ -35,6 +35,8 @@ function desenhaOlhos(g, cx, cy, s, o) {
     let w = tam * P[0] * resp * (1 + voz * 0.05), h = tam * P[1] * resp * (1 + voz * 0.12);
     if (emo === 'amor') { const k = 1 + Math.sin(t / 160) * 0.08; w *= k; h *= k; }
     if (o.olhoMaior) { const k = lado === 1 ? 1 + o.olhoMaior : 1 - o.olhoMaior * 0.4; w *= k; h *= k; }
+    const persp = 1 + Math.max(-1, Math.min(1, o.olhar || 0)) * lado * 0.07;   // o olho do lado para onde olha fica um pouco maior
+    w *= persp; h *= persp * (1 - (o.aperta || 0) * 0.1);                         // curioso: aperta um pouquinho
     const alc = o.alcance === undefined ? 1 : o.alcance;   // quanto os olhos andam pela tela
     let ex = cx + lado * s * 0.25 * (o.tam || 1) ** 0.5 + (o.olhar || 0) * s * (0.06 + 0.34 * alc);
     let ey = cy + P[5] * s + (o.olharY || 0) * s * (0.04 + 0.22 * alc);

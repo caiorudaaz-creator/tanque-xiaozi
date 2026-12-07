@@ -30,7 +30,7 @@ class CameraWeb {
         /** Arquivo do app (assets/www/nome), ou null. */
         byte[] arquivo(String nome);
         /** Alguem esta dirigindo pelo controle da rede. */
-        void dirigindo();
+        void dirigindo(String caminho);
     }
     // so estas rotas do tanque passam pelo controle da rede
     private static final String[] ROTAS_TANQUE = { "/j?", "/st", "/m?", "/man?", "/p?", "/cen", "/set?k=conducao&", "/set?k=ledModo&" };
@@ -133,7 +133,7 @@ class CameraWeb {
                 boolean pode = false;
                 for (String r : ROTAS_TANQUE) if (c.startsWith(r) || c.equals(r)) pode = true;
                 if (!pode) { erro(out, 403, "rota nao permitida"); return; }
-                if (c.startsWith("/j?") && !c.matches(".*[?&]x=0&y=0(&.*)?")) acoes.dirigindo();
+                if (c.startsWith("/j?") && !c.matches(".*[?&]x=0&y=0(&.*)?")) acoes.dirigindo(c);
                 String r = acoes.tanque(c);
                 if (r == null) { erro(out, 502, "{\"erro\":\"tanque nao respondeu\"}"); return; }
                 responde(out, "application/json", r); return;

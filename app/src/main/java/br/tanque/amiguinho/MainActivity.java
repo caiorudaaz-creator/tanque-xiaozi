@@ -108,7 +108,7 @@ public class MainActivity extends Activity {
                     return bo.toByteArray();
                 } catch (Exception e) { return null; }
             }
-            public void dirigindo() { js("window.controleUsado && controleUsado()"); }
+            public void dirigindo(String caminho) { js("window.controleUsado && controleUsado(" + q(caminho) + ")"); }
         });
         camWeb.inicia();
         cacheVoz = new CacheVoz(new java.io.File(getFilesDir(), "voz"));

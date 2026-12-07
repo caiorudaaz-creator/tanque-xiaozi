@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.15.0';
+const VERSAO = '1.16.0';
 const OTA_PADRAO = 'https://api.tenclass.net/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -25,6 +25,7 @@ function httpNet(method, url, headers, body) {
 function tankGet(caminho) {
   return new Promise(res => {
     const id = N.seq++; N.tank[id] = res;
+    if (window.olhaComando) olhaComando(caminho);   // os olhos ja olham para onde o tanque vai virar
     NV.tank(id, 'http://' + cfg.tq + caminho);
   }).then(r => {
     marcaTanque(r.status === 200);
@@ -91,7 +92,7 @@ const DE_XIAOZHI = {
   kissy: 'amor', confident: 'feliz', sleepy: 'sono', silly: 'rindo', confused: 'tonto',
 };
 const rosto = { emo: 'normal', alvo: EMOCOES.normal.p.slice(), atual: EMOCOES.normal.p.slice(), boca: 0, pisca: 0, proxPisca: 0,
-  olhar: 0, alvoOlhar: 0, olharY: 0, alvoOlharY: 0, ate: 0, comendoAte: 0, pulo: 0, toque: null, inclina: 0, inclinaAlvo: 0, proxCuriosa: 0, olhoMaior: 0, olhoMaiorAlvo: 0 };
+  olhar: 0, alvoOlhar: 0, olharY: 0, alvoOlharY: 0, vOlhar: 0, vOlharY: 0, piscaIni: -1e9, piscaDupla: 0, curiosoAte: 0, ultEspiada: 0, aperta: 0, ate: 0, comendoAte: 0, pulo: 0, toque: null, inclina: 0, inclinaAlvo: 0, proxCuriosa: 0, olhoMaior: 0, olhoMaiorAlvo: 0 };
 let emoTanqueEnviada = -2, emoTanqueT = 0;
 function mostra(nome) {
   if (!EMOCOES[nome]) nome = 'normal';
@@ -135,53 +136,92 @@ function desenha(t) {
   if (rosto.ate && agora > rosto.ate) { rosto.ate = 0; mostra(pet.humor()); }
   for (let i = 0; i < A.length; i++) A[i] += (B[i] - A[i]) * 0.18;
   const dorme = rosto.emo === 'dormindo';
-  if (!dorme && t > rosto.proxPisca) { rosto.pisca = 1; rosto.proxPisca = t + cfg.piscaSeg * 1000 * (0.5 + Math.random()); }
-  rosto.pisca = Math.max(0, rosto.pisca - 0.12);
+  const dt = Math.min(0.06, (t - (desenha.tAnt || t)) / 1000); desenha.tAnt = t;
+  // piscar natural: rapido (~180 ms, em seno), em intervalos aleatorios, as vezes piscada dupla
+  if (!dorme && t > rosto.proxPisca) {
+    rosto.pisca = 1; rosto.proxPisca = t + cfg.piscaSeg * 1000 * (0.55 + Math.random() * 0.65);
+    if (Math.random() < 0.18) rosto.piscaDupla = t + 260;
+  }
+  if (rosto.piscaDupla && t > rosto.piscaDupla) { rosto.piscaDupla = 0; rosto.pisca = 1; }
+  if (rosto.pisca) { rosto.pisca = 0; if (t - rosto.piscaIni > 200) rosto.piscaIni = t; }   // quem quiser piscar faz rosto.pisca = 1
   if (tqOlhar.ate > agora && !rosto.toque && !(cfg.seguirRosto && window.visao && visao.alvo)) {   // tanque virando: olhos vao na frente
     rosto.alvoOlhar = tqOlhar.x; rosto.alvoOlharY = tqOlhar.v; rosto.proxCuriosa = t + 1500;
   } else if (tqOlhar.ate && tqOlhar.ate <= agora) { tqOlhar.ate = 0; if (!rosto.toque) { rosto.alvoOlhar = 0; rosto.alvoOlharY = 0; } }
   curiosidade(t, dorme);
   rosto.inclina += (rosto.inclinaAlvo - rosto.inclina) * 0.08;
   rosto.olhoMaior += (rosto.olhoMaiorAlvo - rosto.olhoMaior) * 0.1;
-  rosto.olhar += (rosto.alvoOlhar - rosto.olhar) * 0.12;
-  rosto.olharY += (rosto.alvoOlharY - rosto.olharY) * 0.12;
+  // olhar com "mola": sai devagar, acelera e para macio (sem pulos). Olhada grande as vezes vem com piscada
+  const salto = Math.hypot(rosto.alvoOlhar - (desenha.alvoAnt || 0), rosto.alvoOlharY - (desenha.alvoAntY || 0));
+  if (salto > 0.7 && !dorme && Math.random() < 0.4 && t - rosto.piscaIni > 600) rosto.piscaIni = t;
+  desenha.alvoAnt = rosto.alvoOlhar; desenha.alvoAntY = rosto.alvoOlharY;
+  const w = 10, z = 0.92;                                   // rigidez e amortecimento da mola
+  rosto.vOlhar += (w * w * (rosto.alvoOlhar - rosto.olhar) - 2 * z * w * rosto.vOlhar) * dt; rosto.olhar += rosto.vOlhar * dt;
+  rosto.vOlharY += (w * w * (rosto.alvoOlharY - rosto.olharY) - 2 * z * w * rosto.vOlharY) * dt; rosto.olharY += rosto.vOlharY * dt;
+  rosto.aperta += ((rosto.emo === 'curioso' || estaCurioso(t) ? 1 : 0) - rosto.aperta) * 0.08;   // curioso: aperta um pouquinho os olhos
   rosto.pulo *= 0.9;
   const nivel = audioSaida.nivel();
   rosto.boca += (nivel - rosto.boca) * 0.4;
   const cy = H * 0.48 - Math.abs(Math.sin(t / 90)) * rosto.pulo * s * 0.12 + (dorme ? Math.sin(t / 900) * s * 0.01 : 0)
            + (agora < rosto.comendoAte ? Math.abs(Math.sin(t / 110)) * s * 0.025 : 0);   // mastigando: balanca
   g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
-  const fechado = rosto.pisca > 0 ? 1 - Math.abs(rosto.pisca * 2 - 1) : 0;
+  const fp = (t - rosto.piscaIni) / 180, fechado = fp >= 0 && fp < 1 ? Math.sin(Math.PI * fp) : 0;
   desenhaOlhos(g, cx, cy, s, { emo: rosto.emo, P: A, B: EMOCOES[rosto.emo].b, cor: corOlho(rosto.emo), tam: cfg.olhoTam / 100, alcance: cfg.alcance / 100, olhar: rosto.olhar, olharY: rosto.olharY,
-    fechado, t, nivel: Math.max(rosto.boca, estado === 'ouvindo' ? Math.min(0.15, micNivel * 0.6) : 0), respira: !dorme, olhoMaior: rosto.olhoMaior, inclina: rosto.inclina, boca: cfg.boca, comendo: agora < rosto.comendoAte });
+    fechado, t, nivel: Math.max(rosto.boca, estado === 'ouvindo' ? Math.min(0.15, micNivel * 0.6) : 0), respira: !dorme, olhoMaior: rosto.olhoMaior, inclina: rosto.inclina, aperta: rosto.aperta, boca: cfg.boca, comendo: agora < rosto.comendoAte });
   // escutando: os olhos ganham um contorno fino
   requestAnimationFrame(desenha);
 }
-// olhar curioso: espia para os lados, inclina a cabeca, pisca duas vezes, levanta um olho
+// Olhar: normalmente fica no meio, piscando, com micro-movimentos bem pequenos.
+// Curioso (XiaoZhi pensando, viu algo novo, explorando, vigiando, sozinho procurando alguem) olha em volta, inclusive nas diagonais.
+function estaCurioso(t) {
+  const A = window.autonomia;
+  return rosto.emo === 'curioso' || Date.now() < rosto.curiosoAte || !!(A && (A.modo === 'explora' || A.modo === 'vigia' || A.carente));
+}
+window.ficaCurioso = ms => { rosto.curiosoAte = Math.max(rosto.curiosoAte, Date.now() + (ms || 5000)); rosto.proxCuriosa = 0; };
+const DIRECOES = [[1, 0], [-1, 0], [0.8, -0.7], [-0.8, -0.7], [0.75, 0.6], [-0.75, 0.6], [0, -0.85], [0.3, 0.5], [-0.3, 0.5]];
 function curiosidade(t, dorme) {
   const seguindoRosto = cfg.seguirRosto && window.visao && visao.alvo;
   const conversando = estado !== 'parado' && Date.now() - ultConversa < 12000;
-  const ocupado = rosto.toque || seguindoRosto || dorme || conversando || estado === 'falando' || cfg.curiosidade <= 0;
+  const ocupado = rosto.toque || seguindoRosto || dorme || conversando || estado === 'falando' || tqOlhar.ate > Date.now();
   if (ocupado || t < rosto.proxCuriosa) return;
   const c = cfg.curiosidade / 100;                          // 0 = quieto, 1 = muito curioso
-  rosto.proxCuriosa = t + (1800 + Math.random() * 3000) * (1.6 - c);
-  const livre = () => !rosto.toque && !(cfg.seguirRosto && window.visao && visao.alvo) && !(estado !== 'parado' && Date.now() - ultConversa < 12000);
+  const livre = () => !rosto.toque && !(cfg.seguirRosto && window.visao && visao.alvo) && !(estado !== 'parado' && Date.now() - ultConversa < 12000) && !(tqOlhar.ate > Date.now());
   const vai = (x, y, ms) => setTimeout(() => { if (livre()) { rosto.alvoOlhar = x; rosto.alvoOlharY = y; } }, ms);
+  if (!estaCurioso(t) || c <= 0) {
+    // parado: centro, as vezes um micro-movimento (como olho de verdade); de vez em quando uma espiada rapida
+    rosto.proxCuriosa = t + 2200 + Math.random() * 3500;
+    rosto.olhoMaiorAlvo = 0;
+    if (Math.random() < 0.4) vai((Math.random() - 0.5) * 0.16, (Math.random() - 0.5) * 0.1, 0); else vai(0, 0, 0);
+    if (c > 0 && t - rosto.ultEspiada > (35000 + Math.random() * 40000) * (1.6 - c)) { rosto.ultEspiada = t; ficaCurioso(3500); }
+    return;
+  }
+  // curioso: olha para um lado ou diagonal, segura um pouco, as vezes volta ao meio
+  rosto.proxCuriosa = t + (900 + Math.random() * 1500) * (1.5 - c * 0.6);
   const r = Math.random();
-  if (r < 0.6) {           // curioso: olha pra um lado, depois pro outro (as vezes mexe o tanque junto)
-    const l = sorteia([-1, 1]);
-    vai(l * 0.95, 0, 0); vai(-l * 0.95, 0, 1100); vai(0, 0, 2200);
-    if (Math.random() < 0.35) tanqueEspia(l);
-  }
-  else if (r < 0.75) {     // espia um lado com um olho um pouco maior
-    const l = sorteia([-1, 1]);
-    rosto.olhoMaiorAlvo = 0.12; vai(l * 0.85, -0.1, 0); vai(0, 0, 1600);
-    setTimeout(() => { rosto.olhoMaiorAlvo = 0; }, 1600);
-    if (Math.random() < 0.25) tanqueEspia(l);
-  }
-  else if (r < 0.9) { rosto.pisca = 1; setTimeout(() => { rosto.pisca = 1; }, 260); }   // piscada dupla
-  else vai(0, 0, 0);       // olha pra frente
+  if (r < 0.7) {
+    const [x, y] = sorteia(DIRECOES), k = 0.7 + Math.random() * 0.3;
+    vai(x * k, y * k, 0);
+    rosto.olhoMaiorAlvo = Math.random() < 0.3 ? 0.1 : 0;
+    if (Math.random() < 0.12) tanqueEspia(x > 0 ? 1 : -1);
+  } else if (r < 0.85) { vai(0, 0, 0); rosto.olhoMaiorAlvo = 0; }
+  else { rosto.pisca = 1; rosto.piscaDupla = t + 260; }   // piscada dupla, pensativo
 }
+// os olhos acompanham o tanque: quando ele vai virar (comando de joystick, manobra, voz, modos, outro celular), olham para o lado da curva
+function olhaComando(c) { try { olhaComandoJa(c); } catch (e) { } }
+function olhaComandoJa(c) {
+  const lado = cfg.curvaInv ? 1 : -1;                        // direita do robo = esquerda da tela (tela virada pra frente)
+  let x = 0, v = 0;
+  if (c.startsWith('/j?')) {
+    const m = c.match(/[?&]x=(-?\d+)/), n = c.match(/[?&]y=(-?\d+)/);
+    const jx = m ? +m[1] / 100 : 0, jy = n ? +n[1] / 100 : 0;
+    if (Math.abs(jx) < 0.12 && jy > -0.15) return;           // reto pra frente ou parado: nada muda
+    x = Math.max(-1, Math.min(1, lado * jx * 1.5)); v = jy < -0.15 ? 0.45 : 0;
+  } else if (c.startsWith('/man?')) {
+    const k = +(c.match(/v=(\d+)/) || [])[1];
+    if (k === 0) x = -lado * 0.9; else if (k === 1 || k === 2) x = lado * 0.9; else return;
+  } else return;
+  tqOlhar.x = x; tqOlhar.v = v; tqOlhar.ate = Date.now() + (c.startsWith('/man?') ? 1800 : 600);
+}
+window.olhaComando = olhaComando;
 // movimento pequeno do tanque quando esta curioso: vira a cabeca ou da uma viradinha pro lado que esta olhando
 let ultEspia = 0;
 async function tanqueEspia(l) {
@@ -1181,8 +1221,9 @@ function aoVerObjetos(v) {
   const k = o.nome;
   o.visto = (ultObjeto[k] && agora - ultObjeto[k].fim < 4000) ? ultObjeto[k].desde : agora;
   const antes = ultObjeto[k];
-  ultObjeto[k] = { desde: o.visto, fim: agora, avisou: antes ? antes.avisou : 0 };
+  ultObjeto[k] = { desde: o.visto, fim: agora, avisou: antes ? antes.avisou : 0, curioso: antes && agora - antes.fim < 4000 ? antes.curioso : 0 };
   if (agora - o.visto < 1200) return;                                 // tem que ficar um pouquinho na frente
+  if (!ultObjeto[k].curioso) { ultObjeto[k].curioso = 1; window.ficaCurioso && ficaCurioso(4000); }   // coisa nova na frente: fica curioso e olha em volta
   if (agora - ultObjeto[k].avisou < 5 * 60000) return;                 // ja comentou disso faz pouco
   ultObjeto[k].avisou = agora;
   ultConversa = Math.max(ultConversa, 0);
@@ -1476,7 +1517,7 @@ function avisaTanqueCamWeb() { try { NV.camTanque && NV.camTanque(cfg.tq); } cat
 avisaTanqueCamWeb(); setInterval(avisaTanqueCamWeb, 10000);
 // alguem esta dirigindo pelo controle (aqui ou em outro celular): o amiguinho nao mexe o tanque sozinho
 let controleAte = 0;
-window.controleUsado = () => { controleAte = Date.now() + 3000; if (window.visao && visao.seguindo) { visao.para(); atualizaBotoesCam(); } if (window.autonomia && autonomia.modo === 'explora') autonomia.explora(false); };
+window.controleUsado = c => { controleAte = Date.now() + 3000; if (c) olhaComando(c); if (window.visao && visao.seguindo) { visao.para(); atualizaBotoesCam(); } if (window.autonomia && autonomia.modo === 'explora') autonomia.explora(false); };
 window.dirigindo = () => Date.now() < controleAte;
 mostraCamPc(); setInterval(mostraCamPc, 5000);
 let camLig = null;

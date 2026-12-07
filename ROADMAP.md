@@ -39,6 +39,11 @@ Legenda: ✅ feito · 🚧 fazendo · ⏳ na fila
   - Na tela: Eco/Normal/Drive, Turbo (segurar), PARAR, bateria e distância. O resto no ⋮ (modos automáticos, manobras, lanterna, centralizar, câmera, endereço para outro celular).
   - Mesmo controle em outro celular ou PC no mesmo Wi-Fi: http://IP-DO-CELULAR:8080/controle (o app repassa os comandos ao tanque). Enquanto alguém dirige, o amiguinho não mexe o tanque sozinho.
 
+- Olhos mais naturais ✅ 1.16.0
+  - Movimento com "mola" (sai devagar, para macio, sem pulos), piscada rápida em seno (~180 ms) em intervalos aleatórios, às vezes piscada dupla, e piscada junto com olhadas grandes.
+  - Normalmente no meio, piscando, com micro-movimentos bem pequenos. Curioso (XiaoZhi pensando, coisa nova na câmera, explorando, vigiando, sozinho) olha em volta, inclusive nas diagonais, e aperta um pouquinho os olhos. O olho do lado para onde olha fica um pouco maior.
+  - Acompanha o tanque: olha para o lado da curva assim que o comando sai (controle na tela, outro celular, voz, manobras, brincadeiras) e também pelo que o tanque informa (controle PS3 e modos automáticos). Dando ré, olha para baixo.
+
 ## Ideias futuras (ainda não aprovadas)
 Corrida, batalha, pega-pega, adivinhação, quiz, modo noturno, personalidades.
 
