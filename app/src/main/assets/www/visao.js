@@ -125,6 +125,17 @@ function detectaObjetos(vw, vh, inv) {
         const b = l.reduce((a, c) => (c.w * c.h) / (1 + Math.abs(c.cx - 0.5) * 3) > (a.w * a.h) / (1 + Math.abs(a.cx - 0.5) * 3) ? c : a);
         R.aprende(video, b.cx, b.cy, b.w, b.h, b.nome);
       } else if (l.length) R.confirma(l);
+    } else if (V.seguindo && !V.segueObj && !V.trava) {   // seguindo pessoa: qualquer parte do corpo, sempre a mesma pessoa
+      const cands = V.corpos.map(c => ({ cx: c.cx, cy: c.cy, w: c.w, h: c.h }));
+      for (const f of V.rostos) { const fx = inv ? 1 - f.x : f.x; cands.push({ cx: fx, cy: Math.min(0.95, f.y + f.h * 1.7), w: Math.min(1, f.w * 2.2), h: Math.min(1, f.h * 2.4), rosto: true }); }
+      if (cands.length) {
+        const perdido = !R.ativo || (!R.ok && Date.now() - R.ultBom > 1200);
+        if (perdido) {
+          const ref = R.ativo ? { cx: R.x, cy: R.y } : { cx: 0.5, cy: 0.5 };
+          const b = cands.reduce((a, c) => Math.hypot(c.cx - ref.cx, c.cy - ref.cy) - c.w * c.h < Math.hypot(a.cx - ref.cx, a.cy - ref.cy) - a.w * a.h ? c : a);
+          if (!R.ativo || Math.hypot(b.cx - ref.cx, b.cy - ref.cy) < 0.45 || Date.now() - R.ultBom > 4000) R.aprende(video, b.cx, b.cy, b.w, b.h, 'person');
+        } else R.confirma(cands);
+      }
     } else if (V.seguindo && V.trava && R.ativo && R.nome) {
       R.confirma(V.objetos.filter(x => x.nome === R.nome));
     }
@@ -330,6 +341,15 @@ function escolheAlvo() {
     } else if (V.alvo && agora - V.ultVisto > 1500) V.alvo = null;
     return;
   }
+  if (V.seguindo && R.ativo && R.nome === 'person') {   // seguindo pessoa pelo rastreador (corpo, perna, costas...)
+    if (R.ok) {
+      const inv = window.cfg && cfg.camInv, x = inv ? 1 - R.x : R.x;
+      const f = V.rostos.find(f => Math.abs(f.x - x) < Math.max(0.15, R.w / 2));   // rosto da mesma pessoa: mira o pescoco nele
+      V.alvo = { x: f ? f.x : x, y: f ? f.y : R.y, w: R.w, h: R.h, by: R.y - R.h / 2, corpo: true, pessoa: true, rosto: !!f };
+      V.ultVisto = agora; V.semNinguemDesde = 0;
+    } else if (V.alvo && agora - V.ultVisto > 1500) V.alvo = null;
+    return;
+  }
   if (V.alvo && (V.alvo.nome || V.alvo.caminha)) V.alvo = null;
   if (!V.rostos.length) {
     const c = corpoAlvo();                       // sem rosto: segue pelo corpo (costas, pernas, meio corpo)
@@ -415,6 +435,7 @@ pv.addEventListener('click', e => {   // toque num rosto da previa: marca esse c
 //  - distancia: anda/recua so quando precisa (sensor ou tamanho), parando com folga; recua se o objeto nao cabe
 //  - um comando por vez para o tanque (nada de fila); parado, nao fica mandando comando
 //  - perdeu: vai para o lado estimado, depois uma volta de 360 graus devagar ate achar; nao achou, avisa
+let calib = { acc: 0, n: 0, ok: false }, exAnt = null;
 let segueT = 0, cabV = 50, cabEnviada = -1, cabT = 0, tamRef = 0, ocupadoTq = false, xCmd = 0, yCmd = 0, ultZero = 0;
 const trk = { x: 0.5, y: 0.45, vx: 0, vy: 0, w: 0, h: 0, t: 0, visto: 0, perdeuEm: 0, fase: '', lado: 1, vert: 0, avisou: false, buscaIni: 0, virando: false, indo: 0 };
 V.rastreio = trk;
@@ -428,7 +449,7 @@ V.segue = async function (objeto) {
   if (!await V.liga()) throw new Error('não consegui ligar a câmera');
   if (V.seguindo && V.segueObj === (objeto || null) && !V.trava && Date.now() - V.desde < 5000) return true;   // ja pediram agora (voz + IA)
   R.esquece(); V.trava = false; V.segueObj = objeto || null;
-  comecaSeguir();
+  comecaSeguir(); calib = { acc: 0, n: 0, ok: false };
   return true;
 };
 // "segue esse objeto": trava no que esta sendo mostrado no meio da camera (o detector diz o que e, se souber)
@@ -443,7 +464,7 @@ V.segueEste = async function () {
     R.aprende(video, b.cx, b.cy, b.w, b.h, b.nome); nome = b.pt;
   } else R.aprende(video, 0.5, 0.5, 0.28, 0.36, null);   // nao sei o nome: guardo o que esta no meio da imagem
   V.segueObj = null; V.trava = true;
-  comecaSeguir();
+  comecaSeguir(); calib = { acc: 0, n: 0, ok: false };
   return nome ? 'seguindo: ' + nome + ' (guardei as cores dele)' : 'seguindo o que está no meio da câmera (guardei as cores)';
 };
 V.para = function () {
@@ -483,7 +504,17 @@ function passo() {
     // esteiras: histerese (comeca a virar fora de 0,14; para dentro de 0,05)
     if (!trk.virando && Math.abs(ex) > 0.14) trk.virando = true;
     else if (trk.virando && Math.abs(ex) < 0.05) trk.virando = false;
-    if (trk.virando) x = Math.sign(ex) * Math.min(60, 26 + (Math.abs(ex) - 0.04) * 90);
+    if (trk.virando) x = Math.sign(ex) * Math.min(45, 12 + (Math.abs(ex) - 0.04) * 80);   // quanto mais longe do meio, mais rapido (devagar perto)
+    // aprende sozinho o lado certo do giro: virando, o alvo tem que ir para o meio; se ele foge, o lado esta trocado
+    if (!calib.ok && xCmd && exAnt !== null && Math.abs(ex) < 0.45) {
+      calib.acc += (ex - exAnt) * Math.sign(xCmd) * (cfg.giroInv ? -1 : 1); calib.n++;
+      if (calib.n >= 8) {
+        if (calib.acc > 0.12) { cfg.giroInv = !cfg.giroInv; window.salvaCfg && salvaCfg(); window.appLog && appLog('seguir: o giro estava ao contrário; corrigi sozinho'); }
+        if (calib.acc < -0.06 || calib.acc > 0.12) calib.ok = true;
+        calib.acc = 0; calib.n = 0;
+      }
+    }
+    exAnt = ex;
     // pescoco: zona morta e passo proporcional
     if (cfg.camCabeca !== false) { if (Math.abs(ey) > 0.07) cabV = lim(cabV - ey * 20, 0, 100); cabQuer = cabV; }
     // distancia (com folga para nao ficar indo e voltando)
@@ -510,7 +541,7 @@ function passo() {
     if (V.dist > 0 && V.dist < distMin && y > 0) y = 0;               // nunca avanca dentro da distancia minima
   } else if (trk.visto) {
     if (trk.fase === 'segue') {
-      trk.fase = 'procura'; trk.perdeuEm = agora; trk.virando = false;
+      trk.fase = 'procura'; trk.perdeuEm = agora; trk.virando = false; exAnt = null;
       const fx = trk.x + trk.vx * 0.5, fy = trk.y + trk.vy * 0.5;
       trk.lado = Math.abs(fx - 0.5) > 0.12 ? Math.sign(fx - 0.5) : (Math.sign(trk.vx) || 1);
       trk.vert = fy < 0.15 ? 1 : fy > 0.85 ? -1 : 0;
@@ -520,7 +551,7 @@ function passo() {
     if (trk.fase === 'procura') {
       if (t < 300) { /* espera um instante: pode ter sido so um quadro ruim */ }
       else if (t < 1700) {
-        x = trk.lado * 42;
+        x = trk.lado * 18;
         if (trk.vert && cfg.camCabeca !== false) { cabV = lim(cabV + trk.vert * 3, 0, 100); cabQuer = cabV; }
         if (trk.w > 0.5) y = -20;
       } else { trk.fase = 'busca'; trk.buscaIni = agora; trk.girou = 0; trk.rumoAnt = null; window.reage && reage('curioso', 2500, false); window.ficaCurioso && ficaCurioso(6000); }
@@ -528,9 +559,9 @@ function passo() {
     if (trk.fase === 'busca') {
       const b = agora - trk.buscaIni, rb = window.rumoBussola ? rumoBussola() : null;
       if (rb != null) { if (trk.rumoAnt != null) trk.girou += Math.abs(((rb - trk.rumoAnt + 540) % 360) - 180); trk.rumoAnt = rb; }
-      const deuVolta = rb != null ? trk.girou >= 350 : b > 30000;
-      if (!deuVolta && b < 45000) {
-        x = (b % 1100) < 450 ? trk.lado * 40 : 0;                     // gira um pouco e para para a camera olhar
+      const deuVolta = rb != null ? trk.girou >= 350 : b > 55000;
+      if (!deuVolta && b < 75000) {
+        x = (window.bebe && bebe.babaOn) ? 0 : trk.lado * 12;   // volta inteira bem devagar; na baba so olha (nao roda no quarto)
         if (cfg.camCabeca !== false) { cabV = trk.vert > 0 ? 68 : trk.vert < 0 ? 35 : 52; cabQuer = cabV; }
       } else if (!trk.avisou) {
         trk.avisou = true; trk.fase = 'perdido';
@@ -540,14 +571,13 @@ function passo() {
     }
   }
   // rampa: muda a velocidade aos poucos (sem tranco); parar e na hora
-  xCmd = x === 0 ? 0 : rampa(xCmd, x, 14); yCmd = y === 0 ? 0 : rampa(yCmd, y, 10);
-  if (x && Math.abs(xCmd) < 24) xCmd = Math.sign(x) * 24;
+  xCmd = x === 0 ? 0 : rampa(xCmd, x, 6); yCmd = y === 0 ? 0 : rampa(yCmd, y, 6);   // muda a velocidade aos poucos
   const parado = !xCmd && !yCmd;
   if ((trk.fase === 'procura' || trk.fase === 'busca') && window.tqOlharBusca) setTimeout(() => tqOlharBusca(trk.lado, trk.vert), 0);
   if (parado && agora - ultZero < 500) { mandaCab(cabQuer, agora); return; }   // parado: nao fica mandando comando
   if (parado) ultZero = agora; else ultZero = 0;
   ocupadoTq = true;
-  tankGet('/j?x=' + Math.round(xCmd) + '&y=' + Math.round(yCmd)).then(j => {
+  tankGet('/j?x=' + Math.round(xCmd * (cfg.giroInv ? -1 : 1)) + '&y=' + Math.round(yCmd)).then(j => {
     if (j && typeof j === 'object') { V.dist = j.d; V.sensorOk = !!j.s; if (j.p) { V.para(); window.balao && balao('O PARAR está ligado'); } }
   }).catch(() => {}).finally(() => { ocupadoTq = false; mandaCab(cabQuer, Date.now()); });
 }

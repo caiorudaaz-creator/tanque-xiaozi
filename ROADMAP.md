@@ -58,6 +58,16 @@ Legenda: ✅ feito · 🚧 fazendo · ⏳ na fila
   - Calmo por padrão: não mexe o tanque sozinho quando está curioso ou carente (só os olhos procuram), não dança sozinho com música (pode ligar nos Ajustes).
   - Comandos rápidos pela voz: "segue esse objeto", "me segue", "para".
 
+- Obediente, aprende e dança ✅ 1.19.0 (app) + placa principal nova
+  - Um só dono do movimento: cada comando novo (voz, menu, XiaoZhi, controle) cancela o anterior. Parado até alguém mandar. Sozinho só dá olhadinhas de 2–5° com o pescoço.
+  - Voz: "para" (também "para tudo", "chega"), "me segue", "segue esse objeto", "vem cá", "dança", "dança nova", "mais rápido", "mais devagar", "muito bem"/"gostei", "não gostei", "modo bebê", "babá eletrônica". "Vai para frente" não confunde com "para". Se o XiaoZhi pedir a mesma coisa logo depois, não repete.
+  - Controle PS3 (placa nova): L2 para tudo na hora; L1 para e começa a ouvir; R1/R2 aumentam/diminuem a velocidade (20–100%, salva na placa e vale para todos os comandos); seta direita aprova, seta esquerda reprova.
+  - Aprende: aprovar/reprovar vale para o que ele fez nos últimos 30 s (dança, brincadeira). "Para" e L2 também contam como reprovação. O que for muito reprovado ele não sugere mais; o aprovado aparece mais.
+  - 9 dancinhas com genes (Balancinho, Rodopio, Vai e vem, Sim sim, Pião, Zigue, Olha o céu, Festa, Devagarinho). "Dança nova" cruza duas boas e faz uma mutação leve; as notas decidem quem fica (até 24).
+  - Modo bebê pela voz, com mexidinhas bem suaves. Babá eletrônica fica a ~1 m e só observa (não roda no quarto procurando).
+  - Busca quando perde o alvo mais devagar.
+  - Placa principal: velocidade do usuário (/vel), L1/L2/R1/R2 e setas novos; os fios do ESP32-CAM continuam os mesmos (pinos 16/17). O ESP32-CAM não muda.
+
 ## Ideias futuras (ainda não aprovadas)
 Corrida, batalha, pega-pega, adivinhação, quiz, modo noturno, personalidades.
 

@@ -33,7 +33,7 @@ class CameraWeb {
         void dirigindo(String caminho);
     }
     // so estas rotas do tanque passam pelo controle da rede
-    private static final String[] ROTAS_TANQUE = { "/j?", "/st", "/m?", "/man?", "/p?", "/cen", "/set?k=conducao&", "/set?k=ledModo&" };
+    private static final String[] ROTAS_TANQUE = { "/j?", "/st", "/m?", "/man?", "/p?", "/cen", "/set?k=conducao&", "/set?k=ledModo&", "/vel?" };
 
     static final int PORTA = 8080;
     private final Acoes acoes;

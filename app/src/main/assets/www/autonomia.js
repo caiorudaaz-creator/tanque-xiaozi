@@ -286,8 +286,9 @@ function caminha() {
   const bat = +tqUlt.bat;
   if (!(bat > 0) || bat >= cfg.batCaminha) return;
   if (conversando() || !tanqueLivre() || Date.now() - ultCaminha < 10 * 60000) return;
-  log('bateria do tanque', bat + '%: indo pra caminha');
-  vaiPraCaminha(false);
+  log('bateria do tanque', bat + '%: pede para ir pra caminha (so vai se mandarem)');
+  ultCaminha = Date.now();
+  puxaConversa('(A bateria do tanque está em ' + bat + '%. Avise que está cansado e pergunte se pode ir para a caminha. Se mandarem, use self.bichinho.cuidar com acao=ir_pra_caminha.)', true) || falaX('Minha bateria está fraquinha.', { balao: false });
 }
 
 // ------------------------------------------------------------ guarda noturno: dormindo, vigia a camera
@@ -368,7 +369,7 @@ function ouveMusica() {
   if (dancando) {
     batida = lag ? lag * 60 : batida;
     if (musica === 0) paraDanca();
-    else if (tanqueLivre() && Date.now() - ultDancinha > 12000) { ultDancinha = Date.now(); tankGet('/man?v=4').catch(() => {}); }
+    else if (Date.now() - ultDancinha > 12000) { ultDancinha = Date.now(); rosto.pulo = 0.8; }   // so os olhos dancam (o tanque so com comando)
   }
 }
 function paraDanca() { dancando = false; batida = 0; }
@@ -377,9 +378,8 @@ function paraDanca() { dancando = false; batida = 0; }
 let ultProcuraVoz = 0;
 window.aoOuvirFala = () => {
   interagiu();
-  if (!cfg.autonomo || !window.visao || !visao.ligada || vendoAlguem() || !tanqueLivre() || Date.now() - ultProcuraVoz < 30000) return;
-  ultProcuraVoz = Date.now();
-  procuraAlguem();
+  // calmo: nao gira o tanque procurando quem falou (so a voz comanda o movimento); os olhos ficam atentos
+  if (!vendoAlguem() && Date.now() - ultProcuraVoz > 30000) { ultProcuraVoz = Date.now(); window.ficaCurioso && ficaCurioso(2500); }
 };
 
 // ------------------------------------------------------------ mapa de obstaculos pela bussola do celular
@@ -443,6 +443,7 @@ const FR_MODOS = { vigiaLiga: 'Modo vigia ligado. Vou cuidar da casa!', vigiaDes
   musica: 'Música! Bora dançar!', gostou: 'Gostou da minha dança?', palmasLiga: 'Bate palmas que eu danço!', palmasDesliga: 'Parei de dançar.', estudo: 'Hora de estudar!' };
 window.FRASES_JOGOS = (window.FRASES_JOGOS || []).concat(Object.values(FR_MODOS), ['Bom dia! Hora de acordar!']);
 A.modo = null;   // 'vigia' | 'explora' | 'palmas'
+A.paraModo = () => paraModoMenu();
 function paraModoMenu() {
   if (A.modo === 'vigia' || A.modo === 'explora') { tankGet('/m?v=0').catch(() => {}); paraVivo(); }
   clearInterval(A.modoT); A.modo = null;

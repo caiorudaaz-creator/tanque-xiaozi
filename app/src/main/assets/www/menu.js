@@ -14,6 +14,7 @@ const MENU = [
   { g: 'Brincar', id: 'esconde', ic: '🙈', nome: 'Esconde-esconde', voz: '', faz: () => A().joga('esconde'), ativo: () => A().jogo && A().jogo.nome === 'esconde' },
   { g: 'Brincar', id: 'pega', ic: '🏃', nome: 'Pega-pega', voz: '', faz: () => A().joga('pega'), ativo: () => A().jogo && A().jogo.nome === 'pega' },
   { g: 'Brincar', id: 'musica', ic: '🎵', nome: 'Música e dança', voz: 'toca e dança', faz: () => A().musica() },
+  { g: 'Brincar', id: 'danca', ic: '💃', nome: 'Dancinha', voz: 'dancinha nova', faz: () => window.aprende && aprende.danca(Math.random() < 0.4) },
   { g: 'Brincar', id: 'palmas', ic: '👏', nome: 'Dança com palmas', voz: '', liga: on => A().palmas(on), ativo: () => A().modo === 'palmas' },
   { g: 'Brincar', id: 'parar_brincadeira', ic: '⏹️', nome: 'Parar brincadeira', voz: '', faz: () => { if (A().modo === 'palmas') A().palmas(false); return A().joga('parar'); } },
   // ---- Cuidar
@@ -75,6 +76,9 @@ async function menuFaz(id, ligar, porVoz) {
   const m = POR_ID[id]; if (!m) throw new Error('função desconhecida: ' + id);
   if (window.pet && pet.dormindo && !['dormir', 'ajustes', 'menu', 'fechar', 'controle', 'camera', 'parar', 'vigia', 'baba'].includes(id)) pet.acorda(false);
   log('menu:', id, ligar === undefined ? '' : ligar);
+  const MEXE = { ppt: 'jogo', estatua: 'jogo', esconde: 'jogo', pega: 'jogo', musica: 'jogo', palmas: 'palmas', danca: 'danca', parar_brincadeira: 'parar', baba: 'baba', vigia: 'vigia', explorar: 'explora', caminha: 'ia', segue: 'seguir', parar: 'parar', bebe: 'bebe' };
+  if (MEXE[id] && !(m.ativo && m.ativo() && ligar === undefined)) assumeMovimento(MEXE[id]);   // comando novo: o anterior para
+  if (window.aprende && m.g !== 'Dirigir' && m.g) aprende.registra('menu:' + id, m.nome);   // a nota (setas, "gostei") vale para isso
   let r;
   try {
     if (m.liga) r = await m.liga(ligar === undefined ? !(m.ativo && m.ativo()) : !!ligar);
@@ -141,7 +145,7 @@ FERRAMENTAS.push({ name: 'self.app',
 // ---- sugestoes sozinho: entediado chama para uma atividade; a noite oferece a baba eletronica
 const SUGESTOES = [
   ['ppt', 'brincar de pedra, papel e tesoura com o controle'], ['estatua', 'brincar de estátua'], ['esconde', 'brincar de esconde-esconde'],
-  ['pega', 'brincar de pega-pega'], ['musica', 'ouvir uma música e dançar'], ['palmas', 'dançar com palmas'],
+  ['pega', 'brincar de pega-pega'], ['musica', 'ouvir uma música e dançar'], ['palmas', 'dançar com palmas'], ['danca', 'ver uma dancinha nova'],
   ['tabuada', 'treinar a tabuada'], ['perguntas', 'um jogo de perguntas da escola'], ['explorar', 'explorar a casa juntos'],
 ];
 let ultSugestao = 0, babaOferecida = '';
@@ -153,7 +157,7 @@ window.sugereAtividade = function (noite) {
   }
   if (agora - ultSugestao < 15 * 60000) return '';
   ultSugestao = agora;
-  const [id, txt] = SUGESTOES[Math.floor(Math.random() * SUGESTOES.length)];
+  const [id, txt] = window.aprende ? aprende.escolhe(SUGESTOES, x => 'menu:' + x[0]) : SUGESTOES[Math.floor(Math.random() * SUGESTOES.length)];
   return '(Você está entediado e tem alguém na sua frente. Convide, de um jeito animado e curto, para ' + txt + '. Se a pessoa topar, use self.app com acao=' + id + '.)';
 };
 setInterval(menuAtualiza, 3000);

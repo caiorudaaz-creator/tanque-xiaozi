@@ -287,7 +287,11 @@ function cuidaBebe() {
 }
 async function mexidinha() {   // so gira no lugar um pouquinho pra um lado e pro outro, devagar (nunca anda pra frente)
   if (tqUlt && tqUlt.d > 0 && tqUlt.d < cfg.bebeDist) return;
-  for (const x of [28, -28, 28, -28]) { await tankGet('/j?x=' + x + '&y=0').catch(() => {}); await espera(180); }
+  if (window.dirigindo && dirigindo()) return;
+  for (const x of [14, -14, 14, -14]) for (let i = 0; i < 3; i++) {     // bem suave: x baixo e sem tranco (a placa ja limita no modo bebe)
+    if (!B.ativo) break;
+    await tankGet('/j?x=' + x + '&y=0').catch(() => {}); await espera(130);
+  }
   await tankGet('/j?x=0&y=0').catch(() => {});
 }
 const quadroMicAntes = window.aoQuadroMic;
@@ -392,7 +396,7 @@ B.baba = async on => {
   if (!window.visao) return 'sem câmera';
   B.babaOn = true; quietoDesde = Date.now(); dormindoBebe = false; mexeu = 0;
   babaCfg = { d: cfg.distMin, v: cfg.velSegue };
-  cfg.distMin = Math.max(80, (cfg.bebeDist || 40) * 2); cfg.velSegue = 35;    // de longe e devagar
+  cfg.distMin = 100; cfg.velSegue = 25;    // ~1 metro, observa devagar
   try { await mic.inicia(); } catch (e) { }
   await visao.segue(); window.atualizaBotoesCam && atualizaBotoesCam();
   window.avisaPais && avisaPais('Babá eletrônica ligada: estou olhando o bebê');

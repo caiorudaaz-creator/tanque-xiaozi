@@ -19,10 +19,10 @@
    - Sem o ESP32-CAM o tanque funciona normal. Se o fio soltar, o controle para os motores em 0,4 s.
    - Endereco Bluetooth do CAM: padrao f8:2f:a8:7b:13:56; da para trocar pelo app (precisa do fio do pino 17).
    Botoes: analogico DIREITO anda | analogico ESQUERDO sobe/desce a cabeca
-           L1 / R1 diminui / aumenta a velocidade maxima (as luzes 1-4 do controle mostram o nivel)
-           L2 / R2 ajuste fino do alinhamento: se ele puxa pra esquerda aperte R2, se puxa pra direita aperte L2
-           (velocidade e alinhamento ficam salvos)
-           setas: cima dancinha | baixo zigue-zague | esquerda/direita meia-volta | L3 giro 360 | R3 centraliza a cabeca
+           R1 / R2 aumenta / diminui a velocidade (as luzes 1-4 do controle mostram o nivel; fica salva)
+           L2 para tudo na hora; L1 faz o app parar o que esta fazendo e ouvir
+           setas esquerda / direita: reprova / aprova o que o amiguinho acabou de fazer (o app aprende)
+           setas: cima dancinha | baixo zigue-zague | L3 giro 360 | R3 centraliza a cabeca
            O para tudo | X fala com o amiguinho | quadrado liga/desliga o Modo Bebe | triangulo buzina e careta
            START troca o modo automatico | SELECT jokenpo | PS segue voce (liga a camera)
            Sacudir muito o controle ou girar mais de 3 s sem parar: ele fica tonto (e para um pouquinho).
@@ -202,6 +202,7 @@ const char* NOME_MODO[] = {"Manual", "Explorar", "Siga", "Vai e volta", "Radar",
 Modo modo = MANUAL;
 bool parado = false;
 float joyX = 0, joyY = 0, headX = 0, headY = 0;
+uint8_t padVel = 70;                       // velocidade do usuario (%): vale para o controle PS3, o app e a pagina; R1/R2 ou /vel; salva
 bool turboPedido = false;
 uint32_t ultComando = 0;
 float frenteAtual = 0, giroAtual = 0, motEsq = 0, motDir = 0;
@@ -1632,7 +1633,7 @@ void atualizaMotores(float dt, uint32_t agora) {
       if ((int32_t)(agora - retoAte) < 0) frente = 1;
       else { retoAte = 0; avisa("Andar reto: terminou. Puxou para algum lado?"); }
     }
-    else if (modo == MANUAL) { frente = joyY; giro = joyX; }
+    else if (modo == MANUAL) { float k = padVel / 100.0f; frente = joyY * k; giro = joyX * k; }   // velocidade escolhida (R1/R2)
     else pilotoAutomatico(agora, frente, giro);
   }
 
@@ -2216,6 +2217,18 @@ void rotaZera() {
 // ============================================================================ controle de PS3
 // Os botoes que sao do celular (falar, foto, buzina...) viram eventos que o app le na rota /rs.
 char padEv[48] = ""; uint16_t padSeq = 0;
+void padEvento(const char* e);
+void padLuzes();
+// muda a velocidade do usuario (20..100 %), salva na placa e avisa o app e as luzes do controle
+void mudaVel(int v) {
+  padVel = constrain(v, 20, 100);
+  Preferences p; p.begin("ps3", false); p.putUChar("vel", padVel); p.end();
+#if USA_PS3
+  padLuzes();
+#endif
+  evento("Velocidade %d%%", padVel);
+  char e[16]; snprintf(e, sizeof(e), "vel:%d", padVel); padEvento(e);
+}
 void padEvento(const char* e) {
   padSeq++;
   size_t n = strlen(padEv);
@@ -2235,7 +2248,6 @@ float padSacode = 0;                       // energia do sacolejo (acelerometro 
 int16_t padAx = 0, padAy = 0, padAz = 0;
 bool padLigado = false; uint32_t padUlt = 0;
 bool ponteViva = false, padNoCam = false; uint32_t ponteUlt = 0, ponteQuadros = 0, ponteErros = 0, ponteBytes = 0;
-uint8_t padVel = 70;                       // velocidade maxima pelo controle (%), salva
 void ponteManda(const char* t) { if (ponteViva) { Ponte.print(t); Serial.printf("[PS3] mandei para o CAM: %s", t); } }
 void padLuzes() { int n = padVel >= 90 ? 4 : padVel >= 70 ? 3 : padVel >= 50 ? 2 : 1; char b[8]; snprintf(b, sizeof(b), "P%d\n", n); ponteManda(b); }
 void padVibra(int forca, int ms) { char b[20]; snprintf(b, sizeof(b), "V%d,%d\n", forca, ms); ponteManda(b); }
@@ -2336,7 +2348,7 @@ void cuidaPs3(uint32_t agora) {
   if (aj.modoBebe && y > 0 && sensorOk && dist < 50) y = 0;           // modo bebe: nao avanca perto de ninguem
   bool usando = x != 0 || y != 0 || hy != 0;
   if (usando) {
-    float f = padVel / 100.0f;
+    float f = 1.0f;                        // a velocidade escolhida e aplicada no movimento (vale para todos)
     if (modo != MANUAL && (fabsf(x) > 0.2f || fabsf(y) > 0.2f)) { modo = MANUAL; movPara(); subTxt = ""; evento("Modo: Manual (controle)"); }
     joyX = x * f; joyY = y * f; headY = hy; headX = 0;
     turboPedido = false;
@@ -2347,24 +2359,19 @@ void cuidaPs3(uint32_t agora) {
   nCmd++; ultAtividade = agora; ultComando = agora;
   auto tem = [&](int k) { return (b >> k) & 1; };
   if (tem(B_O)) { jkEst = 0; if (cal.tipo) calPara("controle"); if (modo != MANUAL) paraModo("Controle: para"); movPara(); joyX = joyY = 0; evento("Controle: PARA"); }
-  // velocidade maxima (L1 menos, R1 mais) e alinhamento (L2 puxa pra esquerda, R2 pra direita): ficam salvos
-  if (tem(B_L1) || tem(B_R1)) {
-    padVel = constrain((int)padVel + (tem(B_R1) ? 10 : -10), 20, 100);
-    Preferences p; p.begin("ps3", false); p.putUChar("vel", padVel); p.end();
-    padLuzes(); evento("Controle: velocidade maxima %d%%", padVel);
-    char e[16]; snprintf(e, sizeof(e), "vel:%d", padVel); padEvento(e);
-  }
-  if (tem(B_L2) || tem(B_R2)) {
-    aj.trim = constrain((int)aj.trim + (tem(B_R2) ? 1 : -1), -30, 30);
-    marcaMudou(); evento("Controle: alinhamento %d", aj.trim);
-    char e[16]; snprintf(e, sizeof(e), "trim:%d", aj.trim); padEvento(e);
-  }
-  if (parado) { if (b & ~((1u << B_O) | (1u << B_L1) | (1u << B_R1) | (1u << B_L2) | (1u << B_R2))) avisa("Solte o PARAR antes"); }
+  // L2: parada imediata (cancela modo, manobra, calibracao e joystick) e avisa o app (que cancela o que ele estava fazendo)
+  if (tem(B_L2)) { jkEst = 0; if (cal.tipo) calPara("controle L2"); if (modo != MANUAL) paraModo("Controle: L2"); movPara(); paraJa(); joyX = joyY = 0; headX = headY = 0; evento("Controle: L2 PARA"); padEvento("parar"); }
+  // L1: so pede para o app ouvir (para o que estiver fazendo e comeca a ouvir)
+  if (tem(B_L1)) { evento("Controle: L1 ouvir"); padEvento("ouvir"); }
+  // velocidade (R1 mais, R2 menos): vale para o controle e para os movimentos do app; fica salva
+  if (tem(B_R1) || tem(B_R2)) mudaVel((int)padVel + (tem(B_R1) ? 10 : -10));
+  // setas para os lados: nota para o que o amiguinho acabou de fazer (o app aprende)
+  if (tem(B_ESQ)) { evento("Controle: reprovou"); padEvento("reprova"); }
+  if (tem(B_DIR)) { evento("Controle: aprovou"); padEvento("aprova"); }
+  if (parado) { if (b & ~((1u << B_O) | (1u << B_L1) | (1u << B_R1) | (1u << B_L2) | (1u << B_R2) | (1u << B_ESQ) | (1u << B_DIR))) avisa("Solte o PARAR antes"); }
   else {
     if (tem(B_CIMA)) iniciaManobra(4);      // dancinha
     if (tem(B_BAIXO)) iniciaManobra(3);     // zigue-zague
-    if (tem(B_ESQ)) iniciaManobra(0);       // meia-volta pra esquerda
-    if (tem(B_DIR)) iniciaManobra(1);       // meia-volta pra direita
     if (tem(B_L3)) iniciaManobra(2);        // giro 360
     if (tem(B_START)) {
       static const Modo CICLO[] = {EXPLORAR, BRINCAR, SIGA, FUJA, RADAR, MANUAL};
@@ -2544,10 +2551,11 @@ void setup() {
   ultAtividade = millis();
 
   evento("Ligou (v5). Motivo: %s", resetTxt);
+  { Preferences p; p.begin("ps3", true); padVel = constrain((int)p.getUChar("vel", padVel), 20, 100); p.end(); }
   if (rr == ESP_RST_BROWNOUT) evento("ATENCAO: reiniciou por queda de tensao");
 
 #if USA_PS3
-  { Preferences p; p.begin("ps3", false); padVel = p.getUChar("vel", padVel); p.remove("mac"); p.remove("liga"); p.end(); }
+  { Preferences p; p.begin("ps3", false); p.remove("mac"); p.remove("liga"); p.end(); }
   Ponte.setRxBufferSize(512);
   Ponte.begin(115200, SERIAL_8N1, PINO_PONTE_RX, PINO_PONTE_TX);
   gpio_pullup_en((gpio_num_t)PINO_PONTE_RX);   // fio solto fica em 1 (parado), nao gera lixo (pinMode aqui desligaria a serial)
@@ -2601,15 +2609,20 @@ void setup() {
     server.send(200, "application/json", estado());
   });
   server.on("/rosto", []() { server.send_P(200, "text/html", PAGINA_ROSTO); });
+  server.on("/vel", []() {   // velocidade do usuario: v = 20..100 ou d = +10/-10; sem argumento so le
+    if (server.hasArg("v")) mudaVel(server.arg("v").toInt());
+    else if (server.hasArg("d")) mudaVel((int)padVel + server.arg("d").toInt());
+    char b[24]; snprintf(b, sizeof(b), "{\"vel\":%d}", padVel); server.send(200, "application/json", b);
+  });
   server.on("/rs", []() {    // estado do rosto para o celular da cabeca (NAO mantem os modos automaticos vivos)
-    char b[320];
+    char b[420];
     int pl = 0, cam = 0;
 #if USA_PS3
     pl = padLigado; cam = ponteViva;
 #endif
-    snprintf(b, sizeof(b), "{\"pad\":%d,\"cam\":%d,\"pe\":%u,\"pk\":\"%s\",\"e\":%d,\"ox\":%.2f,\"ov\":%.2f,\"jk\":%d,\"jr\":%d,\"jj\":%d,\"jres\":%d,\"bat\":%d,\"mb\":%d,\"m\":%d,\"s\":%d,\"p\":%d,\"d\":%.0f,\"de\":%d,\"dd\":%d}",
+    snprintf(b, sizeof(b), "{\"pad\":%d,\"cam\":%d,\"pe\":%u,\"pk\":\"%s\",\"e\":%d,\"ox\":%.2f,\"ov\":%.2f,\"jk\":%d,\"jr\":%d,\"jj\":%d,\"jres\":%d,\"bat\":%d,\"mb\":%d,\"m\":%d,\"s\":%d,\"p\":%d,\"d\":%.0f,\"de\":%d,\"dd\":%d,\"vel\":%d}",
              pl, cam, padSeq, padEv, (int)emoAtual, olharM, olharMV, jkEst, (jkEst == 2 || jkEst == 3) ? jkRob : 0, jkJog, jkRes, batPct,
-             (int)((int32_t)(millis() - batMostraAte) < 0), (int)modo, sensorOk, parado, dist, ladoE.duty, ladoD.duty);
+             (int)((int32_t)(millis() - batMostraAte) < 0), (int)modo, sensorOk, parado, dist, ladoE.duty, ladoD.duty, padVel);
     server.send(200, "application/json", b);
   });
   server.on("/voz", []() {   // comandos de voz do celular da cabeca: so coisas que nao saem andando

@@ -162,7 +162,7 @@ setInterval(() => {
     if (ativo) jFim = agora + 400;
     // esteiras pelo joystick da esquerda; o da direita mexe o pescoco (cima/baixo) e gira as esteiras devagar (lados)
     const x = anda ? J.x : PZ.x * 0.4, y = anda ? J.y : 0;
-    u = '/j?x=' + r(x) + '&y=' + r(y) + '&hx=0&hy=' + r(PZ.y) + '&t=' + turbo;
+    u = '/j?x=' + r(x) + '&y=' + r(y) + '&hx=0&hy=' + r(PZ.y) + '&t=' + turbo + (P ? '&m=1' : '');
     if (P && P.controleUsado && (x || y)) P.controleUsado();
   } else if (agora - ultEnvio >= 400) u = '/st';
   if (!u) return;
