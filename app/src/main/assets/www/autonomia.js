@@ -62,7 +62,8 @@ function humor() {
       ultAcao = agora;
       reage('triste', 2000); som('triste');
       balao(sorteia(['Cadê todo mundo? 🥺', 'Tô sozinho…', 'Alguém quer brincar?', 'Ei! Tem alguém aí?']), 3000);
-      if (tanqueLivre() && Math.random() < 0.6) procuraAlguem();
+      // calmo: so os olhos procuram (o tanque nao sai girando sozinho)
+      window.ficaCurioso && ficaCurioso(4000);
     }
     return;
   }

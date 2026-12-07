@@ -1,6 +1,7 @@
 // Visao do bichinho: acha rostos com a camera da frente (MediaPipe, roda no proprio celular,
 // sem internet), marca o alvo, faz os olhos seguirem a pessoa e, se pedirem, segue com o tanque.
 import { FaceDetector, ObjectDetector, PoseLandmarker, FilesetResolver } from './mp/vision_bundle.mjs';
+import R from './rastreio.js';
 
 const V = window.visao = {
   ligada: false, ligando: null, seguindo: false,
@@ -69,44 +70,66 @@ V.desliga = function () {
   V.rostos = []; V.alvo = null;
 };
 
-// ------------------------------------------------------------ deteccao (uns 12 por segundo)
+// ------------------------------------------------------------ deteccao
+// Os modelos pesados rodam no mesmo processo da tela, do som e dos comandos do tanque. Para nada travar:
+// a cada volta roda o detector de rostos (leve) e NO MAXIMO UM modelo pesado (objetos, gestos, quem e quem ou pixels).
+// Seguindo uma coisa, o rastreador de cores (leve) acha o objeto em todo quadro e o detector so confirma de vez em quando.
+let ultPesado = 0;
 function laco() {
   if (!rodando) return;
-  setTimeout(laco, 80);
+  setTimeout(laco, 66);
   if (!det || video.readyState < 2 || video.currentTime === ultFrame) return;
   ultFrame = video.currentTime;
-  let r;
-  try { r = det.detectForVideo(video, performance.now()); } catch (e) { return; }
+  const t0 = performance.now();
   const vw = video.videoWidth, vh = video.videoHeight, inv = window.cfg && cfg.camInv;
-  V.rostos = (r.detections || []).map(d => {
-    const b = d.boundingBox;
-    let x = (b.originX + b.width / 2) / vw;
-    if (inv) x = 1 - x;
-    return { x, y: (b.originY + b.height / 2) / vh, w: b.width / vw, h: b.height / vh, bx: b.originX / vw, by: b.originY / vh };
-  });
-  const agora = performance.now();
-  const querObj = objDet && (!window.cfg || cfg.objetos !== false || V.seguindo);
-  if (querObj && agora - ultObj > (V.seguindo ? 150 : 700)) {
-    ultObj = agora;
-    try {
-      const o = objDet.detectForVideo(video, agora + 0.5);
-      const todos = (o.detections || []).map(d => {
-        const c = d.categories[0], b = d.boundingBox;
-        let x = (b.originX + b.width / 2) / vw; if (inv) x = 1 - x;
-        return { nome: c.categoryName, pt: PT[c.categoryName] || c.categoryName, score: c.score, x, y: (b.originY + b.height / 2) / vh, w: b.width / vw, h: b.height / vh, bx: b.originX / vw, by: b.originY / vh };
-      });
-      V.objetos = todos.filter(o => o.nome !== 'person');
-      V.corpos = todos.filter(o => o.nome === 'person' && o.score > 0.4);   // pessoas pelo corpo (ou parte dele)
-      V.ultObjetos = Date.now();
-      window.aoVerObjetos && aoVerObjetos(V);
-    } catch (e) { }
+  const seguindoCoisa = V.seguindo && (V.segueObj || V.trava);
+  if (!seguindoCoisa || (++laco.n % 3 === 0)) {
+    let r;
+    try { r = det.detectForVideo(video, performance.now()); } catch (e) { r = null; }
+    if (r) V.rostos = (r.detections || []).map(d => {
+      const b = d.boundingBox;
+      let x = (b.originX + b.width / 2) / vw;
+      if (inv) x = 1 - x;
+      return { x, y: (b.originY + b.height / 2) / vh, w: b.width / vw, h: b.height / vh, bx: b.originX / vw, by: b.originY / vh };
+    });
   }
-  if (agora - ultPix > 250) { ultPix = agora; analisaPixels(); }
-  if (gestosLigado() && agora - ultPose > 220) { ultPose = agora; olhaPose(agora); }
+  if (R.ativo) try { R.passo(video); } catch (e) { }
+  const agora = performance.now();
+  // um pesado por vez, e so se esta volta ainda tem folga
+  if (agora - t0 < 40 && agora - ultPesado > 60) {
+    const querObj = objDet && (!window.cfg || cfg.objetos !== false || V.seguindo);
+    const intObj = seguindoCoisa ? (R.ativo && R.ok ? 500 : 250) : V.seguindo ? 450 : 900;
+    if (querObj && agora - ultObj > intObj) { ultObj = agora; detectaObjetos(vw, vh, inv); ultPesado = performance.now(); }
+    else if (!V.seguindo && gestosLigado() && agora - ultPose > 300) { ultPose = agora; olhaPose(agora); ultPesado = performance.now(); }
+    else if (!seguindoCoisa && pessoasLigado() && agora - ultRec > 1500 && V.rostos.length) { reconhece(); ultPesado = performance.now(); }
+    else if (agora - ultPix > 300) { ultPix = agora; analisaPixels(); }
+  }
   escolheAlvo();
-  if (pessoasLigado() && agora - ultRec > 1200 && V.rostos.length) reconhece();
-  desenhaPrevia();
   window.aoVerRostos && aoVerRostos(V);
+}
+laco.n = 0;
+function detectaObjetos(vw, vh, inv) {
+  try {
+    const o = objDet.detectForVideo(video, performance.now() + 0.5);
+    const todos = (o.detections || []).map(d => {
+      const c = d.categories[0], b = d.boundingBox;
+      const cx = (b.originX + b.width / 2) / vw;
+      return { nome: c.categoryName, pt: PT[c.categoryName] || c.categoryName, score: c.score, x: inv ? 1 - cx : cx, cx, cy: (b.originY + b.height / 2) / vh, y: (b.originY + b.height / 2) / vh, w: b.width / vw, h: b.height / vh, bx: b.originX / vw, by: b.originY / vh };
+    });
+    V.objetos = todos.filter(o => o.nome !== 'person');
+    V.corpos = todos.filter(o => o.nome === 'person' && o.score > 0.4);   // pessoas pelo corpo (ou parte dele)
+    V.ultObjetos = Date.now();
+    if (V.seguindo && V.segueObj && V.segueObj !== 'caminha') {
+      const l = V.objetos.filter(x => x.nome === V.segueObj);
+      if (!R.ativo && l.length) {                      // pediram "segue a bola": trava na bola mais no meio/maior
+        const b = l.reduce((a, c) => (c.w * c.h) / (1 + Math.abs(c.cx - 0.5) * 3) > (a.w * a.h) / (1 + Math.abs(a.cx - 0.5) * 3) ? c : a);
+        R.aprende(video, b.cx, b.cy, b.w, b.h, b.nome);
+      } else if (l.length) R.confirma(l);
+    } else if (V.seguindo && V.trava && R.ativo && R.nome) {
+      R.confirma(V.objetos.filter(x => x.nome === R.nome));
+    }
+    window.aoVerObjetos && aoVerObjetos(V);
+  } catch (e) { }
 }
 
 // ------------------------------------------------------------ gestos (pose do corpo): acenar, apontar, maos para cima
@@ -299,11 +322,12 @@ function escolheAlvo() {
     if (V.marca) { V.alvo = V.marca; V.ultVisto = agora; } else if (V.alvo && agora - V.ultVisto > 1500) V.alvo = null;
     return;
   }
-  if (V.segueObj) {   // seguindo uma coisa: o alvo e o objeto desse tipo mais perto do anterior (ou o maior)
-    const l = V.objetos.filter(o => o.nome === V.segueObj);
-    if (!l.length) { if (V.alvo && agora - V.ultVisto > 1500) V.alvo = null; return; }
-    let m = V.alvo && V.alvo.nome ? l.reduce((a, b) => Math.abs(a.x - V.alvo.x) < Math.abs(b.x - V.alvo.x) ? a : b) : l.reduce((a, b) => a.w * a.h > b.w * b.h ? a : b);
-    V.alvo = m; V.ultVisto = agora; V.semNinguemDesde = 0;
+  if (V.segueObj || V.trava) {   // seguindo uma coisa: quem diz onde ela esta e o rastreador de cores (todo quadro)
+    if (R.ativo && R.ok) {
+      const inv = window.cfg && cfg.camInv;
+      V.alvo = { nome: R.nome || 'objeto', x: inv ? 1 - R.x : R.x, y: R.y, w: R.w, h: R.h, by: R.y - R.h / 2, rastreio: true };
+      V.ultVisto = agora; V.semNinguemDesde = 0;
+    } else if (V.alvo && agora - V.ultVisto > 1500) V.alvo = null;
     return;
   }
   if (V.alvo && (V.alvo.nome || V.alvo.caminha)) V.alvo = null;
@@ -384,135 +408,154 @@ pv.addEventListener('click', e => {   // toque num rosto da previa: marca esse c
 });
 
 // ------------------------------------------------------------ seguir com o tanque (pessoa ou coisa)
-// Rastreamento: guarda posicao e velocidade do alvo na imagem (filtro alfa-beta) e mira um pouco a frente.
-//  - esteiras giram para manter o alvo no meio na horizontal (e andam/recuam pela distancia ou pelo tamanho)
-//  - o pescoco sobe e desce para manter o alvo no meio na vertical; se o pescoco chegou no limite ou o alvo
-//    ficou grande demais, o tanque se afasta para caber na camera
-//  - se o alvo sai da imagem, estima para onde foi (ultima posicao + velocidade), vira/olha para la,
-//    depois faz uma busca girando e, se nao achar, avisa com a voz
-let segueT = 0, cabV = 50, cabEnviada = -1, cabT = 0, tamRef = 0;
-const trk = { x: 0.5, y: 0.45, vx: 0, vy: 0, w: 0, h: 0, t: 0, visto: 0, perdeuEm: 0, fase: '', lado: 1, vert: 0, avisou: false, buscaIni: 0 };
+// Controle calmo, em estados:
+//  - horizontal (esteiras): so comeca a virar quando o alvo sai do meio (histerese) e para quando volta ao meio;
+//    velocidade em rampa (sem tranco) e com forca minima para as esteiras girarem de verdade
+//  - vertical (pescoco): mantem o alvo na altura do meio, com zona morta
+//  - distancia: anda/recua so quando precisa (sensor ou tamanho), parando com folga; recua se o objeto nao cabe
+//  - um comando por vez para o tanque (nada de fila); parado, nao fica mandando comando
+//  - perdeu: vai para o lado estimado, depois uma volta de 360 graus devagar ate achar; nao achou, avisa
+let segueT = 0, cabV = 50, cabEnviada = -1, cabT = 0, tamRef = 0, ocupadoTq = false, xCmd = 0, yCmd = 0, ultZero = 0;
+const trk = { x: 0.5, y: 0.45, vx: 0, vy: 0, w: 0, h: 0, t: 0, visto: 0, perdeuEm: 0, fase: '', lado: 1, vert: 0, avisou: false, buscaIni: 0, virando: false, indo: 0 };
 V.rastreio = trk;
+function comecaSeguir() {
+  V.alvo = null; tamRef = 0; cabEnviada = -1; xCmd = yCmd = 0;
+  Object.assign(trk, { t: 0, visto: 0, perdeuEm: 0, fase: '', vx: 0, vy: 0, avisou: false, virando: false, indo: 0 });
+  V.seguindo = true; V.desde = Date.now();
+  clearInterval(segueT); segueT = setInterval(passo, 100);
+}
 V.segue = async function (objeto) {
   if (!await V.liga()) throw new Error('não consegui ligar a câmera');
-  V.segueObj = objeto || null; V.alvo = null; tamRef = 0;
-  Object.assign(trk, { t: 0, visto: 0, perdeuEm: 0, fase: '', vx: 0, vy: 0, avisou: false });
-  V.seguindo = true;
-  clearInterval(segueT); segueT = setInterval(passo, 130);
+  if (V.seguindo && V.segueObj === (objeto || null) && !V.trava && Date.now() - V.desde < 5000) return true;   // ja pediram agora (voz + IA)
+  R.esquece(); V.trava = false; V.segueObj = objeto || null;
+  comecaSeguir();
   return true;
+};
+// "segue esse objeto": trava no que esta sendo mostrado no meio da camera (o detector diz o que e, se souber)
+V.segueEste = async function () {
+  if (!await V.liga()) throw new Error('não consegui ligar a câmera');
+  if (V.seguindo && V.trava && Date.now() - V.desde < 5000) return 'já estou seguindo';
+  await new Promise(r => setTimeout(r, 150));
+  const l = (Date.now() - (V.ultObjetos || 0) < 1500 ? V.objetos : []).filter(o => Math.abs(o.cx - 0.5) < 0.3 && Math.abs(o.cy - 0.5) < 0.35);
+  let nome = null;
+  if (l.length) {
+    const b = l.reduce((a, c) => (c.w * c.h) / (1 + Math.abs(c.cx - 0.5) * 3) > (a.w * a.h) / (1 + Math.abs(a.cx - 0.5) * 3) ? c : a);
+    R.aprende(video, b.cx, b.cy, b.w, b.h, b.nome); nome = b.pt;
+  } else R.aprende(video, 0.5, 0.5, 0.28, 0.36, null);   // nao sei o nome: guardo o que esta no meio da imagem
+  V.segueObj = null; V.trava = true;
+  comecaSeguir();
+  return nome ? 'seguindo: ' + nome + ' (guardei as cores dele)' : 'seguindo o que está no meio da câmera (guardei as cores)';
 };
 V.para = function () {
   if (!V.seguindo) return;
-  V.seguindo = false; V.segueObj = null; clearInterval(segueT); trk.fase = '';
+  V.seguindo = false; V.segueObj = null; V.trava = false; R.esquece(); clearInterval(segueT); trk.fase = '';
   tankGet('/j?x=0&y=0').catch(() => {});
 };
 const lim = (v, a, b) => Math.max(a, Math.min(b, v));
-function atualizaRastro(a) {           // so quando chega deteccao nova
+const rampa = (atual, quer, passo) => atual + lim(quer - atual, -passo, passo);
+function atualizaRastro(a) {
   if (V.ultVisto === trk.visto) return;
   const t = V.ultVisto, dt = trk.t ? Math.min(0.6, (t - trk.t) / 1000) : 0;
-  if (!dt || t - trk.t > 900) { Object.assign(trk, { x: a.x, y: a.y, vx: 0, vy: 0 }); }
+  if (!dt || t - trk.t > 900) Object.assign(trk, { x: a.x, y: a.y, vx: 0, vy: 0 });
   else {
     const px = trk.x + trk.vx * dt, py = trk.y + trk.vy * dt, rx = a.x - px, ry = a.y - py;
-    trk.x = px + 0.6 * rx; trk.y = py + 0.6 * ry;
-    trk.vx = lim(trk.vx + 0.35 * rx / dt, -2, 2); trk.vy = lim(trk.vy + 0.35 * ry / dt, -2, 2);
+    trk.x = px + 0.55 * rx; trk.y = py + 0.55 * ry;
+    trk.vx = lim(trk.vx * 0.8 + 0.3 * rx / dt, -1.5, 1.5); trk.vy = lim(trk.vy * 0.8 + 0.3 * ry / dt, -1.5, 1.5);
   }
   trk.w = a.w; trk.h = a.h || a.w; trk.t = t; trk.visto = t;
 }
-function nomeAlvo() { return V.segueObj === 'caminha' ? 'minha caminha' : V.segueObj ? 'o ' + (PT[V.segueObj] || V.segueObj) : 'você'; }
+function nomeAlvo() { return V.segueObj === 'caminha' ? 'minha caminha' : V.segueObj ? 'o ' + (PT[V.segueObj] || V.segueObj) : V.trava ? (R.nome ? 'o ' + (PT[R.nome] || R.nome) : 'o objeto') : 'você'; }
 function fala(txt) { if (window.bebe && (bebe.ativo || bebe.babaOn)) return; window.falaX ? falaX(txt) : window.balao && balao(txt); }
-async function passo() {
-  if (window.dirigindo && dirigindo()) return;                   // alguem esta dirigindo pelo controle
+function passo() {
+  if (ocupadoTq) return;                                          // um comando por vez
+  if (window.dirigindo && dirigindo()) return;                    // alguem esta dirigindo pelo controle
   const a = V.alvo, agora = Date.now(), cfg = window.cfg || {};
   let x = 0, y = 0, cabQuer = null;
   const distMin = V.segueObj === 'caminha' ? 12 : cfg.distMin || 40, velMax = cfg.velSegue || 55;
+  const coisa = V.trava || (V.segueObj && V.segueObj !== 'caminha');
   if (a && agora - V.ultVisto < 450) {
     atualizaRastro(a);
-    if (trk.fase === 'busca' || trk.fase === 'procura' || trk.fase === 'perdido') {          // achou de novo
-      if (agora - trk.perdeuEm > 2500) { window.reage && reage('feliz', 1500); fala(V.segueObj ? 'Achei!' : 'Te achei!'); }
+    if (trk.fase === 'busca' || trk.fase === 'procura' || trk.fase === 'perdido') {
+      if (agora - trk.perdeuEm > 2500) { window.reage && reage('feliz', 1500); fala('Achei!'); }
     }
     trk.fase = 'segue'; trk.avisou = false;
-    // mira um pouco a frente (compensa o atraso da camera e do tanque)
-    const lead = 0.3, ex = lim(trk.x + trk.vx * lead, 0, 1) - 0.5, ey = lim(trk.y + trk.vy * lead, 0, 1) - 0.45;
-    if (Math.abs(ex) > 0.06) x = lim(ex * 2.6, -1, 1) * 55;
-    if (Math.abs(x) > 0 && Math.abs(x) < 24) x = Math.sign(x) * 24;     // forca minima para as esteiras girarem
-    // distancia: sensor ultrassonico quando enxerga; senao o tamanho na imagem
+    const lead = 0.2, ex = lim(trk.x + trk.vx * lead, 0, 1) - 0.5, ey = lim(trk.y + trk.vy * lead, 0, 1) - 0.45;
+    // esteiras: histerese (comeca a virar fora de 0,14; para dentro de 0,05)
+    if (!trk.virando && Math.abs(ex) > 0.14) trk.virando = true;
+    else if (trk.virando && Math.abs(ex) < 0.05) trk.virando = false;
+    if (trk.virando) x = Math.sign(ex) * Math.min(60, 26 + (Math.abs(ex) - 0.04) * 90);
+    // pescoco: zona morta e passo proporcional
+    if (cfg.camCabeca !== false) { if (Math.abs(ey) > 0.07) cabV = lim(cabV - ey * 20, 0, 100); cabQuer = cabV; }
+    // distancia (com folga para nao ficar indo e voltando)
+    let quer = 0;
     if (V.sensorOk && V.dist > 0 && V.dist < 200 && Math.abs(ex) < 0.2) {
       const d = V.dist;
-      if (d < distMin - 8) y = -35;
-      else if (d > distMin + 12) y = Math.min(1, (d - distMin) / 60) * velMax;
+      if (d < distMin - 10) quer = -1; else if (d > distMin + 25) quer = 1; else if (trk.indo === 1 && d > distMin + 8) quer = 1;
+      if (quer === 1) y = Math.min(1, (d - distMin) / 60 + 0.25) * velMax;
     } else if (a.caminha) {
-      if (a.area < 0.25) y = Math.min(1, (0.25 - a.area) * 6 + 0.3) * velMax * 0.7;
-    } else if (a.nome) {                                              // coisa: mantem o tamanho do comeco
-      if (!tamRef) tamRef = Math.min(0.45, Math.max(0.1, a.w));
-      if (a.w > tamRef * 1.5 || (a.h || 0) > 0.8) y = -32;
-      else if (a.w < tamRef * 0.75) y = Math.min(1, (tamRef - a.w) * 5 + 0.2) * velMax;
-    } else if (a.corpo) {
-      if (a.h > 0.97 && a.w > 0.55) y = -25;
-      else if (a.h < 0.72) y = Math.min(1, (0.82 - a.h) * 3) * velMax;
+      if (a.area < 0.25) { quer = 1; y = Math.min(1, (0.25 - a.area) * 6 + 0.3) * velMax * 0.7; }
     } else {
-      const alvoTam = 0.22;
-      if (a.w > alvoTam * 1.6) y = -30;
-      else if (a.w < alvoTam * 0.8) y = Math.min(1, (alvoTam - a.w) * 6) * velMax;
+      const tam = coisa ? Math.max(a.w, a.h || 0) : a.corpo ? a.h : a.w;
+      if (!tamRef) tamRef = coisa ? lim(tam, 0.12, 0.45) : a.corpo ? 0.8 : 0.22;
+      const r = tam / tamRef;
+      if (r > 1.5 || (a.h || 0) > 0.85) quer = -1; else if (r < 0.65) quer = 1; else if (trk.indo === 1 && r < 0.9) quer = 1; else if (trk.indo === -1 && r > 1.2) quer = -1;
+      if (quer === 1) y = Math.min(1, (1 - r) * 1.5 + 0.35) * velMax;
     }
-    // pescoco: mantem o alvo no meio na vertical
-    if (cfg.camCabeca !== false) {
-      if (Math.abs(ey) > 0.06) cabV = lim(cabV - ey * 26, 0, 100);
-      cabQuer = cabV;
-      // pescoco no limite e o alvo ainda escapando (ou alvo grande demais): se afasta para caber na camera
-      const noLimite = (cabV >= 99 && ey < -0.12) || (cabV <= 1 && ey > 0.15);
-      if ((noLimite || (a.h || 0) > 0.9 || a.by < 0.02 && (a.by + (a.h || 0)) > 0.98) && y >= 0) y = -28;
-    }
-    if (Math.abs(ex) > 0.3) y = Math.min(y, 0);                       // alvo quase saindo pelo lado: so gira
-    else if (Math.abs(x) > 30) y *= 0.5;
+    if (quer === -1) y = -30;
+    // pescoco no limite e o alvo escapando: recua para caber na camera
+    if (cfg.camCabeca !== false && ((cabV >= 99 && ey < -0.12) || (cabV <= 1 && ey > 0.15)) && y >= 0) { y = -28; quer = -1; }
+    trk.indo = quer;
+    if (Math.abs(ex) > 0.3) y = Math.min(y, 0);                      // quase saindo pelo lado: so gira
+    else if (Math.abs(x) > 35) y *= 0.5;
     if (V.dist > 0 && V.dist < distMin && y > 0) y = 0;               // nunca avanca dentro da distancia minima
   } else if (trk.visto) {
-    // ---- perdeu o alvo: estima para onde foi e procura
     if (trk.fase === 'segue') {
-      trk.fase = 'procura'; trk.perdeuEm = agora;
+      trk.fase = 'procura'; trk.perdeuEm = agora; trk.virando = false;
       const fx = trk.x + trk.vx * 0.5, fy = trk.y + trk.vy * 0.5;
       trk.lado = Math.abs(fx - 0.5) > 0.12 ? Math.sign(fx - 0.5) : (Math.sign(trk.vx) || 1);
-      trk.vert = fy < 0.15 ? 1 : fy > 0.85 ? -1 : 0;                  // 1 = subiu, -1 = desceu
-      log && log('seguir: perdi o alvo; estimo que foi para a ' + (trk.lado > 0 ? 'direita' : 'esquerda') + (trk.vert > 0 ? ' e para cima' : trk.vert < 0 ? ' e para baixo' : ''));
+      trk.vert = fy < 0.15 ? 1 : fy > 0.85 ? -1 : 0;
+      window.appLog && appLog('seguir: perdi o alvo; deve ter ido para a ' + (trk.lado > 0 ? 'direita' : 'esquerda') + (trk.vert > 0 ? ' e para cima' : trk.vert < 0 ? ' e para baixo' : ''));
     }
     const t = agora - trk.perdeuEm;
     if (trk.fase === 'procura') {
-      if (t < 1800) {                                                // vai atras: vira para o lado estimado e ajusta o pescoco
-        x = trk.lado * 48;
-        if (trk.vert && cfg.camCabeca !== false) { cabV = lim(cabV + trk.vert * 4, 0, 100); cabQuer = cabV; }
-        if (trk.w > 0.5) y = -20;                                    // estava muito perto: recua um pouco para enxergar
+      if (t < 300) { /* espera um instante: pode ter sido so um quadro ruim */ }
+      else if (t < 1700) {
+        x = trk.lado * 42;
+        if (trk.vert && cfg.camCabeca !== false) { cabV = lim(cabV + trk.vert * 3, 0, 100); cabQuer = cabV; }
+        if (trk.w > 0.5) y = -20;
       } else { trk.fase = 'busca'; trk.buscaIni = agora; trk.girou = 0; trk.rumoAnt = null; window.reage && reage('curioso', 2500, false); window.ficaCurioso && ficaCurioso(6000); }
     }
     if (trk.fase === 'busca') {
-      // nao achou no lado estimado: da uma volta de 360 graus devagar, em passinhos (gira e para para a camera olhar),
-      // e para assim que ver o alvo. Conta a volta pela bussola do celular; sem bussola, pelo tempo.
-      const b = agora - trk.buscaIni, r = window.rumoBussola ? rumoBussola() : null;
-      if (r != null) { if (trk.rumoAnt != null) trk.girou += Math.abs(((r - trk.rumoAnt + 540) % 360) - 180); trk.rumoAnt = r; }
-      const deuVolta = r != null ? trk.girou >= 350 : b > 30000;
+      const b = agora - trk.buscaIni, rb = window.rumoBussola ? rumoBussola() : null;
+      if (rb != null) { if (trk.rumoAnt != null) trk.girou += Math.abs(((rb - trk.rumoAnt + 540) % 360) - 180); trk.rumoAnt = rb; }
+      const deuVolta = rb != null ? trk.girou >= 350 : b > 30000;
       if (!deuVolta && b < 45000) {
-        x = (b % 1100) < 450 ? trk.lado * 42 : 0;
+        x = (b % 1100) < 450 ? trk.lado * 40 : 0;                     // gira um pouco e para para a camera olhar
         if (cfg.camCabeca !== false) { cabV = trk.vert > 0 ? 68 : trk.vert < 0 ? 35 : 52; cabQuer = cabV; }
       } else if (!trk.avisou) {
         trk.avisou = true; trk.fase = 'perdido';
         window.reage && reage('triste', 2000);
-        fala(V.segueObj ? 'Dei uma volta e não achei ' + nomeAlvo() + '. Me mostra onde está?' : 'Dei uma volta e não te achei. Cadê você?');
+        fala(coisa ? 'Dei uma volta e não achei ' + nomeAlvo() + '. Me mostra onde está?' : 'Dei uma volta e não te achei. Cadê você?');
       }
     }
   }
-  try {
-    const pr = tankGet('/j?x=' + Math.round(x) + '&y=' + Math.round(y));
-    // olhos acompanham a busca (para o lado e para cima/baixo)
-    if ((trk.fase === 'procura' || trk.fase === 'busca') && window.tqOlharBusca) tqOlharBusca(trk.lado, trk.vert);
-    const j = await pr;
-    if (j && typeof j === 'object') {
-      V.dist = j.d; V.sensorOk = !!j.s;
-      if (j.p) { V.para(); window.balao && balao('O PARAR está ligado'); }
-    }
-  } catch (e) { }
-  if (cabQuer !== null && Math.abs(cabQuer - cabEnviada) >= 2 && agora - cabT > 220) {
-    cabEnviada = cabQuer; cabT = agora; tankGet('/cab?v=' + Math.round(cabQuer)).catch(() => {});
-  }
+  // rampa: muda a velocidade aos poucos (sem tranco); parar e na hora
+  xCmd = x === 0 ? 0 : rampa(xCmd, x, 14); yCmd = y === 0 ? 0 : rampa(yCmd, y, 10);
+  if (x && Math.abs(xCmd) < 24) xCmd = Math.sign(x) * 24;
+  const parado = !xCmd && !yCmd;
+  if ((trk.fase === 'procura' || trk.fase === 'busca') && window.tqOlharBusca) setTimeout(() => tqOlharBusca(trk.lado, trk.vert), 0);
+  if (parado && agora - ultZero < 500) { mandaCab(cabQuer, agora); return; }   // parado: nao fica mandando comando
+  if (parado) ultZero = agora; else ultZero = 0;
+  ocupadoTq = true;
+  tankGet('/j?x=' + Math.round(xCmd) + '&y=' + Math.round(yCmd)).then(j => {
+    if (j && typeof j === 'object') { V.dist = j.d; V.sensorOk = !!j.s; if (j.p) { V.para(); window.balao && balao('O PARAR está ligado'); } }
+  }).catch(() => {}).finally(() => { ocupadoTq = false; mandaCab(cabQuer, Date.now()); });
 }
-window.FRASES_JOGOS = (window.FRASES_JOGOS || []).concat(['Achei!', 'Te achei!', 'Dei uma volta e não te achei. Cadê você?']);
+function mandaCab(cabQuer, agora) {
+  if (cabQuer === null || Math.abs(cabQuer - cabEnviada) < 2 || agora - cabT < 200) return;
+  cabEnviada = cabQuer; cabT = agora; tankGet('/cab?v=' + Math.round(cabQuer)).catch(() => {});
+}
+window.FRASES_JOGOS = (window.FRASES_JOGOS || []).concat(['Achei!', 'Dei uma volta e não te achei. Cadê você?']);
 
 // cor do que esta no meio da camera ("que cor e essa?")
 const NOMES_COR = [[0, 'vermelho'], [22, 'laranja'], [48, 'amarelo'], [75, 'verde-claro'], [130, 'verde'], [180, 'azul-claro'], [220, 'azul'], [270, 'roxo'], [315, 'rosa'], [345, 'vermelho']];

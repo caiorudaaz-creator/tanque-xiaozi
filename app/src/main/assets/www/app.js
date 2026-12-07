@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.17.0';
+const VERSAO = '1.18.0';
 const OTA_PADRAO = 'https://api.tenclass.net/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -55,6 +55,7 @@ function achaTanque(manual) {
 const cfg = Object.assign({ tq: '192.168.4.1', ota: OTA_PADRAO, wake: 'Olá', cont: true, distMin: 40, velSegue: 55, camInv: false, camCabeca: true, camLiga: false, boca: false, autoConecta: true, sempreOuve: true,
   olhoCor: '#38BDF8', coresEmo: false, olhoTam: 100, piscaSeg: 4, curiosidade: 80, alcance: 80, seguirRosto: true, filtroRuido: false, bipe: true, curvaInv: false, iaOlhos: true, tanqueCurioso: true, vozNativa: true, eco: false, achaTq: true, objetos: true, pessoas: true, puxaConversa: true, autonomo: true, carenteMin: 10, rotina: true, horaDormir: 21.5, horaAcordar: 7, caminha: true, corCaminha: 'verde', batCaminha: 25, guarda: false, fotoSorriso: true, danca: true, bebeNome: '', bebeMin: 10, bebeDist: 40, bebeVolume: 70, bebeMexe: true, bebeCabeca: true }, JSON.parse(localStorage.getItem('cfg') || '{}'));
 if (cfg.ota === 'https://api.tenclass.com/xiaozhi/ota/') cfg.ota = OTA_PADRAO;   // endereco errado das versoes 1.0.x
+if (cfg.calmoV !== 1) { cfg.calmoV = 1; cfg.tanqueCurioso = false; cfg.danca = false; }   // calmo por padrao: o tanque so se mexe com motivo ou pedido
 if (cfg.olhosV !== 2) { cfg.olhosV = 2; cfg.curiosidade = 80; cfg.alcance = 80; cfg.coresEmo = false; cfg.olhoCor = cfg.olhoCor || '#38BDF8'; }
 window.cfg = cfg;
 function salvaCfg() { localStorage.setItem('cfg', JSON.stringify(cfg)); }
@@ -845,10 +846,11 @@ const FERRAMENTAS = [
     inputSchema: objeto({ acao: { type: 'string', enum: ['gravar', 'listar', 'apagar'] }, texto: { type: 'string' }, para: { type: 'string' }, hora: { type: 'string' }, de: { type: 'string' } }, ['acao']),
     run: a => ferramentaRecado(a) },
   { name: 'self.tanque.seguir_pessoa',
-    description: 'Seguir com o tanque e a cabeça. Sem objeto: segue a pessoa ("me segue"). Com objeto em português (bola, copo, gato, ursinho de pelúcia...): segue a coisa.',
+    description: 'Seguir com o tanque e a cabeça. Sem objeto: segue a pessoa. objeto="este": segue o que estão mostrando na câmera ("segue esse objeto"). Ou o nome (bola, copo, gato...).',
     inputSchema: objeto({ ligar: { type: 'boolean' }, objeto: { type: 'string' } }, ['ligar']),
     run: async a => {
       if (!window.visao) throw new Error('câmera indisponível');
+      if (a.ligar && a.objeto && /^(este|esse|essa|esta|isso|isto|objeto|esse objeto|este objeto|o que .*mostr.*)$/i.test(String(a.objeto).trim())) { const r = await visao.segueEste(); atualizaBotoesCam(); return r; }
       if (a.ligar && a.objeto && !/pessoa|rosto|mim|eu/i.test(a.objeto)) {
         const en = visao.nomeEn(a.objeto);
         if (!en) return 'não sei reconhecer "' + a.objeto + '". Coisas que eu sei: ' + Object.values(visao.PT).slice(0, 40).join(', ');
@@ -1156,6 +1158,8 @@ function anda(x, y, ms) {   // segura o joystick por um tempo (a placa para sozi
 }
 const CMD_VOZ = [
   [/\b(para|pare|parado|chega|stop)\b/, () => { clearInterval(andandoT); if (window.visao) visao.para(); tankGet('/j?x=0&y=0').catch(() => {}); falaX('Parei!', { balao: false }); }],
+  [/\b(segue|siga|seguir|persegue)\b.*\b(esse|este|essa|esta|isso|isto|objeto|brinquedo)\b/, () => { if (!window.visao) return; visao.segueEste().then(r => { atualizaBotoesCam(); log(r); }); reage('curioso', 1500, false); falaX('Tá bom! Vou seguir isso!', { balao: false }); }],
+  [/\b(me segue|me siga|segue eu|siga-me|me acompanha)\b/, () => { if (!window.visao) return; visao.segue().then(atualizaBotoesCam); reage('feliz', 1500, false); falaX('Vou atrás de você!', { balao: false }); }],
   [/\bvem (aqui|cá|ca)\b|\bvenha\b/, () => { if (window.visao) { visao.segue().then(() => setTimeout(() => visao.seguindo && !visao.segueObj && visao.para(), 15000)); atualizaBotoesCam && atualizaBotoesCam(); } else anda(0, 50, 1500); falaX('Tô indo!', { balao: false }); }],
   [/\b(gira|girar|roda|rodar|dá uma volta|da uma volta)\b/, () => { tankGet('/man?v=2').catch(() => {}); falaX('Uhuu, girando!', { balao: false }); }],
   [/\b(volta|voltar|pra trás|para trás|ré|re)\b/, () => { anda(0, -45, 1300); falaX('Voltando!', { balao: false }); }],
@@ -1164,7 +1168,7 @@ const CMD_VOZ = [
   [/\b(vira|virar) (pra|para a|para) esquerda\b/, () => { anda(-55, 0, 700); falaX('Virando pra esquerda!', { balao: false }); }],
   [/\b(dança|dancinha|dancar|dançar)\b/, () => { tankGet('/man?v=4').catch(() => {}); }],
 ];
-window.FRASES_JOGOS = (window.FRASES_JOGOS || []).concat(['Parei!', 'Tô indo!', 'Uhuu, girando!', 'Voltando!', 'Andando!', 'Virando pra direita!', 'Virando pra esquerda!']);
+window.FRASES_JOGOS = (window.FRASES_JOGOS || []).concat(['Tá bom! Vou seguir isso!', 'Vou atrás de você!', 'Parei!', 'Tô indo!', 'Uhuu, girando!', 'Voltando!', 'Andando!', 'Virando pra direita!', 'Virando pra esquerda!']);
 function comandoVoz(txt) {
   const t = String(txt || '').toLowerCase();
   if (!t || t.length > 60 || (window.bebe && bebe.ativo)) return false;    // frases longas sao conversa, nao comando

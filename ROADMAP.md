@@ -51,6 +51,13 @@ Legenda: ✅ feito · 🚧 fazendo · ⏳ na fila
   - Perdeu o alvo: estima para onde foi (lado e se subiu ou desceu), vira e ajusta o pescoço para lá; não achando, dá uma volta de 360° devagar em passinhos (conta pela bússola do celular; sem bússola, pelo tempo) e para assim que vê o alvo. Só se completar a volta sem achar, avisa com a voz. Achando de novo, fala "Achei!".
   - Os olhos acompanham o alvo e, na busca, olham para o lado e a altura estimados.
 
+- Robô mais inteligente e seguir de verdade ✅ 1.18.0
+  - Travamentos resolvidos: cada volta da câmera roda só um modelo pesado (objetos, gestos, quem é quem ou pixels); seguindo, os pesados param ou rodam menos; a prévia escondida não é mais desenhada; um comando por vez para o tanque (sem fila).
+  - "Segue esse objeto": guarda as cores daquele objeto (descontando o fundo em volta) e acha ele em todo quadro com um rastreador leve tipo CamShift; o detector só confirma de vez em quando e corrige o tamanho. Funciona até com objeto que o detector não conhece.
+  - Controle calmo: esteiras só viram quando o objeto sai do meio e param quando volta (histerese), velocidade em rampa, pescoço com zona morta, distância com folga. Parado, não fica mandando comando.
+  - Calmo por padrão: não mexe o tanque sozinho quando está curioso ou carente (só os olhos procuram), não dança sozinho com música (pode ligar nos Ajustes).
+  - Comandos rápidos pela voz: "segue esse objeto", "me segue", "para".
+
 ## Ideias futuras (ainda não aprovadas)
 Corrida, batalha, pega-pega, adivinhação, quiz, modo noturno, personalidades.
 
