@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.10.0';
+const VERSAO = '1.11.0';
 const OTA_PADRAO = 'https://api.tenclass.net/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -513,7 +513,7 @@ const mic = {
     src.connect(no); no.connect(mudo); mudo.connect(ctx.destination);
     this.enc = new AudioEncoder({
       output: ch => {
-        if (!this.envia) return;
+        if (!this.envia || Date.now() < vozLocalAte) return;   // tocando fala guardada: nao manda o proprio som
         const b = new Uint8Array(ch.byteLength); ch.copyTo(b);
         ws.bin(b);
       },
@@ -581,6 +581,7 @@ const ws = {
 function vaiPara(e) {
   estado = e;
   if (e === 'ouvindo') olhosConversa('ouvindo');
+  const mi = $('micInd'); if (mi) mi.classList.toggle('on', e === 'ouvindo');   // icone de microfone sobre os olhos
   const b = $('mic');
   b.className = e === 'ouvindo' ? 'on' : e === 'falando' ? 'fala' : '';
   b.textContent = { parado: 'Falar', conectando: '…', ouvindo: 'Ouvindo', falando: 'Falando' }[e];
@@ -723,13 +724,14 @@ function aoTexto(s) {
       if (cfg.wake) msg({ type: 'listen', state: 'detect', text: cfg.wake });
       comecaOuvir();
       break;
-    case 'stt': { const qm = quemEstaAqui(); if (qm && window.visao) visao.anotaFala(qm, m.text); }
+    case 'stt': if (String(m.text || '').startsWith('(')) break;   // pedido do proprio app, nao e fala de ninguem
+      { const qm = quemEstaAqui(); if (qm && window.visao) visao.anotaFala(qm, m.text); }
       window.aoOuvirFala && aoOuvirFala(m.text); legenda(m.text, ''); pet.ganha('alegria', 2); olhosConversa('pensando', m.text); break;
     case 'llm': olhosConversa('emocao', m.emotion, m.text); break;
     case 'tts':
       if (m.state === 'start') { falaAcabou = false; vaiPara('falando'); olhosConversa('falando'); }
       else if (m.state === 'sentence_start' && m.text && olhosConversa('frase', m.text) !== 0) legenda($('sub').querySelector('.eu') ? $('sub').querySelector('.eu').textContent : '', m.text);
-      else if (m.state === 'stop') { falaAcabou = true; if (!audioSaida.tocando()) aoTerminarFala(); }
+      else if (m.state === 'stop') { falaAcabou = true; if (!audioSaida.tocando()) aoTerminarFala(); vozTerminou(); }
       break;
     case 'mcp': mcp(m.payload); break;
     case 'alert': legenda('', (m.status || '') + ' ' + (m.message || '')); if (m.emotion) mudaEmocao(DE_XIAOZHI[m.emotion] || 'normal'); break;
@@ -1068,6 +1070,49 @@ function aoVerRostos(v) {
 }
 // ---- puxar conversa sozinho: manda um aviso para a IA como se fosse uma fala, so quando ele esta ocioso
 let ultPuxa = 0;
+// ---------------------------------------------------------------- falas com a voz do XiaoZhi
+// Toda fala do app sai com a voz escolhida no XiaoZhi: a primeira vez o XiaoZhi fala e o celular guarda o audio;
+// das proximas vezes toca na hora, sem precisar do servidor. Sem a voz do XiaoZhi, so aparece o balao.
+let vozLocalAte = 0;
+const filaVoz = []; let vozPedindo = null, vozPedidoEm = 0;
+function falaX(texto, o = {}) {
+  texto = String(texto || '').trim(); if (!texto) return false;
+  if (o.balao !== false) balao(texto, o.ms || 2600);
+  if (NV.vozTem && NV.vozTem(texto)) {
+    const ms = NV.vozToca(texto);
+    if (ms > 0) { vozLocalAte = Date.now() + ms; olhosConversa && olhosConversa('falando'); return true; }
+  }
+  if (!ws.aberto || !NV.vozPede) return false;
+  if (o.soGuardada) return false;
+  if (filaVoz.length < 6 && !filaVoz.includes(texto) && vozPedindo !== texto) filaVoz.push(texto);
+  proximaVoz();
+  return true;
+}
+function proximaVoz() {
+  if (vozPedindo && Date.now() - vozPedidoEm < 15000) return;
+  vozPedindo = null;
+  const t = filaVoz.shift(); if (!t || !ws.aberto) return;
+  vozPedindo = t; vozPedidoEm = Date.now();
+  NV.vozPede(t);
+  msg({ type: 'listen', state: 'detect', text: '(Fale exatamente esta frase, sem mudar nem acrescentar nada: "' + t + '")' });
+}
+function vozTerminou() { if (vozPedindo) { vozPedindo = null; setTimeout(proximaVoz, 400); } }
+window.falaX = falaX;
+window.FRASES_JOGOS = window.FRASES_JOGOS || [];
+$('vozPrepara').onclick = () => {
+  if (!ws.aberto) { $('vozSt').textContent = 'Converse com o amiguinho primeiro (precisa estar ligado no XiaoZhi).'; return; }
+  const l = [].concat(window.bebe && bebe.frases ? bebe.frases() : [], window.FRASES_JOGOS).filter(t => !NV.vozTem(t));
+  if (!l.length) { $('vozSt').textContent = 'Todas as falas já estão guardadas ✅'; return; }
+  let i = 0;
+  const vai = () => {
+    if (i >= l.length) { $('vozSt').textContent = 'Pronto! ' + l.length + ' falas guardadas ✅'; return; }
+    if (!vozPedindo && !filaVoz.length) { filaVoz.push(l[i++]); proximaVoz(); }
+    $('vozSt').textContent = 'Guardando falas: ' + i + ' de ' + l.length + '…';
+    setTimeout(vai, 800);
+  };
+  vai();
+};
+$('vozLimpa').onclick = () => { const n = NV.vozEsquece ? NV.vozEsquece() : 0; $('vozSt').textContent = n + ' falas esquecidas.'; };
 function puxaConversa(texto, forca) {
   if (!cfg.puxaConversa || pet.dormindo) return false;
   if (!ws.aberto || estado !== 'ouvindo') return false;           // so quando esta esperando alguem falar
@@ -1149,6 +1194,15 @@ function aoReconhecer(v) {
 window.aoVerObjetos = aoVerObjetos; window.aoReconhecer = aoReconhecer;
 window.addEventListener('visao-pronta', () => { if (cfg.camLiga) visao.liga().then(atualizaBotoesCam); });
 $('bBebe').onclick = () => { mostraUi(false); bebe.entra(); };
+// engrenagem pequena no canto: abre os modos (a tela fica so com os olhos)
+const MODOS_MENU = {
+  bebe: () => $('bBebe').click(), camera: () => $('bCam').click(), segue: () => $('bSegue').click(),
+  controle: () => $('bAbre').click(), para: () => $('bPara').click(), ajustes: () => $('gear').click(),
+};
+window.MODOS_MENU = MODOS_MENU;
+$('engr').onclick = () => $('sModos').classList.add('vis');
+$('modosFecha').onclick = () => $('sModos').classList.remove('vis');
+$('modosLista').onclick = e => { const b = e.target.closest('button'); if (!b || !MODOS_MENU[b.dataset.m]) return; $('sModos').classList.remove('vis'); MODOS_MENU[b.dataset.m](); };
 $('bAbre').onclick = () => NV.abreControle('http://' + cfg.tq + '/');
 $('gear').onclick = () => {
   $('iTq').value = cfg.tq; $('iOta').value = cfg.ota; $('iWake').value = cfg.wake; $('iCont').checked = cfg.cont;
@@ -1369,23 +1423,19 @@ setInterval(() => {
 function mostraCamPc() { const el = $('camPc'); if (el && NV.camEndereco) { const u = NV.camEndereco(); el.textContent = u ? u : 'O celular não está em nenhum Wi-Fi'; } }
 mostraCamPc(); setInterval(mostraCamPc, 5000);
 let camLig = null;
-function indicadorPs(j) {   // cantinho da tela: ESP32-CAM e controle ligados ou nao
-  const el = $('psInd'); if (!el) return;
-  if (j.cam === undefined) { el.style.display = 'none'; return; }
-  el.style.display = 'block';
-  $('psIndCam').className = j.cam ? 'ok' : 'no'; $('psIndPad').className = j.pad ? 'ok' : 'no';
+function indicadorPs(j) {   // ESP32-CAM ligou/desligou: so avisa falando (a tela dos olhos fica limpa)
+  if (j.cam === undefined) return;
   if (camLig !== !!j.cam) {
     if (camLig !== null || j.cam) {
       const t = j.cam ? 'ESP32-CAM conectado! Agora dá pra usar o controle.' : 'O ESP32-CAM desconectou. Confere os fios?';
-      balao(j.cam ? 'ESP32-CAM conectado 📡' : 'ESP32-CAM desconectado ⚠️', 3000);
-      if (!(window.bebe && bebe.ativo)) { reage(j.cam ? 'feliz' : 'surpresa', 1500, false); NV.fala && NV.fala(t, 1.2, 1); }
+      if (!(window.bebe && bebe.ativo)) { reage(j.cam ? 'feliz' : 'surpresa', 1500, false); falaX(t, { balao: false }); }
     }
     camLig = !!j.cam;
   }
 }
 function controlePad(j) {
   indicadorPs(j);
-  if (padLig !== !!j.pad) { if (padLig !== null || j.pad) { balao(j.pad ? 'Controle conectado 🎮' : 'Controle desligado'); if (j.pad && !(window.bebe && bebe.ativo)) { reage('feliz', 1500, false); NV.fala && NV.fala('Controle conectado! Bora brincar!', 1.2, 1); } } padLig = !!j.pad; }
+  if (padLig !== !!j.pad) { if (padLig !== null || j.pad) { if (j.pad && !(window.bebe && bebe.ativo)) { reage('feliz', 1500, false); falaX('Controle conectado! Bora brincar!', { balao: false }); } } padLig = !!j.pad; }
   if (padSeq === null) { padSeq = j.pe; return; }
   const novos = (j.pe - padSeq + 65536) % 65536; padSeq = j.pe;
   if (!novos) return;
@@ -1398,12 +1448,12 @@ function botaoPad(e) {
   if (window.bebe && bebe.ativo) return;
   if (e === 'tonto') {
     reage('tonto', 3000, false); som('tonto'); balao(sorteia(['Tô tonto! 😵‍💫', 'Tudo girando… 🌀', 'Uôôô, para de girar!']), 3000);
-    puxaConversa('(Te sacudiram e giraram demais com o controle de videogame e você ficou tonto. Diga que está tonto de um jeito engraçado, numa frase curta.)', true) || (NV.fala && NV.fala('Tô tonto!', 1.4, 0.9));
+    puxaConversa('(Te sacudiram e giraram demais com o controle de videogame e você ficou tonto. Diga que está tonto de um jeito engraçado, numa frase curta.)', true) || falaX('Tô tonto!', { balao: false, soGuardada: true });
     return;
   }
   if (e === 'bravo') {
     reage('bravo', 3000, false); som('bravo'); balao(sorteia(['Ei! Para de me controlar! 😠', 'Chega de vai e volta! 😤', 'Assim eu fico enjoado! 😡']), 3000);
-    puxaConversa('(Estão te fazendo ir pra frente e pra trás sem parar com o controle de videogame. Fique bravo, de um jeito engraçado, e peça para pararem de te controlar, numa frase curta.)', true) || (NV.fala && NV.fala('Ei! Para de me controlar!', 1.2, 1));
+    puxaConversa('(Estão te fazendo ir pra frente e pra trás sem parar com o controle de videogame. Fique bravo, de um jeito engraçado, e peça para pararem de te controlar, numa frase curta.)', true) || falaX('Ei! Para de me controlar!', { balao: false, soGuardada: true });
     pet.ganha('alegria', -3);
     return;
   }

@@ -101,6 +101,7 @@ public class MainActivity extends Activity {
             public boolean ligada() { return camLigada; }
         });
         camWeb.inicia();
+        cacheVoz = new CacheVoz(new java.io.File(getFilesDir(), "voz"));
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
@@ -299,6 +300,7 @@ public class MainActivity extends Activity {
     }
 
     private CameraWeb camWeb;
+    private CacheVoz cacheVoz;
     private volatile boolean camLigada = false;
     private volatile Network redeBoa;   // a ultima rede em que o servidor respondeu
 
@@ -314,6 +316,23 @@ public class MainActivity extends Activity {
     private volatile boolean vozNativa = false;
 
     private class Ponte {
+        /** Falas com a voz do XiaoZhi guardadas no celular: tem, toca (devolve a duracao em ms, 0 = nao deu), pede para guardar a proxima, esquece todas. */
+        @JavascriptInterface
+        public boolean vozTem(String texto) { return cacheVoz != null && cacheVoz.tem(texto); }
+        @JavascriptInterface
+        public int vozToca(String texto) {
+            Voz v = voz;
+            if (cacheVoz == null || !vozNativa || v == null) return 0;
+            java.util.List<byte[]> l = cacheVoz.le(texto);
+            if (l == null || l.isEmpty()) return 0;
+            v.aceita = true;
+            for (byte[] q : l) v.recebe(q);
+            return l.size() * 60 + 300;
+        }
+        @JavascriptInterface
+        public void vozPede(String texto) { if (cacheVoz != null) cacheVoz.pede(texto); }
+        @JavascriptInterface
+        public int vozEsquece() { return cacheVoz == null ? 0 : cacheVoz.esquece(); }
         /** Camera no PC: quantas pessoas estao assistindo (a pagina so manda fotos se tiver alguem). */
         @JavascriptInterface
         public int camQuer(boolean ligada) { camLigada = ligada; return camWeb == null ? 0 : camWeb.assistindo.get(); }
@@ -557,11 +576,13 @@ public class MainActivity extends Activity {
                             if (w != ws) return;
                             Voz v = voz;   // nova fala: volta a aceitar audio (parado/interrompido para de aceitar)
                             if (v != null && t.contains("\"tts\"") && t.contains("\"start\"")) v.aceita = true;
+                            if (t.contains("\"tts\"")) cacheVoz.texto(t);
                             js("N.onWs('text'," + q(t) + ")");
                         }
                         @Override public void onMessage(WebSocket w, ByteString b) {
                             if (w != ws) return;
                             Voz v = voz;
+                            cacheVoz.audio(b.toByteArray());
                             if (vozNativa && v != null) v.recebe(b.toByteArray());
                             else js("N.onWs('bin','" + Base64.encodeToString(b.toByteArray(), Base64.NO_WRAP) + "')");
                         }

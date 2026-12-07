@@ -18,8 +18,14 @@ body:not(.ui) #top,body:not(.ui) #vida,body:not(.ui) #bar,body:not(.ui) #cam,bod
 #sub{position:fixed;left:120px;right:120px;bottom:max(10px,env(safe-area-inset-bottom));text-align:center;font-size:17px;line-height:1.3;color:#fff;text-shadow:0 1px 4px #000;pointer-events:none;min-height:22px}
 #sub .eu{color:#99F6E4;font-size:14px;display:block;margin-bottom:2px}
 #bar{position:fixed;right:max(12px,env(safe-area-inset-right));top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;gap:8px}
-#psInd{position:fixed;left:max(10px,env(safe-area-inset-left));bottom:10px;font-size:12px;padding:4px 9px;border-radius:12px;background:rgba(15,23,42,.75);color:#e5edf7;z-index:5;display:none;pointer-events:none}
-#psInd b.ok{color:#4ade80}#psInd b.no{color:#f87171}
+#engr{position:fixed;right:max(10px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));width:34px;height:34px;border-radius:50%;border:0;background:rgba(21,28,36,.55);color:rgba(229,237,247,.75);font-size:18px;z-index:4;padding:0}
+body.bebe #engr{display:none}
+.modos{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
+.modos button{font-size:16px;padding:16px 8px;border-radius:14px;border:1px solid var(--line);background:#1c2a3d;color:var(--tx)}
+#micInd{position:fixed;left:max(14px,env(safe-area-inset-left));top:14px;font-size:30px;z-index:5;pointer-events:none;opacity:0;transition:opacity .25s}
+#micInd.on{opacity:.9;animation:micPulsa 1.4s ease-in-out infinite}
+@keyframes micPulsa{50%{transform:scale(1.15)}}
+body.bebe #micInd{display:none}
 #mic{width:66px;height:66px;border-radius:50%;border:none;background:var(--ac);color:#04201C;font-size:14px;font-weight:700;box-shadow:0 4px 20px rgba(45,212,191,.35)}
 #mic.on{background:var(--er);color:#fff;box-shadow:0 0 0 8px rgba(248,113,113,.2)}
 #mic.fala{background:var(--wa);color:#231500}
@@ -73,7 +79,20 @@ body.bebe #top,body.bebe #vida,body.bebe #bar,body.bebe #cam,body.bebe #sub,body
   <button class="nd" id="nSono" aria-label="Dormir ou acordar">🌙<i></i></button>
   <button class="nd" id="nAleg" aria-label="Brincar">💛<i></i></button>
 </div>
-<div id="psInd">ESP32-CAM <b id="psIndCam" class="no">●</b> · Controle <b id="psIndPad" class="no">●</b></div>
+<div id="micInd" aria-hidden="true">🎤</div>
+<button id="engr" aria-label="Modos e ajustes">⚙</button>
+<div class="sheet" id="sModos"><div class="pn">
+  <h2>Modos</h2>
+  <div class="modos" id="modosLista">
+    <button data-m="bebe">👶 Modo bebê</button>
+    <button data-m="camera">👀 Câmera</button>
+    <button data-m="segue">🎯 Me seguir</button>
+    <button data-m="controle">🕹️ Controle do tanque</button>
+    <button data-m="para">✋ Parar o tanque</button>
+    <button data-m="ajustes">⚙️ Ajustes</button>
+  </div>
+  <button id="modosFecha" style="width:100%">Fechar</button>
+</div></div>
 <div id="bar">
   <button id="mic">Falar</button>
   <button class="sm" id="bPara" aria-label="Parar o tanque">PARA</button>
@@ -198,6 +217,10 @@ body.bebe #top,body.bebe #vida,body.bebe #bar,body.bebe #cam,body.bebe #sub,body
   <h2 style="margin-top:18px">Câmera no PC 🖥️</h2>
   <div id="camPc" class="wfst">—</div>
   <small>Abra este endereço no navegador de um PC ligado no mesmo Wi-Fi do celular para ver a câmera do carrinho. Na página dá para ligar e desligar a câmera. O celular só manda imagem enquanto alguém está assistindo.</small>
+  <h2 style="margin-top:18px">Voz do XiaoZhi 🗣️</h2>
+  <div id="vozSt" class="wfst">—</div>
+  <div class="row"><button id="vozPrepara">Preparar falas do modo bebê e dos jogos</button><button id="vozLimpa">Esquecer falas guardadas</button></div>
+  <small>Todas as falas do app usam a voz escolhida no XiaoZhi. Cada frase é dita uma vez pelo XiaoZhi e fica guardada no celular. "Preparar" faz o amiguinho falar todas agora (leva uns minutos), assim o modo bebê fala mesmo sem internet. Se trocar a voz no XiaoZhi, toque em "Esquecer" e prepare de novo.</small>
   <h2 style="margin-top:18px">Dispositivo no XiaoZhi 🔑</h2>
   <small>O app guarda este ID, o endereço e o token: ao abrir ou atualizar o app ele conecta direto no mesmo agente, sem ativar de novo. Se um dia desinstalar o app, cole aqui o ID antigo e toque em "Usar este ID".</small>
   <label>ID (MAC)</label>

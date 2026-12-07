@@ -23,7 +23,7 @@ let ultFala = 0;
 function fala(txt, tom = 1.5) {
   ultFala = Date.now();
   legendaBebe = txt; legendaAte = Date.now() + 2500;
-  try { if (NV.fala && NV.fala(txt, tom, 0.85)) return; } catch (e) { }
+  try { window.falaX && falaX(txt, { balao: false }); } catch (e) { }   // voz do XiaoZhi (guardada no celular)
 }
 let legendaBebe = '', legendaAte = 0;
 
@@ -349,6 +349,17 @@ function reduz(arquivo) {
     img.src = url;
   });
 }
+// frases fixas do modo bebe (para guardar antes com a voz do XiaoZhi)
+B.frases = () => {
+  const f = ['Cadê?', 'Achou!', 'Hihi!', 'Hora de nanar…', 'Ei! Olha aqui!', 'Cadê você?', 'Uhuu! Aqui!', 'Psiu! Olha!', 'Oi! Você chegou pertinho!', 'Olá! Que bom te ver!', 'Bu! Hihi!', 'Oi!', 'Você falou!', 'Que lindo!', 'Ôôô!', 'Olha quem é!'];
+  if (window.cfg && cfg.bebeNome) f.push('Oi, ' + cfg.bebeNome + '!', cfg.bebeNome + '!');
+  for (const b of BICHOS) f.push('Olha o ' + b[1] + '! ' + b[2], b[2]);
+  for (const fo of FORMAS) for (const c of CORES_NOME) f.push(fo[0].toUpperCase() + fo.slice(1) + ' ' + c[0] + '!');
+  for (const c of CORES_NOME) f.push(c[0] + '!');
+  for (const c of CARETAS) f.push(c[1]);
+  for (const k in MUSICAS) f.push(MUSICAS[k].nome + '!');
+  return [...new Set(f)];
+};
 B.adicionaFotos = async arquivos => { for (const a of arquivos) { try { await grava({ id: Date.now() + '' + Math.random(), nome: '', dado: await reduz(a) }); } catch (e) { } } await carregaFotos(); };
 B.renomeia = async (id, nome) => { const l = await lista(); const f = l.find(x => x.id === id); if (f) { f.nome = nome; await grava(f); await carregaFotos(); } };
 B.apaga = async id => { await apaga(id); await carregaFotos(); };
