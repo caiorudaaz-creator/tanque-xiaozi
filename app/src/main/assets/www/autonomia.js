@@ -101,22 +101,60 @@ async function procuraAlguem() {
 A.procuraAlguem = procuraAlguem;
 
 // ------------------------------------------------------------ brincadeiras
+// pedra, papel e tesoura pelo controle de PS3: X = tesoura, quadrado = papel, triangulo = pedra
+const PPT = { pedra: '✊', papel: '✋', tesoura: '✌️' };
+const BOTAO_PPT = { falar: 'tesoura', bebe: 'papel', buzina: 'pedra' };    // eventos que o tanque manda: X, quadrado, triangulo
+const GANHA_DE = { pedra: 'tesoura', papel: 'pedra', tesoura: 'papel' };
+const FR_PPT = { conta: 'Pedra, papel e tesoura! Três... dois... um... já!', ganhou: ['Você ganhou! Parabéns!', 'Uau, você ganhou! Muito bem!'], perdi: ['Eu ganhei! Uhuu!', 'Ganhei! Ganhei!'],
+  empate: 'Empate! Vamos de novo!', comeca: 'Vamos jogar pedra, papel e tesoura! X é tesoura, quadrado é papel e triângulo é pedra.', demorou: 'Você não escolheu! Vamos de novo.',
+  fimVoce: 'Acabou! Você foi o campeão! Parabéns!', fimEu: 'Acabou! Eu fui o campeão! Foi muito divertido!', fimEmpate: 'Acabou empatado! Foi muito divertido!' };
+window.FRASES_JOGOS = (window.FRASES_JOGOS || []).concat(Object.values(FR_PPT).flat(), ['Dança!', 'Estátua!', 'Não tô vendo ninguém!', 'Mexeu! Te vi!', 'Muito bem! Parecia uma estátua!']);
+let pptEspera = null;   // resolve com a escolha da pessoa quando ela aperta o botao
+A.botaoPad = e => { if (!pptEspera || !BOTAO_PPT[e]) return !!(A.jogo && A.jogo.nome === 'ppt' && BOTAO_PPT[e]); const r = pptEspera; pptEspera = null; r(BOTAO_PPT[e]); return true; };
+function placarPpt(txt) {
+  let el = document.getElementById('pptTela');
+  if (!el) { el = document.createElement('div'); el.id = 'pptTela'; el.style.cssText = 'position:fixed;left:0;right:0;bottom:12%;text-align:center;font-size:44px;color:#fff;text-shadow:0 2px 8px #000;z-index:4;pointer-events:none;font-weight:700'; document.body.appendChild(el); }
+  el.innerHTML = txt || ''; el.style.display = txt ? 'block' : 'none';
+}
+async function esperaFala() { await espera(400); for (let i = 0; i < 80 && (estado === 'falando' || Date.now() < vozLocalAte); i++) await espera(100); }
 const JOGOS = {
+  async ppt(j) {
+    let eu = 0, voce = 0;
+    falaX(FR_PPT.comeca, { balao: false }); reage('feliz', 2000); await esperaFala();
+    for (let r = 1; r <= 5 && j.vivo; r++) {
+      placarPpt('Você ' + voce + ' × ' + eu + ' Eu');
+      falaX(FR_PPT.conta, { balao: false }); reage('curioso', 4000);
+      const escolha = await new Promise(res => { pptEspera = res; setTimeout(() => { if (pptEspera === res) { pptEspera = null; res(null); } }, 12000); });
+      if (!j.vivo) break;
+      if (!escolha) { falaX(FR_PPT.demorou, { balao: false }); await esperaFala(); r--; if (r < -2) break; continue; }
+      const minha = ['pedra', 'papel', 'tesoura'][Math.floor(Math.random() * 3)];
+      placarPpt('Você ' + PPT[escolha] + '  ×  ' + PPT[minha] + ' Eu');
+      await espera(700);
+      if (escolha === minha) { reage('surpresa', 2000); falaX(FR_PPT.empate, { balao: false }); }
+      else if (GANHA_DE[escolha] === minha) { voce++; reage('surpresa', 2500); som('feliz'); falaX(sorteia(FR_PPT.ganhou), { balao: false }); }
+      else { eu++; reage('rindo', 2500); som('risada'); falaX(sorteia(FR_PPT.perdi), { balao: false }); }
+      await esperaFala(); await espera(1200);
+    }
+    placarPpt('Você ' + voce + ' × ' + eu + ' Eu');
+    if (j.vivo) { falaX(voce > eu ? FR_PPT.fimVoce : eu > voce ? FR_PPT.fimEu : FR_PPT.fimEmpate, { balao: false }); reage(voce >= eu ? 'feliz' : 'rindo', 3000); await esperaFala(); }
+    setTimeout(() => placarPpt(''), 4000);
+    return 'pedra, papel e tesoura: a criança fez ' + voce + ' e você ' + eu;
+  },
   // ESTATUA: ele danca; quando para, todo mundo vira estatua. A camera ve quem mexeu.
   async estatua(j) {
     let pontos = 0;
     for (let r = 1; r <= 5 && j.vivo; r++) {
-      balao('Dança! 💃', 1800); reage('rindo', 2500); som('risada');
+      falaX('Dança!', { ms: 1800 }); reage('rindo', 2500); som('risada');
       if (tanqueLivreParaJogo()) tankGet('/man?v=4').catch(() => {});
       await espera(3500 + Math.random() * 4000); if (!j.vivo) break;
       tankGet('/j?x=0&y=0').catch(() => {});
-      balao('ESTÁTUA! 🗿', 2500); reage('surpresa', 1500); som('oi');
+      falaX('Estátua!', { ms: 2500 }); reage('surpresa', 1500); som('oi');
       await espera(900);
       const mexeu = await observaMovimento(3000);
       if (!j.vivo) break;
-      if (mexeu === null) { balao('Não tô vendo ninguém! 🔍'); }
-      else if (mexeu) { reage('rindo', 2200); som('risada'); balao('Mexeu! Te vi! 😆', 2500); }
-      else { pontos++; reage('feliz', 2000); som('feliz'); balao('Muito bem! Parecia uma estátua! 👏', 2500); }
+      if (mexeu === null) { falaX('Não tô vendo ninguém!'); }
+      else if (mexeu) { reage('rindo', 2200); som('risada'); falaX('Mexeu! Te vi!', { ms: 2500 }); }
+      else { pontos++; reage('feliz', 2000); som('feliz'); falaX('Muito bem! Parecia uma estátua!', { ms: 2500 }); }
       await espera(2000);
     }
     return 'acabou a estátua: a criança ficou parada em ' + pontos + ' de 5 rodadas';
@@ -183,20 +221,21 @@ async function observaMovimento(ms) {
 }
 A.joga = function (nome) {
   if (A.jogo) A.jogo.vivo = false;
-  if (nome === 'parar' || !JOGOS[nome]) { A.jogo = null; if (window.visao) visao.para(); tankGet('/j?x=0&y=0').catch(() => {}); return Promise.resolve('brincadeira parada'); }
+  pptEspera = null;
+  if (nome === 'parar' || !JOGOS[nome]) { A.jogo = null; placarPpt(''); if (window.visao) visao.para(); tankGet('/j?x=0&y=0').catch(() => {}); return Promise.resolve('brincadeira parada'); }
   if (pet.dormindo) pet.acorda(false);
   const j = A.jogo = { nome, vivo: true };
   interagiu();
   log('brincadeira:', nome);
   const p = JOGOS[nome](j).then(r => { if (A.jogo === j) A.jogo = null; pet.ganha('alegria', 15); pet.ganha('energia', -6); diario('brincou de ' + nome + ': ' + r); return r; })
     .catch(e => { if (A.jogo === j) A.jogo = null; return 'a brincadeira deu erro: ' + (e.message || e); });
-  p.then(r => puxaConversa('(A brincadeira terminou: ' + r + '. Comente o resultado com a criança, animado, numa frase.)', true));
+  if (nome !== 'ppt') p.then(r => puxaConversa('(A brincadeira terminou: ' + r + '. Comente o resultado com a criança, animado, numa frase.)', true));
   return Promise.resolve('começou a brincadeira ' + nome + '. Explique as regras rapidinho numa frase. O app cuida do resto e avisa quando acabar.');
 };
 
 FERRAMENTAS.push({ name: 'self.brincadeira',
-  description: 'Brincadeiras com a criança, usando câmera e tanque. jogo: estatua (você dança e para; quem mexer perde), esconde (você conta até 10 e procura), pega (você corre atrás e depois foge), parar.',
-  inputSchema: { type: 'object', properties: { jogo: { type: 'string', enum: ['estatua', 'esconde', 'pega', 'parar'] } }, required: ['jogo'] },
+  description: 'Brincadeiras com a criança, usando câmera e tanque. jogo: ppt (pedra, papel e tesoura pelo controle), estatua (você dança e para; quem mexer perde), esconde (você conta até 10 e procura), pega (você corre atrás e depois foge), parar.',
+  inputSchema: { type: 'object', properties: { jogo: { type: 'string', enum: ['ppt', 'estatua', 'esconde', 'pega', 'parar'] } }, required: ['jogo'] },
   run: a => A.joga(a.jogo) });
 
 // ------------------------------------------------------------ diario (o que aconteceu hoje)

@@ -19,12 +19,15 @@ Legenda: ✅ feito · 🚧 fazendo · ⏳ na fila
 | 9 | Recados e lembretes | ⏳ | | Gravar um recado para alguém e entregar quando reconhecer a pessoa, ou na hora marcada. |
 | 10 | Vigia da casa | ⏳ | | Patrulhar e tirar foto de desconhecidos, avisando no celular. |
 | 11 | Música e dança | ⏳ | | Tocar e dançar no ritmo, ou dançar com palmas. |
-| 12 | Pedra, papel e tesoura pelo controle de PS3 | ⏳ | | Conta 3, 2, 1. X = tesoura, bola = pedra, quadrado = papel. Mostra a escolha dele, parabeniza se você ganhar e comemora se ele ganhar. |
-| 13 | Jogo da estátua | ⏳ | | Já existe uma versão; revisar com a voz do XiaoZhi. |
+| 12 | Pedra, papel e tesoura pelo controle de PS3 | ✅ | 1.12.0 | X = tesoura, quadrado = papel, **triângulo = pedra** (a bola só para o tanque e não avisa o app). Conta 3, 2, 1, mostra as escolhas na tela e o placar de 5 rodadas. |
+| 13 | Jogo da estátua | ✅ | 1.12.0 | Agora fala com a voz do XiaoZhi. Fica no menu da engrenagem. |
 | 14 | Rotina da casa | ⏳ | | Bom dia com previsão do tempo, hora de dormir e despertar. |
 | 15 | Ajudante de estudo | ⏳ | | Tabuada, perguntas e ler um texto mostrado para a câmera. |
-| 16 | Toda fala com a voz escolhida no XiaoZhi (as novas e as antigas) | ⏳ | | Nada de voz do Android: avisos, jogos, modo bebê, autonomia etc. |
+| 16 | Toda fala com a voz escolhida no XiaoZhi (as novas e as antigas) | ✅ | 1.11.0 | Falas novas e antigas (avisos, jogos, modo bebê). Cada frase é dita uma vez pelo XiaoZhi e fica guardada no celular. Ajustes > Voz do XiaoZhi > Preparar falas. |
 | 17 | Modo bebê melhor e babá eletrônica | ⏳ | | Mais músicas; reagir quando o bebê chora ou ri; babá eletrônica que olha e segue o bebê de longe (sem chegar perto) e avisa no celular quando ele acorda. |
+
+## Tela do app
+- Tela principal só com os olhos, ícone de microfone quando está ouvindo e engrenagem pequena no canto inferior direito (abre os modos e os ajustes). ✅ 1.11.0
 
 ## Ideias futuras (ainda não aprovadas)
 Corrida, batalha, pega-pega, adivinhação, quiz, modo noturno, personalidades.

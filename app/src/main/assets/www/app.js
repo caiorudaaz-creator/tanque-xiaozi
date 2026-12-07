@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.11.0';
+const VERSAO = '1.12.0';
 const OTA_PADRAO = 'https://api.tenclass.net/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -1198,6 +1198,7 @@ $('bBebe').onclick = () => { mostraUi(false); bebe.entra(); };
 const MODOS_MENU = {
   bebe: () => $('bBebe').click(), camera: () => $('bCam').click(), segue: () => $('bSegue').click(),
   controle: () => $('bAbre').click(), para: () => $('bPara').click(), ajustes: () => $('gear').click(),
+  ppt: () => autonomia.joga('ppt'), estatua: () => autonomia.joga('estatua'), esconde: () => autonomia.joga('esconde'), pararJogo: () => autonomia.joga('parar'),
 };
 window.MODOS_MENU = MODOS_MENU;
 $('engr').onclick = () => $('sModos').classList.add('vis');
@@ -1444,6 +1445,7 @@ function controlePad(j) {
 }
 function botaoPad(e) {
   log('controle:', e);
+  if (window.autonomia && autonomia.botaoPad && autonomia.botaoPad(e)) return;   // no jogo, os botoes viram escolhas
   if (e === 'bebe') { if (window.bebe) { if (bebe.ativo || document.body.classList.contains('bebeFim')) bebe.sai(); else { mostraUi(false); bebe.entra(); } } return; }
   if (window.bebe && bebe.ativo) return;
   if (e === 'tonto') {
