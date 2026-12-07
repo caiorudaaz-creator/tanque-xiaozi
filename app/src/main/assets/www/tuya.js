@@ -141,7 +141,7 @@ T.lista = () => T.aparelhos.length ? 'aparelhos: ' + T.aparelhos.map(d => d.nome
 
 // ferramenta para o XiaoZhi
 FERRAMENTAS.push({ name: 'self.casa.aparelho',
-  description: 'Aparelhos da casa (Tuya/Smart Life): luz, tomada, botão de interruptor (cada botão pelo nome dele no Smart Life, ou \"sala 2\"; o nome do interruptor liga todos)... acao=ligar|desligar|estado|listar, nome = como está no Smart Life.',
+  description: 'Aparelhos da casa (Tuya/Smart Life): luz, tomada, botão de interruptor... acao=ligar|desligar|estado|listar, nome = como está no Smart Life.',
   inputSchema: { type: 'object', properties: { acao: { type: 'string', enum: ['ligar', 'desligar', 'estado', 'listar'] }, nome: { type: 'string' } }, required: ['acao'] },
   run: a => a.acao === 'listar' ? (T.aparelhos.length ? T.lista() : T.busca().then(T.lista)) : a.acao === 'estado' ? T.estado(a.nome) : T.liga(a.nome, a.acao === 'ligar') });
 
