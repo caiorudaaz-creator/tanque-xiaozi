@@ -15,6 +15,18 @@ Legenda: ✅ feito · 🚧 fazendo · ⏳ na fila
 | 5 | Emoções e reações (feliz ao ver conhecido, entediado sozinho, susto perto de obstáculo) | ⏳ | | Já existe uma parte (humor, carente, susto). Falta juntar num "humor" que muda com o tempo. |
 | 6 | Brincadeiras: esconde-esconde, siga o mestre, perguntas, histórias | ⏳ | | Já existem estátua, esconde e pega. Faltam siga o mestre, quiz de perguntas e histórias. |
 | 7 | Explorar sozinho comentando o que vê | ⏳ | | Usa o modo explorar da placa e comenta os objetos e pessoas que a câmera vê. |
+| 8 | Reconhecer objetos e cores ("o que é isso?", "que cor é essa?") | ⏳ | | Objetos já existem; falta a cor do que está no meio da câmera. |
+| 9 | Recados e lembretes | ⏳ | | Gravar um recado para alguém e entregar quando reconhecer a pessoa, ou na hora marcada. |
+| 10 | Vigia da casa | ⏳ | | Patrulhar e tirar foto de desconhecidos, avisando no celular. |
+| 11 | Música e dança | ⏳ | | Tocar e dançar no ritmo, ou dançar com palmas. |
+| 12 | Pedra, papel e tesoura pelo controle de PS3 | ⏳ | | Conta 3, 2, 1. X = tesoura, bola = pedra, quadrado = papel. Mostra a escolha dele, parabeniza se você ganhar e comemora se ele ganhar. |
+| 13 | Jogo da estátua | ⏳ | | Já existe uma versão; revisar com a voz do XiaoZhi. |
+| 14 | Rotina da casa | ⏳ | | Bom dia com previsão do tempo, hora de dormir e despertar. |
+| 15 | Ajudante de estudo | ⏳ | | Tabuada, perguntas e ler um texto mostrado para a câmera. |
+| 16 | Toda fala com a voz escolhida no XiaoZhi (as novas e as antigas) | ⏳ | | Nada de voz do Android: avisos, jogos, modo bebê, autonomia etc. |
+
+## Ideias futuras (ainda não aprovadas)
+Corrida, batalha, pega-pega, adivinhação, quiz, modo noturno, personalidades.
 
 ## Já feito antes (para lembrar)
 - Reconhecer objetos e pessoas pelo rosto; seguir objetos; puxar conversa; rotina, diário, caminha, guarda noturno, foto do sorriso, dança.
