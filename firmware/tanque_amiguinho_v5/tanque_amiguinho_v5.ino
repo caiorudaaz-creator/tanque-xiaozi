@@ -197,7 +197,7 @@ void marcaMudou() { ajMudou = true; ajMudouEm = millis(); }
 WebServer server(80);
 WiFiUDP udpAcha;                       // o app manda "TANQUE?" em broadcast na porta 4210 e o tanque responde com o IP
 const uint16_t PORTA_ACHA = 4210;
-const char* VERSAO_FW = "v5";
+const char* VERSAO_FW = "v5.1";
 const char* NOME_MODO[] = {"Manual", "Explorar", "Siga", "Vai e volta", "Radar", "Fuja", "Brincar", "Manobra"};
 Modo modo = MANUAL;
 bool parado = false;
@@ -1110,6 +1110,144 @@ cv.addEventListener('dblclick',()=>{document.getElementById('ini').style.display
 </script></body></html>
 )HTML";
 
+// ---------------- giroscopio MPU-6050 / GY-521 (OPCIONAL) ----------------
+// Fios: VCC -> 3,3V, GND -> GND, SDA -> pino 21, SCL -> pino 22. Liga em Ajustes do app (ou http://tanque/imu?liga=1).
+// Desligado (padrao) o tanque funciona exatamente como antes: nem o I2C e iniciado.
+// Ligado e achado: anda reto de verdade, giros medidos em graus, para se bater, travar, for levantado ou inclinar demais,
+// e manda o rumo para o app (mapa e seguir).
+#include <Wire.h>
+#define PINO_IMU_SDA 21
+#define PINO_IMU_SCL 22
+bool imuLiga = false, imuOk = false, imuSinalOk = false, imuRefOk = false;
+int8_t imuSinal = 1; uint8_t imuEnd = 0x68;
+float imuGz = 0, imuYaw = 0, imuBias = 0, imuIncl = 0, imuG = 1;
+float imuA[3] = {0, 0, 1}, imuRef[3] = {0, 0, 1}, imuRefSoma[3] = {0, 0, 0};
+uint16_t imuBiasN = 0, imuRefN = 0; uint32_t imuUlt = 0, imuUs = 0, imuProcura = 0; uint16_t imuFalhas = 0;
+float imuSinalAcc = 0;
+const char* imuEv = ""; uint32_t imuEvSeq = 0, imuEvEm = 0;
+uint32_t imuPausaAte = 0;                    // depois de bater/levantar: motores parados um instante
+bool imuInclinado = false, imuLevantado = false;
+float imuBateG = 1.6f, imuInclMax = 30;      // limites (mudam por /imu?bate=160&incl=30)
+bool imuRetoTrava = false; float imuRetoYaw = 0;
+bool imuGiroMede = false; float imuGiroAlvo = 0, imuGiroYaw0 = 0;
+uint32_t imuTravIni = 0;
+bool imuUsa() { return imuLiga && imuOk && imuSinalOk && imuRefOk && imuBiasN >= 100; }
+
+void imuEvento(const char* e, const char* txt, uint32_t agora) {
+  imuEv = e; imuEvSeq++; imuEvEm = agora; avisa(txt); evento("Giroscopio: %s", txt);
+}
+bool imuEscreve(uint8_t r, uint8_t v) { Wire.beginTransmission(imuEnd); Wire.write(r); Wire.write(v); return Wire.endTransmission() == 0; }
+bool imuLe(uint8_t r, uint8_t* b, uint8_t n) {
+  Wire.beginTransmission(imuEnd); Wire.write(r);
+  if (Wire.endTransmission(false) != 0) return false;
+  if (Wire.requestFrom((int)imuEnd, (int)n) != n) return false;
+  for (uint8_t i = 0; i < n; i++) b[i] = Wire.read();
+  return true;
+}
+void imuInicia() {
+  static bool wireIniciado = false;
+  if (!wireIniciado) { Wire.begin(PINO_IMU_SDA, PINO_IMU_SCL, 400000); Wire.setTimeOut(5); wireIniciado = true; }
+  imuOk = false;
+  for (uint8_t e : {0x68, 0x69}) {
+    imuEnd = e; uint8_t w = 0;
+    if (!imuLe(0x75, &w, 1) || w == 0x00 || w == 0xFF) continue;   // WHO_AM_I (0x68 no original; clones respondem 0x70/0x72/0x98)
+    if (!imuEscreve(0x6B, 0x01)) continue;                          // acorda, relogio do giroscopio
+    delay(5);
+    imuEscreve(0x1A, 0x03);                                         // filtro 44 Hz (menos vibracao dos motores)
+    imuEscreve(0x1B, 0x08);                                         // giroscopio +-500 graus/s
+    imuEscreve(0x1C, 0x08);                                         // acelerometro +-4 g
+    imuOk = true; imuFalhas = 0; imuBiasN = 0; imuRefN = 0; imuUs = micros();
+    imuRefSoma[0] = imuRefSoma[1] = imuRefSoma[2] = 0;
+    evento("Giroscopio MPU-6050 achado (0x%02X, id 0x%02X)", e, w);
+    return;
+  }
+  evento("Giroscopio ligado nos Ajustes mas nao achei o sensor (SDA %d, SCL %d)", PINO_IMU_SDA, PINO_IMU_SCL);
+}
+void imuCarrega() {
+  Preferences p; p.begin("imu", true);
+  imuLiga = p.getBool("liga", false); imuSinal = p.getChar("sinal", 0); imuSinalOk = imuSinal != 0; if (!imuSinalOk) imuSinal = 1;
+  imuBateG = p.getUShort("bate", 160) / 100.0f; imuInclMax = p.getUChar("incl", 30);
+  p.end();
+}
+void imuGuarda() {
+  Preferences p; p.begin("imu", false);
+  p.putBool("liga", imuLiga); p.putChar("sinal", imuSinalOk ? imuSinal : 0); p.putUShort("bate", (uint16_t)lroundf(imuBateG * 100)); p.putUChar("incl", (uint8_t)imuInclMax);
+  p.end();
+}
+
+void imuAtualiza(uint32_t agora) {
+  if (!imuLiga) { imuOk = false; return; }
+  if (!imuOk) { if ((int32_t)(agora - imuProcura) >= 0) { imuProcura = agora + 10000; imuInicia(); } return; }
+  if (agora - imuUlt < 10) return;                                  // 100 leituras por segundo
+  imuUlt = agora;
+  uint8_t b[14];
+  if (!imuLe(0x3B, b, 14)) { if (++imuFalhas > 30) { imuOk = false; imuProcura = agora + 3000; evento("Giroscopio: parou de responder"); } return; }
+  imuFalhas = 0;
+  uint32_t us = micros(); float dt = clampf((us - imuUs) / 1e6f, 0.001f, 0.05f); imuUs = us;
+  float a[3]; for (int i = 0; i < 3; i++) a[i] = (int16_t)(b[i * 2] << 8 | b[i * 2 + 1]) / 8192.0f;
+  float gv[3]; for (int i = 0; i < 3; i++) gv[i] = (int16_t)(b[8 + i * 2] << 8 | b[9 + i * 2]) / 65.5f;   // graus/s nos 3 eixos
+  // giro em volta da vertical de verdade (o sensor pode estar torto ou de lado no chassi)
+  float gz = imuRefOk ? gv[0] * imuRef[0] + gv[1] * imuRef[1] + gv[2] * imuRef[2] : gv[2];
+  float g = sqrtf(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+  // pancada: a aceleracao pula muito de uma leitura para outra
+  float salto = sqrtf((a[0] - imuA[0]) * (a[0] - imuA[0]) + (a[1] - imuA[1]) * (a[1] - imuA[1]) + (a[2] - imuA[2]) * (a[2] - imuA[2]));
+  for (int i = 0; i < 3; i++) imuA[i] += (a[i] - imuA[i]) * 0.15f;   // gravidade filtrada
+  imuG += (g - imuG) * 0.1f;
+  bool motoresParados = ladoE.duty == 0 && ladoD.duty == 0;
+  bool quieto = motoresParados && fabsf(gz - imuBias) < 3 && fabsf(g - 1) < 0.06f;
+  // zero do giroscopio: aprende parado (rapido no comeco, devagar depois)
+  if (quieto) { if (imuBiasN < 100) { imuBias += (gz - imuBias) / (imuBiasN + 1); imuBiasN++; } else imuBias += (gz - imuBias) * 0.005f; }
+  // "chao" de referencia: a gravidade parado logo que o sensor e achado (o sensor pode estar torto no chassi)
+  if (!imuRefOk && quieto) {
+    for (int i = 0; i < 3; i++) imuRefSoma[i] += a[i];
+    if (++imuRefN >= 150) { float n = 0; for (int i = 0; i < 3; i++) n += imuRefSoma[i] * imuRefSoma[i]; n = sqrtf(n); for (int i = 0; i < 3; i++) imuRef[i] = imuRefSoma[i] / n; imuRefOk = true; imuBiasN = 0; imuBias = 0; evento("Giroscopio: chao de referencia gravado"); }
+  }
+  float taxa = gz - imuBias;
+  if (imuRefOk) {   // inclinacao: angulo entre a gravidade agora e o chao de referencia
+    float d = (imuA[0] * imuRef[0] + imuA[1] * imuRef[1] + imuA[2] * imuRef[2]) / fmaxf(sqrtf(imuA[0] * imuA[0] + imuA[1] * imuA[1] + imuA[2] * imuA[2]), 0.01f);
+    imuIncl = acosf(clampf(d, -1, 1)) * 57.2958f;
+  }
+  // aprende o sinal: girando, quem manda e (motor esquerdo - motor direito)
+  float cmdGiro = motEsq - motDir;
+  if (!imuSinalOk && fabsf(cmdGiro) > 0.3f && fabsf(taxa) > 15) {
+    imuSinalAcc += (cmdGiro > 0 ? 1 : -1) * (taxa > 0 ? 1 : -1) * dt;
+    if (fabsf(imuSinalAcc) > 0.6f) { imuSinal = imuSinalAcc > 0 ? 1 : -1; imuSinalOk = true; imuGuarda(); evento("Giroscopio: aprendi o lado do giro (%d)", imuSinal); }
+  }
+  imuGz = taxa * imuSinal;                                          // + = virando para o lado do giro positivo da placa
+  if (fabsf(imuGz) > 0.6f || !motoresParados) imuYaw += imuGz * dt;
+  if (imuBiasN < 100 || !imuSinalOk || !imuRefOk) return;
+  // ---- protecoes ----
+  bool andando = !motoresParados;
+  if (andando && salto > imuBateG && (frenteAtual > 0.1f || frenteAtual < -0.1f || (diretoAtivo && diretoFrente))) {
+    paraJa(); movPara(); if (modo != MANUAL) paraModo("Bati em algo"); imuPausaAte = agora + 1200;
+    nObst++; imuEvento("bateu", "Bati em algo: parei", agora);
+  }
+  bool lev = imuRefOk && (imuIncl > 55 || imuG < 0.45f);
+  if (lev && !imuLevantado) { paraJa(); movPara(); if (modo != MANUAL) paraModo("Me levantaram"); imuEvento("levantado", "Me levantaram: motores parados", agora); }
+  imuLevantado = lev;
+  if (imuLevantado) imuPausaAte = agora + 800;
+  bool incl = imuRefOk && !lev && imuIncl > imuInclMax;
+  if (incl && !imuInclinado) { if (modo != MANUAL) paraModo("Inclinado demais"); imuEvento("inclinado", "Inclinado demais: so deixo voltar de re", agora); }
+  imuInclinado = incl;
+  // travado: mandando girar e nao gira
+  bool girando = fabsf(cmdGiro) > 0.5f && fabsf(motEsq + motDir) < 0.4f;
+  if (girando && fabsf(imuGz) < 4) { if (!imuTravIni) imuTravIni = agora; else if (agora - imuTravIni > 1500) { imuTravIni = 0; paraJa(); movPara(); if (modo != MANUAL) paraModo("Travei"); imuPausaAte = agora + 800; imuEvento("travou", "Travei: as esteiras nao giram o tanque", agora); } }
+  else imuTravIni = 0;
+}
+// anda reto: segura o rumo enquanto ninguem manda virar (soma ao giro dos motores)
+float imuCorrigeReto(float frente, float giro) {
+  if (!imuUsa() || fabsf(giro) > 0.03f || fabsf(frente) < 0.1f) { imuRetoTrava = false; return 0; }
+  if (!imuRetoTrava) { imuRetoTrava = true; imuRetoYaw = imuYaw; }
+  float err = imuYaw - imuRetoYaw;
+  return clampf(-0.02f * err - 0.003f * imuGz, -0.25f, 0.25f);
+}
+String imuJson() {
+  char b[260];
+  snprintf(b, sizeof(b), "{\"liga\":%d,\"ok\":%d,\"sinal\":%d,\"pronto\":%d,\"yaw\":%.1f,\"gz\":%.1f,\"incl\":%.1f,\"g\":%.2f,\"bias\":%.2f,\"ref\":%d,\"ev\":\"%s\",\"es\":%lu,\"bate\":%.2f,\"inclMax\":%.0f,\"sda\":%d,\"scl\":%d}",
+           imuLiga, imuOk, imuSinalOk ? imuSinal : 0, imuUsa(), imuYaw, imuGz, imuIncl, imuG, imuBias, imuRefOk, imuEv, (unsigned long)imuEvSeq, imuBateG, imuInclMax, PINO_IMU_SDA, PINO_IMU_SCL);
+  return String(b);
+}
+
 // ---------------- movimentos medidos (giros e trechos com tempo calculado) ----------------
 uint32_t movAte = 0, movFimEm = 0;
 uint32_t tModo[N_MODOS];
@@ -1119,11 +1257,14 @@ const char* subTxt = "";             // o que o modo automatico esta fazendo (ap
 void movGira(float graus, uint32_t agora) {
   diretoAtivo = true; diretoFrente = 0; diretoGiro = graus >= 0 ? 1 : -1; diretoPct = giroPct();
   movAte = agora + tempoGraus(graus);
+  imuGiroMede = imuUsa();                         // com o giroscopio: para quando girou os graus de verdade
+  if (imuGiroMede) { imuGiroAlvo = fabsf(graus); imuGiroYaw0 = imuYaw; movAte = agora + tempoGraus(graus) * 2 + 800; }
 }
 void movGiraMs(int8_t lado, uint32_t ms, uint32_t agora) {
-  diretoAtivo = true; diretoFrente = 0; diretoGiro = lado; diretoPct = giroPct(); movAte = agora + ms;
+  imuGiroMede = false; diretoAtivo = true; diretoFrente = 0; diretoGiro = lado; diretoPct = giroPct(); movAte = agora + ms;
 }
 void movAnda(int8_t s, uint8_t pct, uint32_t ms, uint32_t agora) {
+  imuGiroMede = false;
   pct = (uint8_t)min((int)pct, (int)lroundf(teto() * 100));
   diretoAtivo = true; diretoGiro = 0; diretoFrente = s; diretoPct = pct; movAte = agora + ms;
 }
@@ -1132,7 +1273,7 @@ void movAndaCm(float cm, int8_t s, uint8_t pct, uint32_t agora) {
   float v = fmaxf(cmPorSeg(pct), 3);
   movAnda(s, pct, (uint32_t)(cm / v * 1000.0f), agora);
 }
-void movPara() { if (diretoAtivo) movFimEm = millis(); diretoAtivo = false; }
+void movPara() { if (diretoAtivo) movFimEm = millis(); diretoAtivo = false; imuGiroMede = false; }
 bool movLivre(uint32_t agora, uint32_t pausa) { return !diretoAtivo && (agora - movFimEm) >= pausa; }
 
 // ---------------- calibracao automatica ----------------
@@ -1641,6 +1782,9 @@ void atualizaMotores(float dt, uint32_t agora) {
   if (diretoAtivo) {
     bool fim = (int32_t)(agora - movAte) >= 0;
     if (!fim && diretoFrente > 0 && sensorOk && dist <= aj.distPara) { fim = true; avisa("Obstaculo: parei"); nObst++; evento("Parada por obstaculo a %.0f cm", dist); }
+    if (!fim && imuGiroMede && fabsf(imuYaw - imuGiroYaw0) >= imuGiroAlvo - fminf(fabsf(imuGz) * 0.08f, 15)) fim = true;   // girou os graus (desconta o embalo)
+    if (!fim && (int32_t)(agora - imuPausaAte) < 0) fim = true;
+    if (!fim && imuInclinado && diretoFrente > 0) fim = true;
     if (fim) { movPara(); paraJa(); }
     else {
       motorDireto(diretoFrente + diretoGiro, diretoFrente - diretoGiro, diretoPct, agora, true, diretoGiro == 0);
@@ -1682,6 +1826,8 @@ void atualizaMotores(float dt, uint32_t agora) {
     else if (dist < distLentoEf) frente *= clampf((dist - distParaEf) / (distLentoEf - distParaEf), 0.2f, 1);
   }
   if (frente <= 0 || dist > distParaEf + 10) obstAtivo = false;
+  if (imuInclinado && frente > 0) frente = 0;                                  // giroscopio: inclinado demais, so de re
+  if ((int32_t)(agora - imuPausaAte) < 0) { frente = giro = 0; frenteAtual = giroAtual = 0; }   // bateu/levantou: espera
 
   // ---- rampas: Eco mais suave, Drive mais rapido ----
   float fator = aj.conducao == 0 ? 1.6f : (aj.conducao == 2 ? 0.6f : 1.0f);
@@ -1693,8 +1839,9 @@ void atualizaMotores(float dt, uint32_t agora) {
   giroAtual = aproxima(giroAtual, giro, pg * dt);
   if (frenteAtual > 0 && dist <= aj.distPara) frenteAtual = 0;   // corte imediato
 
-  motEsq = clampf(frenteAtual + giroAtual, -1, 1);
-  motDir = clampf(frenteAtual - giroAtual, -1, 1);
+  float corr = imuCorrigeReto(frenteAtual, giroAtual);                  // giroscopio: anda reto de verdade
+  motEsq = clampf(frenteAtual + giroAtual + corr, -1, 1);
+  motDir = clampf(frenteAtual - giroAtual - corr, -1, 1);
   aplicaMotores(agora);
 }
 
@@ -2551,6 +2698,7 @@ void setup() {
   ultAtividade = millis();
 
   evento("Ligou (v5). Motivo: %s", resetTxt);
+  imuCarrega(); if (imuLiga) imuInicia();
   { Preferences p; p.begin("ps3", true); padVel = constrain((int)p.getUChar("vel", padVel), 20, 100); p.end(); }
   if (rr == ESP_RST_BROWNOUT) evento("ATENCAO: reiniciou por queda de tensao");
 
@@ -2614,15 +2762,24 @@ void setup() {
     else if (server.hasArg("d")) mudaVel((int)padVel + server.arg("d").toInt());
     char b[24]; snprintf(b, sizeof(b), "{\"vel\":%d}", padVel); server.send(200, "application/json", b);
   });
+  server.on("/imu", []() {   // giroscopio: liga=0/1, zera=1 (novo chao e rumo 0), sinal=0 (reaprende o lado), bate=160 (centesimos de g), incl=30 (graus)
+    if (server.hasArg("liga")) { bool l = server.arg("liga") == "1"; if (l != imuLiga) { imuLiga = l; imuGuarda(); evento(l ? "Giroscopio ligado nos Ajustes" : "Giroscopio desligado nos Ajustes"); if (l) { imuProcura = 0; } else { imuOk = false; imuInclinado = imuLevantado = false; imuPausaAte = 0; } } }
+    if (server.hasArg("zera")) { imuRefOk = false; imuRefN = 0; imuRefSoma[0] = imuRefSoma[1] = imuRefSoma[2] = 0; imuYaw = 0; }
+    if (server.hasArg("sinal")) { imuSinalOk = false; imuSinalAcc = 0; imuGuarda(); }
+    if (server.hasArg("bate")) { imuBateG = constrain(server.arg("bate").toInt(), 80, 400) / 100.0f; imuGuarda(); }
+    if (server.hasArg("incl")) { imuInclMax = constrain(server.arg("incl").toInt(), 10, 50); imuGuarda(); }
+    server.send(200, "application/json", imuJson());
+  });
   server.on("/rs", []() {    // estado do rosto para o celular da cabeca (NAO mantem os modos automaticos vivos)
-    char b[420];
+    char b[520];
     int pl = 0, cam = 0;
 #if USA_PS3
     pl = padLigado; cam = ponteViva;
 #endif
-    snprintf(b, sizeof(b), "{\"pad\":%d,\"cam\":%d,\"pe\":%u,\"pk\":\"%s\",\"e\":%d,\"ox\":%.2f,\"ov\":%.2f,\"jk\":%d,\"jr\":%d,\"jj\":%d,\"jres\":%d,\"bat\":%d,\"mb\":%d,\"m\":%d,\"s\":%d,\"p\":%d,\"d\":%.0f,\"de\":%d,\"dd\":%d,\"vel\":%d}",
+    snprintf(b, sizeof(b), "{\"pad\":%d,\"cam\":%d,\"pe\":%u,\"pk\":\"%s\",\"e\":%d,\"ox\":%.2f,\"ov\":%.2f,\"jk\":%d,\"jr\":%d,\"jj\":%d,\"jres\":%d,\"bat\":%d,\"mb\":%d,\"m\":%d,\"s\":%d,\"p\":%d,\"d\":%.0f,\"de\":%d,\"dd\":%d,\"vel\":%d,\"im\":%d,\"iy\":%.1f,\"ii\":%.0f,\"ie\":\"%s\",\"is\":%lu}",
              pl, cam, padSeq, padEv, (int)emoAtual, olharM, olharMV, jkEst, (jkEst == 2 || jkEst == 3) ? jkRob : 0, jkJog, jkRes, batPct,
-             (int)((int32_t)(millis() - batMostraAte) < 0), (int)modo, sensorOk, parado, dist, ladoE.duty, ladoD.duty, padVel);
+             (int)((int32_t)(millis() - batMostraAte) < 0), (int)modo, sensorOk, parado, dist, ladoE.duty, ladoD.duty, padVel,
+             !imuLiga ? 0 : !imuOk ? 1 : imuUsa() ? 3 : 2, imuYaw, imuIncl, imuEv, (unsigned long)imuEvSeq);
     server.send(200, "application/json", b);
   });
   server.on("/voz", []() {   // comandos de voz do celular da cabeca: so coisas que nao saem andando
@@ -2692,6 +2849,7 @@ void loop() {
   ultLoop = agora;
 
   atualizaSensor(agora);
+  imuAtualiza(agora);
   atualizaMotores(dt, agora);
   joystickServos(dt);
   atualizaServos(dt);
