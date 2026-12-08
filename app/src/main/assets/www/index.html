@@ -172,6 +172,7 @@ body.bebe #balao,body.bebe #sCtl,body.bebe #micInd{display:none!important}
   <label><input type="checkbox" id="iImu" style="width:auto"> Giroscópio MPU-6050 no tanque (VCC 5V, GND, SDA no D21, SCL no D22; pode ficar de cabeça para baixo. Precisa da placa v5.1)</label>
   <div id="imuSt" class="wfst"></div>
   <div style="margin-top:10px"><b>Calibração do tanque</b> <button id="calIni" class="pr">Iniciar calibração</button><div class="wfst">Motores, cabeça, sensor de distância e giroscópio, um passo de cada vez. Fica salvo na placa.</div></div>
+  <label><input type="checkbox" id="iVont" style="width:auto"> Vontades próprias: quando ninguém fala com ele, explora a casa, procura as pessoas, chama para brincar e cochila sozinho</label>
   <label><input type="checkbox" id="iMexe" style="width:auto"> Mexidinhas sozinho: de vez em quando uma tremidinha ou uma sacudida de cachorrinho (reprove com a seta esquerda se não gostar)</label>
   <div style="margin-top:10px"><b>Mapa da casa</b> <button id="mapaVer" class="chip">Ver mapa</button></div>
   <canvas id="mapaCv" width="600" height="420" style="width:100%;max-width:600px;background:#111;border-radius:8px;margin-top:6px"></canvas>
@@ -232,6 +233,7 @@ body.bebe #balao,body.bebe #sCtl,body.bebe #micInd{display:none!important}
 <script src="estatua.js"></script>
 <script src="musica.js"></script>
 <script src="calibra.js"></script>
+<script src="vontades.js"></script>
 <script src="tuya.js"></script>
 <script src="bebe.js"></script>
 <script src="aprende.js"></script>

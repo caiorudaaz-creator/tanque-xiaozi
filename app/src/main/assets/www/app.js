@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.27.0';
+const VERSAO = '1.28.0';
 const OTA_PADRAO = 'https://api.tenclass.net/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -65,6 +65,7 @@ if ((cfg.calmoV2 | 0) < 1) { cfg.calmoV2 = 1; cfg.giroInv = false; cfg.puxaConve
 if ((cfg.calmoV2 | 0) < 2) { cfg.calmoV2 = 2; cfg.camLiga = true; }
 if (!cfg.vozLimpa127) { cfg.vozLimpa127 = true; setTimeout(() => { try { NV.vozEsquece && NV.vozEsquece(); } catch (e) { } }, 3000); }   // 1.27: vozes antigas podiam ter outra frase gravada
 cfg.camLiga = true;   // 1.27: a camera fica sempre ligada (ve o tempo todo; so comenta as vezes)   // 1.21: camera sempre ligada (analisa tudo no celular)   // 1.20: o giro 'corrigido sozinho' podia ficar invertido (girava sem parar); quieto por padrao
+if (!cfg.cab128) { cfg.cab128 = true; cfg.camCabeca = true; cfg.seguirDinamico = true; }   // 1.28: cabeca sempre ativa no seguir (pescoco centraliza o alvo) e seguir dinamico
 if (cfg.olhosV !== 2) { cfg.olhosV = 2; cfg.curiosidade = 80; cfg.alcance = 80; cfg.coresEmo = false; cfg.olhoCor = cfg.olhoCor || '#38BDF8'; }
 window.cfg = cfg;
 function salvaCfg() { localStorage.setItem('cfg', JSON.stringify(cfg)); }
@@ -1363,6 +1364,17 @@ function anda(x, y, ms) {   // segura o joystick por um tempo (a placa para sozi
   vai(); andandoT = setInterval(vai, 150);
 }
 window.FRASES_JOGOS = (window.FRASES_JOGOS || []).concat(['Não preciso! O giroscópio já mede meus giros.', 'Vou dar uma volta inteira!', 'Vou dar meia volta!']);
+// "segue a bola", "vai atrás do gato": acha a coisa (classes que a camera conhece) dita depois do verbo
+function objetoDaFala(t) {
+  if (!window.visao || !visao.nomeEn) return null;
+  const m = String(t).toLowerCase().match(/\b(segue|siga|seguir|persegue|persiga|vai atr[aá]s|v[aá] atr[aá]s|corre atr[aá]s|acompanha)\b\s+(?:d[oa]s?\s+|[oa]s?\s+|uma?\s+|minha\s+|meu\s+)?([a-zà-ú\- ]{3,30}?)[\s,.!?]*$/);
+  if (!m || /^(eu|mim|me|ele|ela|voc[eê]|isso|isto|esse|este|essa|esta|objeto|brinquedo|a[ií])\b/.test(m[2])) return null;
+  const en = visao.nomeEn(m[2]);
+  return en && en !== 'person' ? en : null;
+}
+function oNome(en) { const p = (visao.PT && visao.PT[en]) || en; return (/[aã]$|^(televisão|tv)$/.test(p.split(' ')[0]) && !/^(sofá|ônibus)$/.test(p) ? 'a ' : 'o ') + p; }
+function doNome(en) { return 'd' + oNome(en); }
+function noNome(en) { return 'n' + oNome(en); }
 const FALAS = {   // varias formas de anunciar a mesma coisa (nao repete a ultima)
   seguir: ['Tá bom! Vou seguir isso!', 'Deixa comigo, vou atrás disso!', 'Vou seguir, olha só!'],
   segueVoce: ['Vou atrás de você!', 'Pode ir que eu vou junto!', 'Tô te seguindo!'],
@@ -1399,6 +1411,7 @@ const CMD_VOZ = [
   ...CMD_MUSICA.map(([re, f, k]) => [re, t => { if (window.musica) f(t); }, k]),
   [/^\s*(para|pare)[\s,.!]*$|\b(pare|chega|stop|para tudo|para agora|para com isso|fica parad[oa]|parado)\b|^\s*(para|pare)\b(?!\s+(a\s+|o\s+)?(frente|tr[aá]s|direita|esquerda|o lado|c[aá]|l[aá]|mim|voc[eê]|que))/, () => { pararTudo('voz'); falaX('Parei!', { balao: false }); }, 'parar'],
   [/\b(segue|siga|seguir|persegue)\b.*\b(esse|este|essa|esta|isso|isto|objeto|brinquedo)\b/, () => { if (!window.visao) return; assumeMovimento('seguir'); reage('curioso', 1500, false); falaEFaz(fala('seguir'), () => visao.segueEste().then(r => { atualizaBotoesCam(); log(r); })); }, 'tanque'],
+  [{ test: t => !!objetoDaFala(t) }, t => { const en = objetoDaFala(t); assumeMovimento('seguir'); reage('curioso', 1500, false); falaEFaz(variada('segObj', ['Vou atrás ' + doNome(en) + '!', 'Deixa comigo, vou seguir ' + oNome(en) + '!', 'Tô de olho ' + noNome(en) + '!']), () => visao.segue(en).then(() => { atualizaBotoesCam(); log('seguindo ' + en); }).catch(e => balao(String(e.message || e)))); }, 'tanque'],
   [/^\s*(segue|siga|seguir|segue a[ií]|pode seguir|come[cç]a a seguir)[\s,.!]*$/, () => { if (!window.visao) return; assumeMovimento('seguir'); const gente = visao.rostos.length || (Date.now() - (visao.ultObjetos || 0) < 2000 && (visao.corpos || []).length); reage('curioso', 1500, false); falaEFaz(fala(gente ? 'segueVoce' : 'seguir'), () => (gente ? visao.segue() : visao.segueEste()).then(() => atualizaBotoesCam())); }, 'tanque'],
   [/\b(me segue|me siga|segue eu|siga-me|me acompanha)\b/, () => { if (!window.visao) return; assumeMovimento('seguir'); reage('feliz', 1500, false); falaEFaz(fala('segueVoce'), () => visao.segue().then(atualizaBotoesCam)); }, 'tanque'],
   [/\bvem (aqui|cá|ca)(?=$|[\s,.!?])|\bvenha\b/, () => { assumeMovimento('seguir'); falaEFaz(fala('vem'), () => { if (window.visao) { visao.segue().then(() => setTimeout(() => visao.seguindo && !visao.segueObj && visao.para(), 15000)); atualizaBotoesCam && atualizaBotoesCam(); } else anda(0, 50, 1500); }); }, 'tanque'],
@@ -1599,7 +1612,7 @@ window.addEventListener('visao-pronta', () => { if (cfg.camLiga) visao.liga().th
 setInterval(() => { if (cfg.camLiga && window.visao && !visao.ligada && !visao.ligando) visao.liga().then(atualizaBotoesCam); }, 8000);   // camera sempre ligada
 function abreAjustes() {
   $('iTq').value = cfg.tq; $('iOta').value = cfg.ota; $('iWake').value = cfg.wake; $('iCont').checked = cfg.cont;
-  $('iDist').value = cfg.distMin; $('iVel').value = cfg.velSegue; $('iInv').checked = cfg.camInv; $('iCab').checked = cfg.camCabeca; $('iBoca').checked = cfg.boca; $('iAuto').checked = cfg.autoConecta; $('iSempre').checked = cfg.sempreOuve; $('iFiltro').checked = cfg.filtroRuido; $('iBipe').checked = cfg.bipe; $('iAcha').checked = cfg.achaTq; $('iVozN').checked = cfg.vozNativa; $('iEco').checked = cfg.eco; $('iObj').checked = cfg.objetos; $('iPes').checked = cfg.pessoas; $('iPuxa').checked = cfg.puxaConversa; $('iGiroInv').checked = !!cfg.giroInv; $('iMexe').checked = cfg.mexidinhas !== false; listaPessoas();
+  $('iDist').value = cfg.distMin; $('iVel').value = cfg.velSegue; $('iInv').checked = cfg.camInv; $('iCab').checked = cfg.camCabeca; $('iBoca').checked = cfg.boca; $('iAuto').checked = cfg.autoConecta; $('iSempre').checked = cfg.sempreOuve; $('iFiltro').checked = cfg.filtroRuido; $('iBipe').checked = cfg.bipe; $('iAcha').checked = cfg.achaTq; $('iVozN').checked = cfg.vozNativa; $('iEco').checked = cfg.eco; $('iObj').checked = cfg.objetos; $('iPes').checked = cfg.pessoas; $('iPuxa').checked = cfg.puxaConversa; $('iGiroInv').checked = !!cfg.giroInv; $('iMexe').checked = cfg.mexidinhas !== false; $('iVont').checked = cfg.vontades !== false; listaPessoas();
   $('iAuton').checked = cfg.autonomo; $('iCar').value = cfg.carenteMin; $('vCar').textContent = cfg.carenteMin + ' min'; $('iRot').checked = cfg.rotina;
   $('iDorme').value = hhmm(cfg.horaDormir); $('iAcorda').value = hhmm(cfg.horaAcordar); $('iCidade').value = cfg.cidade || ''; $('iDesp').checked = cfg.despertar !== false;
   $('iCam2').checked = cfg.caminha; $('iCorC').value = cfg.corCaminha; $('iBatC').value = cfg.batCaminha; $('vBatC').textContent = cfg.batCaminha + '%';
@@ -1621,7 +1634,7 @@ $('cfgOk').onclick = () => {
   if (ota !== cfg.ota) { wsUrl = ''; }
   cfg.tq = $('iTq').value.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '') || '192.168.4.1';
   cfg.ota = ota; cfg.wake = $('iWake').value.trim(); cfg.cont = $('iCont').checked;
-  cfg.distMin = +$('iDist').value; cfg.velSegue = +$('iVel').value; cfg.camInv = $('iInv').checked; cfg.camCabeca = $('iCab').checked; cfg.boca = $('iBoca').checked; cfg.autoConecta = $('iAuto').checked; cfg.sempreOuve = $('iSempre').checked; cfg.bipe = $('iBipe').checked; cfg.achaTq = $('iAcha').checked; cfg.objetos = $('iObj').checked; cfg.pessoas = $('iPes').checked; cfg.puxaConversa = $('iPuxa').checked; cfg.giroInv = $('iGiroInv').checked; cfg.mexidinhas = $('iMexe').checked;
+  cfg.distMin = +$('iDist').value; cfg.velSegue = +$('iVel').value; cfg.camInv = $('iInv').checked; cfg.camCabeca = $('iCab').checked; cfg.boca = $('iBoca').checked; cfg.autoConecta = $('iAuto').checked; cfg.sempreOuve = $('iSempre').checked; cfg.bipe = $('iBipe').checked; cfg.achaTq = $('iAcha').checked; cfg.objetos = $('iObj').checked; cfg.pessoas = $('iPes').checked; cfg.puxaConversa = $('iPuxa').checked; cfg.giroInv = $('iGiroInv').checked; cfg.mexidinhas = $('iMexe').checked; cfg.vontades = $('iVont').checked;
   cfg.autonomo = $('iAuton').checked; cfg.carenteMin = +$('iCar').value; cfg.rotina = $('iRot').checked;
   cfg.caminha = $('iCam2').checked; cfg.corCaminha = $('iCorC').value; cfg.batCaminha = +$('iBatC').value;
   leBebeCfg();

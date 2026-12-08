@@ -121,6 +121,13 @@ Legenda: ✅ feito · 🚧 fazendo · ⏳ na fila
   - Memória própria no celular: guarda o que mandam lembrar ("lembra que..."), tudo o que falam para ele e os objetos que a câmera vê em cada cômodo. A IA consulta pela ferramenta self.memoria ("onde está a bola?").
   - Tuya: apelidos ("liga a árvore" = Árvore de Natal) ficam guardados; se tiver dois parecidos ("liga a luz"), pergunta qual e lembra a resposta.
 
+- Bichinho autônomo + seguir dinâmico ✅ 1.28.0 (só app)
+  - Vontades: curiosidade, companhia, brincar e descanso sobem com o tempo. Quando está à toa (sem conversa há 25 s, sem atividade), a mais forte vira ação: explora o cômodo menos visitado e conta novidades que viu, procura pessoas onde as viu por último, convida para brincar ou tira um cochilo. Desliga em Ajustes.
+  - Seguir pessoa pelas partes do corpo (cabeça, ombros, braços, mãos, quadril, pernas, pés), sem precisar do rosto. Vendo só pernas/pés, anda devagar e levanta a cabeça.
+  - Seguir dinâmico: curva contínua proporcional ao quanto o alvo saiu do meio, velocidade proporcional à distância, anda em arco, rampa suave.
+  - Seguir objetos: "segue a bola", "vai atrás do gato", "segue o ursinho" (coisas que a câmera conhece). Distância pelo tamanho na imagem (recua se chegar perto demais); sumiu, procura para o lado em que foi e depois dá uma volta.
+  - Centralizar o alvo: as esteiras viram para os lados e o rosto (servo) sobe e desce, sempre dentro dos limites calibrados. Fica sempre ativo no seguir.
+
 - Revisão geral: fala antes de fazer, calibração completa ✅ 1.27.0 + placa v5.3
   - Placa: giros e sacudidas pedidos não são mais cortados pelo "homem-morto" de 0,6 s (era por isso que a volta de 360° não fechava). Com o giroscópio, o giro mira uma velocidade (mais devagar perto do fim) e ajusta a força sozinho. Com a velocidade calibrada, a força de cada esteira sai da tabela medida (cm/s de verdade), sempre por PWM, entre a força mínima e o máximo.
   - Fala antes, faz depois: comando de voz anuncia (frases variadas, sem repetir a última) e só começa quando a fala termina. Nas ferramentas da IA que mexem o corpo ou começam brincadeira, a IA fala primeiro e a ação começa quando ela termina. "Para" cancela o que ia começar. Quando o app cuida do comando, a resposta duplicada da IA é cortada.

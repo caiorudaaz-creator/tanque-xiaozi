@@ -59,7 +59,7 @@ function humor() {
   if (sozinho > cfg.carenteMin) {
     pet.alegria = lim(pet.alegria - 0.3);
     if (!A.carente) { A.carente = true; log('ficou carente'); }
-    if (agora - ultAcao > (cfg.puxaConversa ? 90000 : 600000)) {   // quieto: so de vez em quando, sem som e sem chamar para brincar
+    if (cfg.vontades === false && agora - ultAcao > (cfg.puxaConversa ? 90000 : 600000)) {   // (com o cerebro de vontades, quem chama e a vontade de companhia) quieto: so de vez em quando, sem som e sem chamar para brincar
       ultAcao = agora;
       reage('triste', 2000);
       if (cfg.puxaConversa) { som('triste'); balao(sorteia(['Cadê todo mundo? 🥺', 'Tô sozinho…', 'Alguém quer brincar?', 'Ei! Tem alguém aí?']), 3000); }
@@ -69,7 +69,7 @@ function humor() {
     return;
   }
   // com alguem por perto e animado: convida para brincar
-  if (vendoAlguem() && !conversando() && !A.modo && pet.alegria > 40 && pet.energia > 30 && agora - ultConvite > 8 * 60000 && agora - ultConversa > 3 * 60000 && estado === 'ouvindo') {
+  if (cfg.vontades === false && vendoAlguem() && !conversando() && !A.modo && pet.alegria > 40 && pet.energia > 30 && agora - ultConvite > 8 * 60000 && agora - ultConversa > 3 * 60000 && estado === 'ouvindo') {
     const h = agoraH(), p = window.sugereAtividade && sugereAtividade(h >= 19 && h < cfg.horaDormir);   // sugestoes do menu (inclusive a baba a noite)
     if (p) { ultConvite = agora; reage('feliz', 1800); puxaConversa(p); return; }
   }
