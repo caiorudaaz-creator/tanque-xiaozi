@@ -1139,6 +1139,19 @@ float imuBateG = 1.6f, imuInclMax = 30;      // limites (mudam por /imu?bate=160
 bool imuRetoTrava = false; float imuRetoYaw = 0;
 bool imuGiroMede = false; float imuGiroAlvo = 0, imuGiroYaw0 = 0;
 uint32_t imuTravIni = 0;
+// interacoes (pego no colo, de lado, sacudido, batidinha, tonto, queda, subida)
+extern uint32_t ultAtividade;
+void olha(float x, float v, uint32_t ms);
+uint8_t imuEixo = 0;                          // qual eixo do sensor aponta para a FRENTE: 0 = +X (montagem do Caior), 1 = -X, 2 = +Y, 3 = -Y
+int8_t imuPostura = 0, imuPosturaNova = 0; uint32_t imuPosturaDesde = 0;   // 0 em pe, 1 deitado na esquerda, 2 na direita, 3 nariz para baixo, 4 nariz para cima, 5 de cabeca para baixo
+bool imuPego = false; uint32_t imuMexeDesde = 0, imuCalmoDesde = 0, imuMotorParouEm = 0;
+float imuSacode = 0; uint32_t imuSacodeEm = 0;
+uint8_t imuToques = 0; uint32_t imuToque1 = 0, imuToqueUlt = 0, imuToqueQuieto = 0;
+float imuGiroJanela = 0; uint32_t imuTontoEm = 0;
+uint32_t imuQuedaIni = 0, imuQuedaEm = 0, imuTrancoEm = 0, imuSubidaEm = 0;
+int8_t imuEmoE = -1; uint32_t imuEmoAte = 0;
+float imuCf = 0, imuCl = 0, imuCu = 1;           // gravidade nos eixos do robo (frente, esquerda, cima)
+void imuEmo(int e, uint32_t ms) { imuEmoE = e; imuEmoAte = millis() + ms; }
 bool imuNoPinoBateria() { return imuLiga && (imuSda == PINO_BATERIA || imuScl == PINO_BATERIA); }
 bool imuUsa() { return imuLiga && imuOk && imuSinalOk && imuRefOk && imuBiasN >= 100; }
 
@@ -1188,14 +1201,80 @@ void imuCarrega() {
   imuLiga = p.getBool("liga", false); imuSinal = p.getChar("sinal", 0); imuSinalOk = imuSinal != 0; if (!imuSinalOk) imuSinal = 1;
   imuBateG = p.getUShort("bate", 160) / 100.0f; imuInclMax = p.getUChar("incl", 30);
   imuSda = p.getUChar("sda", 21); imuScl = p.getUChar("scl", 22);
+  imuEixo = p.getUChar("eixo", 0) & 3;
+  if (p.getBytesLength("ref") == sizeof(imuRef)) { p.getBytes("ref", imuRef, sizeof(imuRef)); imuRefOk = true; }   // o "chao" fica gravado
   if (!imuPinoOk(imuSda) || !imuPinoOk(imuScl) || imuSda == imuScl) { imuSda = 21; imuScl = 22; }
   p.end();
 }
 void imuGuarda() {
   Preferences p; p.begin("imu", false);
   p.putBool("liga", imuLiga); p.putChar("sinal", imuSinalOk ? imuSinal : 0); p.putUShort("bate", (uint16_t)lroundf(imuBateG * 100)); p.putUChar("incl", (uint8_t)imuInclMax);
-  p.putUChar("sda", imuSda); p.putUChar("scl", imuScl);
+  p.putUChar("sda", imuSda); p.putUChar("scl", imuScl); p.putUChar("eixo", imuEixo);
+  if (imuRefOk) p.putBytes("ref", imuRef, sizeof(imuRef)); else p.remove("ref");
   p.end();
+}
+
+void imuInteracoes(uint32_t agora, const float* gv, float salto, float g, bool motoresParados, float dt) {
+  // eixos do robo no sensor: cima = chao gravado; frente = eixo escolhido (tirada a parte vertical); esquerda = cima x frente
+  float f[3] = {0, 0, 0}; f[imuEixo < 2 ? 0 : 1] = (imuEixo & 1) ? -1 : 1;
+  float u0 = f[0] * imuRef[0] + f[1] * imuRef[1] + f[2] * imuRef[2];
+  for (int i = 0; i < 3; i++) f[i] -= u0 * imuRef[i];
+  float nf = sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]); if (nf < 0.3f) return;   // eixo escolhido esta na vertical: configuracao errada
+  for (int i = 0; i < 3; i++) f[i] /= nf;
+  float l[3] = {imuRef[1] * f[2] - imuRef[2] * f[1], imuRef[2] * f[0] - imuRef[0] * f[2], imuRef[0] * f[1] - imuRef[1] * f[0]};
+  float na = fmaxf(sqrtf(imuA[0] * imuA[0] + imuA[1] * imuA[1] + imuA[2] * imuA[2]), 0.01f);
+  imuCu = (imuA[0] * imuRef[0] + imuA[1] * imuRef[1] + imuA[2] * imuRef[2]) / na;
+  imuCf = (imuA[0] * f[0] + imuA[1] * f[1] + imuA[2] * f[2]) / na;     // + = nariz para cima
+  imuCl = (imuA[0] * l[0] + imuA[1] * l[1] + imuA[2] * l[2]) / na;     // + = lado direito para baixo (a esquerda subiu)
+  float gm = sqrtf(gv[0] * gv[0] + gv[1] * gv[1] + gv[2] * gv[2]);     // giro total (qualquer eixo)
+  if (!motoresParados) imuMotorParouEm = agora;
+  bool assentado = motoresParados && agora - imuMotorParouEm > 800;
+  // ---- postura: de lado, nariz para cima/baixo, de cabeca para baixo (estavel por 0,4 s) ----
+  int8_t pn = imuCu < -0.6f ? 5 : imuCl < -0.7f ? 2 : imuCl > 0.7f ? 1 : imuCf < -0.7f ? 3 : imuCf > 0.7f ? 4 : imuCu > 0.85f ? 0 : imuPostura;
+  if (fabsf(g - 1) > 0.3f) pn = imuPostura;                            // sendo chacoalhado: nao decide
+  if (pn != imuPosturaNova) { imuPosturaNova = pn; imuPosturaDesde = agora; }
+  if (imuPosturaNova != imuPostura && agora - imuPosturaDesde > 400) {
+    imuPostura = imuPosturaNova;
+    static const char* EV[] = {"emPe", "deLadoEsq", "deLadoDir", "narizBaixo", "narizCima", "cabecaBaixo"};
+    static const char* TX[] = {"De pe de novo", "Deitado do lado esquerdo", "Deitado do lado direito", "De nariz para baixo", "De nariz para cima", "De cabeca para baixo"};
+    imuEvento(EV[imuPostura], TX[imuPostura], agora);
+    if (imuPostura) imuEmo(ASSUSTADO, 4000); else imuEmo(FELIZ, 2500);
+  }
+  // ---- pego no colo: motores parados e o tanque mexendo (giro ou aceleracao) por 0,4 s; solto: quieto e em pe por 1,5 s ----
+  bool mexe = assentado && (gm > 25 || fabsf(g - 1) > 0.12f);
+  if (mexe) { if (!imuMexeDesde) imuMexeDesde = agora; } else if (imuMexeDesde && agora - imuMexeDesde < 400) imuMexeDesde = 0;
+  bool calmo = gm < 5 && fabsf(g - 1) < 0.05f && imuPostura == 0;
+  if (calmo) { if (!imuCalmoDesde) imuCalmoDesde = agora; } else imuCalmoDesde = 0;
+  if (!imuPego && imuMexeDesde && agora - imuMexeDesde > 400) { imuPego = true; imuEvento("pego", "Me pegaram no colo", agora); imuEmo(SURPRESA, 2000); ultAtividade = agora; }
+  if (imuPego && imuCalmoDesde && agora - imuCalmoDesde > 1500) { imuPego = false; imuMexeDesde = 0; imuEvento("solto", "De volta ao chao", agora); imuEmo(FELIZ, 2500); }
+  if (imuPego && (int32_t)(agora - imuEmoAte) >= 0) imuEmo(AMOR, 600);   // no colo: olhos de coracao
+  // olhos de "nivel de bolha": no colo ou inclinado, os olhos rolam para o lado que esta mais baixo
+  if (imuPego || imuPostura) olha(clampf(-imuCl * 1.6f, -1, 1), clampf(-imuCf * 1.6f, -1, 1), 150);
+  // ---- sacudido: muita aceleracao trocando de lado em pouco tempo ----
+  imuSacode = imuSacode * 0.97f + salto;
+  if (imuSacode > 9 && (motoresParados || imuPego) && agora - imuSacodeEm > 4000) { imuSacodeEm = agora; imuEvento("sacudido", "Me sacudiram!", agora); imuEmo(BRAVO, 5000); }
+  // ---- queda livre e tranco ----
+  if (g < 0.35f) { if (!imuQuedaIni) imuQuedaIni = agora; else if (agora - imuQuedaIni > 60 && agora - imuQuedaEm > 3000) { imuQuedaEm = agora; paraJa(); movPara(); imuEvento("queda", "Estou caindo!", agora); imuEmo(ASSUSTADO, 4000); } }
+  else imuQuedaIni = 0;
+  bool calmoAntes = imuSacode - salto < 1.5f;
+  if (assentado && !imuPego && salto > 1.8f && agora - imuTrancoEm > 3000 && agora - imuSacodeEm > 2000) { imuTrancoEm = agora; imuEvento("tranco", "Levei um tranco!", agora); imuEmo(ASSUSTADO, 3000); }
+  // ---- batidinha (toque): pico pequeno com o tanque parado e quieto; 2 seguidas = toque duplo ----
+  bool pescocoParado = fabsf(cabAtual - cabAlvo) < 0.5f;               // o servo da cabeca mexendo tambem chacoalha um pouco
+  if (assentado && !imuPego && !imuPostura && pescocoParado && fabsf(g - 1) < 0.08f && gm < 6) { if (!imuToqueQuieto) imuToqueQuieto = agora; }
+  else if (!imuToques && salto <= 0.2f) imuToqueQuieto = 0;
+  bool podeToque = imuToques ? (agora - imuToqueUlt < 450) : (imuToqueQuieto && agora - imuToqueQuieto > 500);
+  if (podeToque && assentado && pescocoParado && !imuPego && salto > 0.2f && salto < 1.8f && calmoAntes && agora - imuToqueUlt > 150) {
+    imuToqueUlt = agora; if (!imuToques) imuToque1 = agora; imuToques++; ultAtividade = agora;
+  }
+  if (imuToques && agora - imuToqueUlt > 450) {   // acabou a sequencia de batidinhas
+    imuEvento(imuToques >= 2 ? "toque2" : "toque", imuToques >= 2 ? "Batidinhas: oi oi!" : "Batidinha: oi!", agora);
+    imuEmo(imuToques >= 2 ? RINDO : FELIZ, 2500); imuToques = 0;
+  }
+  // ---- tonto: girou mais de 2 voltas em poucos segundos ----
+  imuGiroJanela = imuGiroJanela * expf(-dt / 4.0f) + fabsf(gv[0] * imuRef[0] + gv[1] * imuRef[1] + gv[2] * imuRef[2]) * dt;
+  if (imuGiroJanela > 540 && agora - imuTontoEm > 8000) { imuTontoEm = agora; imuGiroJanela = 0; imuEvento("tonto", "Fiquei tonto de tanto girar", agora); imuEmo(SURPRESA, 3000); }
+  // ---- subida: andando para frente com o nariz para cima (mais de 15 graus) ----
+  if (!motoresParados && frenteAtual > 0.1f && imuCf > 0.26f && imuCf < 0.7f && agora - imuSubidaEm > 30000) { imuSubidaEm = agora; imuEvento("subida", "Que subida!", agora); imuEmo(CANSADO, 2500); }
 }
 
 void imuAtualiza(uint32_t agora) {
@@ -1223,7 +1302,7 @@ void imuAtualiza(uint32_t agora) {
   // "chao" de referencia: a gravidade parado logo que o sensor e achado (o sensor pode estar torto no chassi)
   if (!imuRefOk && quieto) {
     for (int i = 0; i < 3; i++) imuRefSoma[i] += a[i];
-    if (++imuRefN >= 150) { float n = 0; for (int i = 0; i < 3; i++) n += imuRefSoma[i] * imuRefSoma[i]; n = sqrtf(n); for (int i = 0; i < 3; i++) imuRef[i] = imuRefSoma[i] / n; imuRefOk = true; imuBiasN = 0; imuBias = 0; evento("Giroscopio: chao de referencia gravado"); }
+    if (++imuRefN >= 150) { float n = 0; for (int i = 0; i < 3; i++) n += imuRefSoma[i] * imuRefSoma[i]; n = sqrtf(n); for (int i = 0; i < 3; i++) imuRef[i] = imuRefSoma[i] / n; imuRefOk = true; imuBiasN = 0; imuBias = 0; imuGuarda(); evento("Giroscopio: chao de referencia gravado"); }
   }
   float taxa = gz - imuBias;
   if (imuRefOk) {   // inclinacao: angulo entre a gravidade agora e o chao de referencia
@@ -1238,15 +1317,16 @@ void imuAtualiza(uint32_t agora) {
   }
   imuGz = taxa * imuSinal;                                          // + = virando para o lado do giro positivo da placa
   if (fabsf(imuGz) > 0.6f || !motoresParados) imuYaw += imuGz * dt;
-  if (imuBiasN < 100 || !imuSinalOk || !imuRefOk) return;
+  if (imuBiasN < 100 || !imuRefOk) return;
+  imuInteracoes(agora, gv, salto, g, motoresParados, dt);
   // ---- protecoes ----
   bool andando = !motoresParados;
   if (andando && salto > imuBateG && (frenteAtual > 0.1f || frenteAtual < -0.1f || (diretoAtivo && diretoFrente))) {
     paraJa(); movPara(); if (modo != MANUAL) paraModo("Bati em algo"); imuPausaAte = agora + 1200;
     nObst++; imuEvento("bateu", "Bati em algo: parei", agora);
   }
-  bool lev = imuRefOk && (imuIncl > 55 || imuG < 0.45f);
-  if (lev && !imuLevantado) { paraJa(); movPara(); if (modo != MANUAL) paraModo("Me levantaram"); imuEvento("levantado", "Me levantaram: motores parados", agora); }
+  bool lev = imuIncl > 55 || imuG < 0.45f || imuPego || imuPostura != 0;
+  if (lev && !imuLevantado) { paraJa(); movPara(); if (modo != MANUAL) paraModo("Me levantaram"); evento("Giroscopio: fora do chao, motores parados"); }
   imuLevantado = lev;
   if (imuLevantado) imuPausaAte = agora + 800;
   bool incl = imuRefOk && !lev && imuIncl > imuInclMax;
@@ -1989,6 +2069,7 @@ void decideEmocao(uint32_t agora) {
   if (andando || modo != MANUAL || cal.tipo) ultAtividade = agora;
   Emocao e;
   if (jkEst) e = emoJokenpo();
+  else if (imuLiga && imuOk && imuEmoE >= 0 && (int32_t)(agora - imuEmoAte) < 0) e = (Emocao)imuEmoE;   // giroscopio: colo, sacudido, batidinha...
   else if ((int32_t)(agora - emoPedidaAte) < 0) e = emoPedida;           // escolhida no celular
   else if (parado) e = BRAVO;
   else if (!sensorOk) e = TRISTE;
@@ -2792,7 +2873,8 @@ void setup() {
       if (imuPinoOk(a) && imuPinoOk(c) && a != c) { imuSda = a; imuScl = c; imuGuarda(); imuOk = false; imuProcura = 0; evento("Giroscopio: pinos SDA D%d, SCL D%d", a, c); }
       else avisa("Pinos do giroscopio invalidos");
     }
-    if (server.hasArg("zera")) { imuRefOk = false; imuRefN = 0; imuRefSoma[0] = imuRefSoma[1] = imuRefSoma[2] = 0; imuYaw = 0; }
+    if (server.hasArg("zera")) { imuRefOk = false; imuRefN = 0; imuRefSoma[0] = imuRefSoma[1] = imuRefSoma[2] = 0; imuYaw = 0; imuGuarda(); }
+    if (server.hasArg("eixo")) { imuEixo = server.arg("eixo").toInt() & 3; imuGuarda(); }
     if (server.hasArg("sinal")) { imuSinalOk = false; imuSinalAcc = 0; imuGuarda(); }
     if (server.hasArg("bate")) { imuBateG = constrain(server.arg("bate").toInt(), 80, 400) / 100.0f; imuGuarda(); }
     if (server.hasArg("incl")) { imuInclMax = constrain(server.arg("incl").toInt(), 10, 50); imuGuarda(); }
@@ -2804,10 +2886,10 @@ void setup() {
 #if USA_PS3
     pl = padLigado; cam = ponteViva;
 #endif
-    snprintf(b, sizeof(b), "{\"pad\":%d,\"cam\":%d,\"pe\":%u,\"pk\":\"%s\",\"e\":%d,\"ox\":%.2f,\"ov\":%.2f,\"jk\":%d,\"jr\":%d,\"jj\":%d,\"jres\":%d,\"bat\":%d,\"mb\":%d,\"m\":%d,\"s\":%d,\"p\":%d,\"d\":%.0f,\"de\":%d,\"dd\":%d,\"vel\":%d,\"im\":%d,\"iy\":%.1f,\"ii\":%.0f,\"ie\":\"%s\",\"is\":%lu}",
+    snprintf(b, sizeof(b), "{\"pad\":%d,\"cam\":%d,\"pe\":%u,\"pk\":\"%s\",\"e\":%d,\"ox\":%.2f,\"ov\":%.2f,\"jk\":%d,\"jr\":%d,\"jj\":%d,\"jres\":%d,\"bat\":%d,\"mb\":%d,\"m\":%d,\"s\":%d,\"p\":%d,\"d\":%.0f,\"de\":%d,\"dd\":%d,\"vel\":%d,\"im\":%d,\"iy\":%.1f,\"ii\":%.0f,\"ie\":\"%s\",\"is\":%lu,\"ip\":%d,\"ih\":%d}",
              pl, cam, padSeq, padEv, (int)emoAtual, olharM, olharMV, jkEst, (jkEst == 2 || jkEst == 3) ? jkRob : 0, jkJog, jkRes, batPct,
              (int)((int32_t)(millis() - batMostraAte) < 0), (int)modo, sensorOk, parado, dist, ladoE.duty, ladoD.duty, padVel,
-             !imuLiga ? 0 : !imuOk ? 1 : imuUsa() ? 3 : 2, imuYaw, imuIncl, imuEv, (unsigned long)imuEvSeq);
+             !imuLiga ? 0 : !imuOk ? 1 : imuUsa() ? 3 : 2, imuYaw, imuIncl, imuEv, (unsigned long)imuEvSeq, imuLiga && imuOk ? imuPostura : 0, imuLiga && imuOk && imuPego);
     server.send(200, "application/json", b);
   });
   server.on("/voz", []() {   // comandos de voz do celular da cabeca: so coisas que nao saem andando
