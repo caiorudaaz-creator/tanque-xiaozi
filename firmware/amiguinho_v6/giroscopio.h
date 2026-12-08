@@ -90,7 +90,8 @@ void imuAtualiza(uint32_t agora, bool motoresLigados) {
     float k = imu.nZero < 200 ? 0.05f : 0.002f;
     for (int i = 0; i < 3; i++) imu.zero[i] += imu.g[i] * k;
     imu.nZero++;
-    if (imu.inclinacao < 12 || imu.nZero < 200) { for (int i = 0; i < 3; i++) imu.cima[i] += (imu.a[i] / ga - imu.cima[i]) * 0.02f; float n = tamanho(imu.cima); for (int i = 0; i < 3; i++) imu.cima[i] /= n; }
+    if (!imu.pronto) { for (int i = 0; i < 3; i++) imu.cima[i] = imu.a[i] / ga; }   // comeco: o "para cima" e a gravidade de agora
+    else if (imu.inclinacao < 12) { for (int i = 0; i < 3; i++) imu.cima[i] += (imu.a[i] / ga - imu.cima[i]) * 0.01f; float n = tamanho(imu.cima); for (int i = 0; i < 3; i++) imu.cima[i] /= n; }
     if (!imu.pronto && imu.nZero >= 200) { imu.pronto = true; evento("info", "giroscopio pronto"); }
   }
   // giro em volta do eixo vertical (+ = direita)
@@ -98,7 +99,7 @@ void imuAtualiza(uint32_t agora, bool motoresLigados) {
   if (imu.pronto && (fabsf(imu.taxa) > 0.4f || motoresLigados)) imu.rumo += imu.taxa * dt;
   // inclinacao e "me pegaram"
   imu.inclinacao = acosf(limita(produto(imu.a, imu.cima) / ga, -1, 1)) * 57.2958f;
-  bool fora = imu.inclinacao > 35 || (!motoresLigados && (ga < 0.7f || ga > 1.4f));
+  bool fora = imu.pronto && (imu.inclinacao > 35 || (!motoresLigados && (ga < 0.7f || ga > 1.4f)));
   if (fora) { if (!imu.inclDesde) imu.inclDesde = agora; } else imu.inclDesde = 0;
   bool pego = imu.inclDesde && agora - imu.inclDesde > 250;
   if (pego != imu.pego) { imu.pego = pego; evento(pego ? "imu:pego" : "imu:chao", pego ? "fora do chao" : "de volta no chao"); }

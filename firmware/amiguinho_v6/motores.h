@@ -29,9 +29,10 @@ float pctDaFracao(float f, uint8_t forcaMin) {
   if (f <= 0) return 0;
   float mn = forcaMin, mx = aj.velMax;
   const uint16_t* c = aj.cmsVel;
-  if (c[3] > 0 && c[0] > 0) {
-    const float pcts[5] = {mn, 25, 50, 75, 100};
-    const float cms[5] = {0, (float)c[0], (float)c[1], (float)c[2], (float)c[3]};
+  if (c[3] > 0) {                                  // tabela medida (abaixo da forca minima a esteira nao anda: 0 cm/s)
+    float pcts[5] = {mn, 25, 50, 75, 100};
+    float cms[5] = {0, (float)c[0], (float)c[1], (float)c[2], (float)c[3]};
+    for (int i = 1; i < 5; i++) { if (pcts[i] < mn) { pcts[i] = mn; cms[i] = 0; } if (cms[i] < cms[i - 1]) cms[i] = cms[i - 1]; }
     float alvo = f * cms[4] * (mx / 100.0f);
     for (int i = 1; i < 5; i++) {
       if (alvo <= cms[i] || i == 4) {

@@ -103,7 +103,7 @@ bool rodaGira(uint32_t agora, float dt, float& esq, float& dir) {
     if (passou(agora, sub.ate)) return true;
     float u = 0.55f * sub.pivo; esq = u; dir = -u; return false;
   }
-  float err = difAngulo(sub.alvo, rumoAtual());
+  float err = sub.alvo - rumoAtual();               // rumo acumulado: 360 e uma volta inteira (nao 0)
   if (passou(agora, sub.ate)) { evento("info", "giro: tempo esgotado, faltaram %.0f graus", err); return true; }
   if (sub.assenta) {                                  // parou: espera assentar e confere
     if (!passou(agora, sub.assenta)) return false;
@@ -111,11 +111,12 @@ bool rodaGira(uint32_t agora, float dt, float& esq, float& dir) {
     if (fabsf(err) <= 3 || sub.corr >= 2) return true;
     sub.corr++; sub.u = sinal(err) * 0.2f;           // corrige o que faltou (ou passou)
   }
-  if (fabsf(err) <= 1.5f || (sub.u != 0 && sinal(err) != sinal(sub.u) && fabsf(err) < 20)) {
+  float embalo = fabsf(imu.taxa) * 0.10f;            // o que ainda vai girar depois de cortar (inercia)
+  if (fabsf(err) <= max(1.5f, embalo) || (sub.u != 0 && sinal(err) != sinal(sub.u) && fabsf(err) < 20)) {
     sub.u = 0; sub.assenta = agora + 250; return false;
   }
   float taxaMax = 40 + 140 * fatorVel();              // graus/s
-  float alvoTaxa = sinal(err) * limita(fabsf(err) * 2.5f, 20, taxaMax);
+  float alvoTaxa = sinal(err) * limita(fabsf(err) * 2.5f, 15, taxaMax);
   sub.u += (alvoTaxa - imu.taxa) * 0.008f * dt;       // integra o erro de velocidade: a forca se ajusta sozinha ao chao e a bateria
   sub.u = limita(sub.u, -1, 1);
   if (sinal(sub.u) != sinal(err)) sub.u = sinal(err) * 0.05f;
