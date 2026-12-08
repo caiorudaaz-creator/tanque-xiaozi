@@ -1135,6 +1135,8 @@ bool wireIniciado = false;
 void imuGuarda();
 bool imuLiga = false, imuOk = false, imuSinalOk = false, imuRefOk = false;
 int8_t imuSinal = 1; uint8_t imuEnd = 0x68;
+float imuEscala = 1.0f;                     // ajuste fino da medida do giro (calibracao: girou demais / de menos)
+float imuAc[3] = {0, 0, 1};                 // aceleracao crua da ultima leitura (calibracao do eixo da frente)
 float imuGz = 0, imuYaw = 0, imuBias = 0, imuIncl = 0, imuG = 1;
 float imuA[3] = {0, 0, 1}, imuRef[3] = {0, 0, 1}, imuRefSoma[3] = {0, 0, 0};
 uint16_t imuBiasN = 0, imuRefN = 0; uint32_t imuUlt = 0, imuUs = 0, imuProcura = 0; uint16_t imuFalhas = 0;
@@ -1210,6 +1212,7 @@ void imuCarrega() {
   imuBateG = p.getUShort("bate", 160) / 100.0f; imuInclMax = p.getUChar("incl", 30);
   imuSda = p.getUChar("sda", 21); imuScl = p.getUChar("scl", 22);
   imuEixo = p.getUChar("eixo", 0) & 3;
+  imuEscala = constrain(p.getUShort("esc", 1000), 700, 1300) / 1000.0f;
   if (p.getBytesLength("ref") == sizeof(imuRef)) { p.getBytes("ref", imuRef, sizeof(imuRef)); imuRefOk = true; }   // o "chao" fica gravado
   if (!imuPinoOk(imuSda) || !imuPinoOk(imuScl) || imuSda == imuScl) { imuSda = 21; imuScl = 22; }
   p.end();
@@ -1217,7 +1220,7 @@ void imuCarrega() {
 void imuGuarda() {
   Preferences p; p.begin("imu", false);
   p.putBool("liga", imuLiga); p.putChar("sinal", imuSinalOk ? imuSinal : 0); p.putUShort("bate", (uint16_t)lroundf(imuBateG * 100)); p.putUChar("incl", (uint8_t)imuInclMax);
-  p.putUChar("sda", imuSda); p.putUChar("scl", imuScl); p.putUChar("eixo", imuEixo);
+  p.putUChar("sda", imuSda); p.putUChar("scl", imuScl); p.putUChar("eixo", imuEixo); p.putUShort("esc", (uint16_t)lroundf(imuEscala * 1000));
   if (imuRefOk) p.putBytes("ref", imuRef, sizeof(imuRef)); else p.remove("ref");
   p.end();
 }
@@ -1295,6 +1298,7 @@ void imuAtualiza(uint32_t agora) {
   imuFalhas = 0;
   uint32_t us = micros(); float dt = clampf((us - imuUs) / 1e6f, 0.001f, 0.05f); imuUs = us;
   float a[3]; for (int i = 0; i < 3; i++) a[i] = (int16_t)(b[i * 2] << 8 | b[i * 2 + 1]) / 8192.0f;
+  for (int i = 0; i < 3; i++) imuAc[i] = a[i];
   float gv[3]; for (int i = 0; i < 3; i++) gv[i] = (int16_t)(b[8 + i * 2] << 8 | b[9 + i * 2]) / 65.5f;   // graus/s nos 3 eixos
   // giro em volta da vertical de verdade (o sensor pode estar torto ou de lado no chassi)
   float gz = imuRefOk ? gv[0] * imuRef[0] + gv[1] * imuRef[1] + gv[2] * imuRef[2] : gv[2];
@@ -1323,7 +1327,7 @@ void imuAtualiza(uint32_t agora) {
     imuSinalAcc += (cmdGiro > 0 ? 1 : -1) * (taxa > 0 ? 1 : -1) * dt;
     if (fabsf(imuSinalAcc) > 0.6f) { imuSinal = imuSinalAcc > 0 ? 1 : -1; imuSinalOk = true; imuGuarda(); evento("Giroscopio: aprendi o lado do giro (%d)", imuSinal); }
   }
-  imuGz = taxa * imuSinal;                                          // + = virando para o lado do giro positivo da placa
+  imuGz = taxa * imuSinal * imuEscala;                                          // + = virando para o lado do giro positivo da placa
   if (fabsf(imuGz) > 0.6f || !motoresParados) imuYaw += imuGz * dt;
   if (imuBiasN < 100 || !imuRefOk) return;
   imuInteracoes(agora, gv, salto, g, motoresParados, dt);
@@ -1353,9 +1357,9 @@ float imuCorrigeReto(float frente, float giro) {
   return clampf(-0.02f * err - 0.003f * imuGz, -0.25f, 0.25f);
 }
 String imuJson() {
-  char b[260];
-  snprintf(b, sizeof(b), "{\"liga\":%d,\"ok\":%d,\"sinal\":%d,\"pronto\":%d,\"yaw\":%.1f,\"gz\":%.1f,\"incl\":%.1f,\"g\":%.2f,\"bias\":%.2f,\"ref\":%d,\"ev\":\"%s\",\"es\":%lu,\"bate\":%.2f,\"inclMax\":%.0f,\"sda\":%d,\"scl\":%d}",
-           imuLiga, imuOk, imuSinalOk ? imuSinal : 0, imuUsa(), imuYaw, imuGz, imuIncl, imuG, imuBias, imuRefOk, imuEv, (unsigned long)imuEvSeq, imuBateG, imuInclMax, imuSda, imuScl);
+  char b[340];
+  snprintf(b, sizeof(b), "{\"liga\":%d,\"ok\":%d,\"sinal\":%d,\"pronto\":%d,\"yaw\":%.1f,\"gz\":%.1f,\"incl\":%.1f,\"g\":%.2f,\"bias\":%.2f,\"ref\":%d,\"ev\":\"%s\",\"es\":%lu,\"bate\":%.2f,\"inclMax\":%.0f,\"sda\":%d,\"scl\":%d,\"eixo\":%d,\"esc\":%.3f,\"sok\":%d}",
+           imuLiga, imuOk, imuSinalOk ? imuSinal : 0, imuUsa(), imuYaw, imuGz, imuIncl, imuG, imuBias, imuRefOk, imuEv, (unsigned long)imuEvSeq, imuBateG, imuInclMax, imuSda, imuScl, imuEixo, imuEscala, imuSinalOk);
   return String(b);
 }
 
@@ -1434,7 +1438,7 @@ struct Cal {
 };
 Cal cal;
 uint8_t partE = 0, partD = 0, mantE = 0, mantD = 0, forcaFeita = 0;
-const char* NOME_CAL[] = {"", "sentido", "forca", "velocidade", "giro"};
+const char* NOME_CAL[] = {"", "sentido", "forca", "velocidade", "giro", "frente do giroscopio"};
 
 void calMsg(const char* fmt, ...) {
   va_list a; va_start(a, fmt); vsnprintf(cal.msg, sizeof(cal.msg), fmt, a); va_end(a);
@@ -1591,6 +1595,34 @@ void rodaCal(uint32_t agora) {
           }
         }
         cal.fase = 0; cal.ini = agora;
+      }
+      break;
+    }
+    case 5: { // frente do giroscopio: anda um pouco para a frente e ve para que eixo do sensor o arranque empurra
+      if (cal.fase == 0) { paraJa(); if (t < 600) break; cal.sx = cal.sy = 0; cal.ns = 0; cal.fase = 1; cal.ini = agora; break; }
+      if (cal.fase == 1) {
+        motorDireto(1, 1, 55, agora, true, true);
+        if (t < 350) {   // so o arranque (depois a velocidade fica constante e nao empurra)
+          float ag = imuAc[0] * imuRef[0] + imuAc[1] * imuRef[1] + imuAc[2] * imuRef[2];
+          cal.sx += imuAc[0] - ag * imuRef[0]; cal.sy += imuAc[1] - ag * imuRef[1]; cal.ns++;
+        }
+        if (t > 700 || (sensorOk && dist <= aj.distPara)) { paraJa(); cal.fase = 2; cal.ini = agora; }
+        break;
+      }
+      if (cal.fase == 2) {
+        paraJa(); if (t < 400) break;
+        float ax = cal.ns ? cal.sx / cal.ns : 0, ay = cal.ns ? cal.sy / cal.ns : 0;
+        if (fmaxf(fabsf(ax), fabsf(ay)) < 0.02f) calMsg("nao senti o arranque: tente de novo num piso liso");
+        else {
+          imuEixo = fabsf(ax) >= fabsf(ay) ? (ax > 0 ? 0 : 1) : (ay > 0 ? 2 : 3); imuGuarda();
+          static const char* EIXO[] = {"+X", "-X", "+Y", "-Y"};
+          calMsg("a frente do giroscopio e o eixo %s (%.2f g x %.2f g)", EIXO[imuEixo], ax, ay);
+        }
+        cal.fase = 3; cal.ini = agora; break;
+      }
+      if (cal.fase == 3) {   // volta para onde estava
+        motorDireto(-1, -1, 55, agora, true, true);
+        if (t > 650) { paraJa(); cal.tipo = 0; cal.fase = 9; }
       }
       break;
     }
@@ -2944,6 +2976,9 @@ void setup() {
     if (server.hasArg("zera")) { imuRefOk = false; imuRefN = 0; imuRefSoma[0] = imuRefSoma[1] = imuRefSoma[2] = 0; imuYaw = 0; imuGuarda(); }
     if (server.hasArg("eixo")) { imuEixo = server.arg("eixo").toInt() & 3; imuGuarda(); }
     if (server.hasArg("sinal")) { imuSinalOk = false; imuSinalAcc = 0; imuGuarda(); }
+    if (server.hasArg("inv")) { imuSinal = -imuSinal; imuSinalOk = true; imuGuarda(); evento("Giroscopio: lado do giro invertido (%d)", imuSinal); }
+    if (server.hasArg("esc")) { imuEscala = constrain(server.arg("esc").toInt(), 700, 1300) / 1000.0f; imuGuarda(); evento("Giroscopio: escala %.3f", imuEscala); }
+    if (server.hasArg("frente")) { if (parado) avisa("Solte o PARAR antes"); else if (!imuUsa() || !imuRefOk) avisa("Giroscopio ainda nao esta pronto"); else calInicia(5, 0, millis()); }
     if (server.hasArg("bate")) { imuBateG = constrain(server.arg("bate").toInt(), 80, 400) / 100.0f; imuGuarda(); }
     if (server.hasArg("incl")) { imuInclMax = constrain(server.arg("incl").toInt(), 10, 50); imuGuarda(); }
     server.send(200, "application/json", imuJson());
