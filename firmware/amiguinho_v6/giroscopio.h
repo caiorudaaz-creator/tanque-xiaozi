@@ -17,6 +17,8 @@ struct Imu {
   float a[3] = {0, 0, 1};       // aceleracao (g)
   float zero[3] = {0, 0, 0};    // zero do giro (vies)
   float cima[3] = {0, 0, 1};    // eixo vertical no referencial do sensor (aprendido parado)
+  float gMed[3] = {0, 0, 0};    // media curta do giro cru (para ver se esta parado pela variacao)
+  float aMed = 1, g1 = 1;       // media curta do tamanho da aceleracao; quanto o sensor mede de gravidade parado
   float taxa = 0;               // graus/s em volta do eixo vertical (+ = direita)
   float rumo = 0;               // graus acumulados (nao volta a 0 em 360)
   float inclinacao = 0;         // graus entre o "para cima" de agora e o do chao
@@ -92,32 +94,39 @@ void imuAtualiza(uint32_t agora, bool motoresLigados) {
     return;
   }
   imu.falhas = 0; imu.ultLeitura = agora;
+  float gCru[3];
   for (int i = 0; i < 3; i++) {
     int16_t ra = (int16_t)((b[i * 2] << 8) | b[i * 2 + 1]);
     int16_t rg = (int16_t)((b[8 + i * 2] << 8) | b[9 + i * 2]);
     imu.a[i] = ra / 8192.0f;
-    imu.g[i] = rg / 65.5f - imu.zero[i];
+    gCru[i] = rg / 65.5f;
+    imu.g[i] = gCru[i] - imu.zero[i];
   }
-  float ga = tamanho(imu.a), gg = tamanho(imu.g);
-  // parado de verdade: sem girar, sem tranco e com os motores desligados
-  bool agoraQuieto = !motoresLigados && gg < 4.0f && fabsf(ga - 1.0f) < 0.06f;
+  float ga = tamanho(imu.a);
+  // parado = o giro e a aceleracao NAO VARIAM (o zero do giro de cada sensor pode passar de 5 graus/s
+  // e muitos sensores medem a gravidade uns % errada: por isso nao da para olhar o valor, so a variacao)
+  float varG = 0;
+  for (int i = 0; i < 3; i++) { imu.gMed[i] += (gCru[i] - imu.gMed[i]) * 0.1f; varG = max(varG, fabsf(gCru[i] - imu.gMed[i])); }
+  float varA = fabsf(ga - imu.aMed); imu.aMed += (ga - imu.aMed) * 0.1f;
+  bool agoraQuieto = !motoresLigados && varG < 2.5f && varA < 0.04f && (!imu.pronto || tamanho(imu.g) < 4.0f);
   if (agoraQuieto) { if (!imu.quietoDesde) imu.quietoDesde = agora; } else imu.quietoDesde = 0;
   imu.quieto = imu.quietoDesde && agora - imu.quietoDesde > 300;
   // aprende o zero do giro e o "para cima" enquanto esta quieto (rapido no comeco, devagar depois)
   if (imu.quieto) {
     float k = imu.nZero < 200 ? 0.05f : 0.002f;
-    for (int i = 0; i < 3; i++) imu.zero[i] += imu.g[i] * k;
+    for (int i = 0; i < 3; i++) imu.zero[i] += (gCru[i] - imu.zero[i]) * k;
+    imu.g1 += (ga - imu.g1) * k;
     imu.nZero++;
     if (!imu.pronto) { for (int i = 0; i < 3; i++) imu.cima[i] = imu.a[i] / ga; }   // comeco: o "para cima" e a gravidade de agora
     else if (imu.inclinacao < 12) { for (int i = 0; i < 3; i++) imu.cima[i] += (imu.a[i] / ga - imu.cima[i]) * 0.01f; float n = tamanho(imu.cima); for (int i = 0; i < 3; i++) imu.cima[i] /= n; }
-    if (!imu.pronto && imu.nZero >= 200) { imu.pronto = true; evento("info", "giroscopio pronto"); }
+    if (!imu.pronto && imu.nZero >= 200) { imu.pronto = true; evento("info", "giroscopio pronto (zero %.1f %.1f %.1f)", imu.zero[0], imu.zero[1], imu.zero[2]); }
   }
   // giro em volta do eixo vertical (+ = direita)
   imu.taxa = -produto(imu.g, imu.cima) * (aj.imuEscala / 1000.0f);
   if (imu.pronto && (fabsf(imu.taxa) > 0.4f || motoresLigados)) imu.rumo += imu.taxa * dt;
   // inclinacao e "me pegaram"
   imu.inclinacao = acosf(limita(produto(imu.a, imu.cima) / ga, -1, 1)) * 57.2958f;
-  bool fora = imu.pronto && (imu.inclinacao > 35 || (!motoresLigados && (ga < 0.7f || ga > 1.4f)));
+  bool fora = imu.pronto && (imu.inclinacao > 35 || (!motoresLigados && (ga < 0.7f * imu.g1 || ga > 1.4f * imu.g1)));
   if (fora) { if (!imu.inclDesde) imu.inclDesde = agora; } else imu.inclDesde = 0;
   bool pego = imu.inclDesde && agora - imu.inclDesde > 250;
   if (pego != imu.pego) { imu.pego = pego; evento(pego ? "imu:pego" : "imu:chao", pego ? "fora do chao" : "de volta no chao"); }

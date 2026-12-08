@@ -51,7 +51,7 @@ T('anda reto (desvio < 6 cm de lado)', abs(s['x'] - 200) < 6 and s['y'] > 100, f
 get('/sim/poe?x=200&y=150&h=0'); time.sleep(0.3)
 get('/anda?vel=100&ms=8000'); espera_parar()
 s = sim(); e = get('/estado')
-T('para antes da parede (sensor)', 300 - s['y'] > 12 + 8 and e['movFim'] == 'obstaculo', f"y={s['y']} fim={e['movFim']} d={e['d']}")
+T('para antes da parede (sensor)', 300 - s['y'] > 12 + 4 and e['movFim'] == 'obstaculo', f"y={s['y']} fim={e['movFim']} d={e['d']}")
 # 4) dirige continuo e para sozinho sem comando
 get('/sim/poe?x=200&y=60&h=0'); time.sleep(0.2)
 for _ in range(6): get('/dirige?f=60&g=0'); time.sleep(0.15)

@@ -50,11 +50,14 @@ const PASSOS = [
   async function giroscopio() {
     const st = h('p', { className: 'cal-medida' });
     tela('Giroscópio', 'Ponha o tanque no chão e não mexa por 3 segundos.', st, rodape());
-    for (let i = 0; i < 40 && passo === 1; i++) {
-      const e = tanque.e;
-      st.textContent = !e.imuAchado ? 'Giroscópio não encontrado (confira os fios SDA 21 / SCL 22).' : !e.imu ? 'Ligando o giroscópio…' : e.quieto ? 'Giroscópio pronto! Rumo ' + Math.round(e.rumo) + '°' : 'Esperando ficar parado…';
-      if (!e.imu && e.imuAchado) await tq.ajuste('imuLiga', 1);
-      if (e.imu && e.quieto) { await espera(800); return proximo(); }
+    if (aj.imuLiga === 0) aj = await tq.ajuste('imuLiga', 1) || aj;   // estava desligado: liga
+    const inicio = Date.now();
+    while (passo === 1) {
+      const e = tanque.e, demorando = Date.now() - inicio > 15000;
+      if (!e.imuAchado) st.textContent = 'Giroscópio não encontrado. Confira os fios (SDA e SCL nos pinos 21 e 22, VCC 3,3 V, GND).';
+      else if (e.imu) st.textContent = 'Giroscópio pronto! Rumo ' + Math.round(e.rumo) + '°';
+      else st.textContent = (e.quieto ? 'Aprendendo o zero do giroscópio… não mexa.' : 'Esperando o tanque ficar parado…') + (demorando ? ' (está demorando: confira se nada está vibrando; se não resolver, toque em Pular)' : '');
+      if (e.imu) { await espera(800); return proximo(); }
       await espera(400);
     }
   },

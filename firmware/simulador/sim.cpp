@@ -52,7 +52,8 @@ struct Mundo {
   float x = 200, y = 80, h = 0, vE = 0, vD = 0, vAnt = 0, aFrente = 0;
   float vmax = 55, fminE = 30, fminD = 36, largura = 15, raio = 12;
   bool imu = true, fiosTrocados = false; int montagem = 1;   // 0 normal, 1 de cabeca para baixo, 2 de lado
-  float vies[3] = {1.2f, -0.8f, 0.6f};
+  float vies[3] = {6.5f, -4.2f, 3.1f};   // zero do giro como de um MPU-6050 comum (pode passar de 5 graus/s)
+  float escalaAcel = 0.92f;             // clone que mede a gravidade 8% menor
   bool invEsq = false, invDir = false, troca = false, levantado = false;
   uint32_t batidaAte = 0; float gz = 0;
   uint32_t duty[64] = {0};
@@ -134,7 +135,7 @@ uint8_t TwoWire::requestFrom(int a, int q) {
     if (millis() < M.batidaAte) ac[1] -= 1.2f;
     float as[3], gs[3]; giraMontagem(ac, as); giraMontagem(gc, gs);
     for (int i = 0; i < 3; i++) {
-      int16_t ra = (int16_t)std::max(-32768.0f, std::min(32767.0f, (as[i] + (rand() % 100 - 50) / 5000.0f) * 8192));
+      int16_t ra = (int16_t)std::max(-32768.0f, std::min(32767.0f, (as[i] * M.escalaAcel + (rand() % 100 - 50) / 5000.0f) * 8192));
       int16_t rg = (int16_t)std::max(-32768.0f, std::min(32767.0f, (gs[i] + M.vies[i] + (rand() % 100 - 50) / 200.0f) * 65.5f));
       buf[i * 2] = ra >> 8; buf[i * 2 + 1] = ra & 0xFF; buf[8 + i * 2] = rg >> 8; buf[9 + i * 2] = rg & 0xFF;
     }
