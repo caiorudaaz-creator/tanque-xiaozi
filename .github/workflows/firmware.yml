@@ -30,6 +30,7 @@ jobs:
             arduino-cli compile --fqbn esp32:esp32:esp32cam:PartitionScheme=huge_app --output-dir saida --warnings default firmware/receptor_ps3_esp32cam
           else
             arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=huge_app --output-dir saida --warnings default firmware/tanque_amiguinho_v5
+            arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=huge_app --output-dir saida6 --warnings default firmware/amiguinho_v6
           fi
       - uses: actions/upload-artifact@v4
         with:
