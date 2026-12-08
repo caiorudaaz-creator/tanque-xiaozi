@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.25.0';
+const VERSAO = '1.26.0';
 const OTA_PADRAO = 'https://api.tenclass.net/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -835,7 +835,7 @@ const MANOBRAS = { meia_volta_esquerda: 0, meia_volta_direita: 1, volta_360: 2, 
 const objeto = (props, req) => ({ type: 'object', properties: props, required: req || [] });
 const FERRAMENTAS = [
   { name: 'self.tanque.andar',
-    description: 'Anda com o tanque (seu corpo) por uns segundos. esquerda/direita giram no lugar (graus = giro exato). velocidade em %.',
+    description: 'Anda com seu corpo por uns segundos. esquerda/direita giram (graus = giro exato). velocidade %.',
     inputSchema: objeto({ direcao: { type: 'string', enum: ['frente', 'tras', 'esquerda', 'direita'] }, segundos: { type: 'number', minimum: 0.3, maximum: 5 }, velocidade: { type: 'integer', minimum: 20, maximum: 100 }, graus: { type: 'integer' } }, ['direcao']),
     run: a => andar(a) },
   { name: 'self.tanque.parar',
@@ -850,7 +850,7 @@ const FERRAMENTAS = [
     inputSchema: objeto({ manobra: { type: 'string', enum: Object.keys(MANOBRAS) } }, ['manobra']),
     run: a => manobra(a.manobra) },
   { name: 'self.tanque.expressao',
-    description: 'Muda a expressão do rosto (na tela do celular e na matriz de LEDs) por alguns segundos.',
+    description: 'Muda a expressão do rosto por uns segundos.',
     inputSchema: objeto({ expressao: { type: 'string', enum: Object.keys(EMOCOES) } }, ['expressao']),
     run: a => { mudaEmocao(a.expressao); emoTanqueT = 0; return 'ok'; } },
   { name: 'self.tanque.olhar',
@@ -865,12 +865,12 @@ const FERRAMENTAS = [
     description: 'Jokenpô com a mão na frente do sensor do tanque (conta 3, 2, 1).',
     inputSchema: objeto({}), run: () => jokenpo() },
   { name: 'self.tanque.estado',
-    description: 'Diz como o tanque está: distância do obstáculo à frente, bateria, modo atual e se o botão PARAR está ligado.',
+    description: 'Distância à frente, bateria, modo e se o PARAR está ligado.',
     inputSchema: objeto({}), run: () => estadoTanque() },
   { name: 'self.olhos.controlar',
-    description: 'Seus olhos na tela: olhar, piscar, piscadinha, inclinar, expressão ou cor, combinando com o que fala. Campos opcionais.',
+    description: 'Seus olhos na tela, combinando com o que fala. Campos opcionais.',
     inputSchema: objeto({
-      olhar: { type: 'string', enum: ['frente', 'esquerda', 'direita', 'cima', 'baixo', 'cima_esquerda', 'cima_direita', 'baixo_esquerda', 'baixo_direita', 'revirar', 'pessoa'] },
+      olhar: { type: 'string', enum: ['frente', 'esquerda', 'direita', 'cima', 'baixo', 'revirar', 'pessoa'] },
       expressao: { type: 'string', enum: Object.keys(EMOCOES) },
       piscar: { type: 'integer', minimum: 0, maximum: 3 },
       piscadinha: { type: 'boolean' },
@@ -899,7 +899,7 @@ const FERRAMENTAS = [
     inputSchema: objeto({ acao: { type: 'string', enum: ['aprender', 'lembrar', 'saber', 'esquecer', 'listar'] }, nome: { type: 'string' }, fato: { type: 'string' } }, ['acao']),
     run: a => memoriaPessoas(a) },
   { name: 'self.recados',
-    description: 'Recados e lembretes. gravar: texto, para (nome: entrega quando reconhecer o rosto), hora (HH:MM: avisa na hora), de (quem mandou). listar. apagar.',
+    description: 'Recados/lembretes. gravar: texto, para (entrega ao ver o rosto), hora (HH:MM), de. listar. apagar.',
     inputSchema: objeto({ acao: { type: 'string', enum: ['gravar', 'listar', 'apagar'] }, texto: { type: 'string' }, para: { type: 'string' }, hora: { type: 'string' }, de: { type: 'string' } }, ['acao']),
     run: a => ferramentaRecado(a) },
   { name: 'self.tanque.seguir_pessoa',
@@ -917,7 +917,7 @@ const FERRAMENTAS = [
       visao.para(); atualizaBotoesCam(); return 'parei de seguir';
     } },
   { name: 'self.audio_speaker.set_volume',
-    description: 'Muda o volume da voz (0 a 100).',
+    description: 'Volume da voz e da música (0 a 100).',
     inputSchema: objeto({ volume: { type: 'integer', minimum: 0, maximum: 100 } }, ['volume']),
     run: a => { NV.volume(Math.max(0, Math.min(100, a.volume | 0))); return 'ok'; } },
 ];
@@ -989,7 +989,7 @@ async function mcp(p) {
     if (!f) return responde(id, null, { code: -32602, message: 'Unknown tool: ' + prm.name });
     log('ferramenta', prm.name, prm.arguments || {});
     const nm = prm.name, ar = prm.arguments || {};
-    const kv = nm === 'self.casa.aparelho' && ar.acao !== 'listar' && ar.acao !== 'estado' ? 'casa' : nm === 'self.app' ? 'app:' + ar.acao : nm === 'self.tanque.parar' ? 'parar' : /^self\.tanque\.(andar|modo|manobra|seguir_pessoa)$/.test(nm) ? 'tanque' : '';
+    const kv = nm === 'self.casa.aparelho' && ar.acao !== 'listar' && ar.acao !== 'estado' ? 'casa' : nm === 'self.app' ? 'app:' + ar.acao : nm === 'self.tanque.parar' ? 'parar' : nm === 'self.musica' ? 'musica:' + ar.acao : /^self\.tanque\.(andar|modo|manobra|seguir_pessoa)$/.test(nm) ? 'tanque' : '';
     if (kv && ultCmdVoz.k === kv && Date.now() - ultCmdVoz.t < 8000 && ar.ligar !== false) return responde(id, extra({ content: [{ type: 'text', text: 'já estou fazendo isso (entendi pelo comando de voz)' }], isError: false }));
     // seguindo, quem manda nas esteiras e no pescoco e a camera (local); a IA so conversa
     if (window.visao && visao.seguindo && /^self\.tanque\.(andar|modo|manobra|olhar|mapa)$/.test(nm))
@@ -1249,6 +1249,7 @@ function encerraAtividade(motivo) {
   if (window.visao && visao.seguindo) visao.para();
   if (window.mapa) mapa.para();
   if (window.estatua) estatua.para();
+  if (window.musica) musica.paraDanca();   // a musica continua tocando
   olhandoCorpo++;
   clearInterval(andandoT); gerMov++; paraVivo();
   const p = document.getElementById('pptTela'); if (p) p.style.display = 'none';
@@ -1291,7 +1292,18 @@ function anda(x, y, ms) {   // segura o joystick por um tempo (a placa para sozi
   const vai = () => { if (Date.now() > fim) { clearInterval(andandoT); tankGet('/j?x=0&y=0').catch(() => {}); return; } tankGet('/j?x=' + x + '&y=' + y).catch(() => {}); };
   vai(); andandoT = setInterval(vai, 150);
 }
+const MUSICA = '(m[uú]sica|can[cç][aã]o|musiquinha|som)';
+const CMD_MUSICA = [
+  [new RegExp('\\b(pausa|pause|pausar|para|pare|desliga|tira)( a| o)? ' + MUSICA + '\\b'), () => musica.pausa(), 'musica:pausar'],
+  [new RegExp('\\b(pr[oó]xima|pula|pular|passa|troca)( a| o)? ' + MUSICA + '\\b|\\b(pr[oó]xima|pula essa|passa essa)$'), () => musica.proxima(), 'musica:proxima'],
+  [new RegExp('\\b' + MUSICA + ' anterior\\b|\\bvolta (a|o) ' + MUSICA + '\\b'), () => musica.anterior(), 'musica:anterior'],
+  [new RegExp('\\b(continua|despausa|solta)( a| o)? ' + MUSICA + '\\b'), () => musica.continua(), 'musica:continuar'],
+  [/\b(aumenta|sobe|mais alto)\b.*\b(volume|som|m[uú]sica)\b|\b(volume|som) mais alto\b/, () => musica.volume(true), 'musica:mais_alto'],
+  [/\b(abaixa|diminui|baixa|mais baixo)\b.*\b(volume|som|m[uú]sica)\b|\b(volume|som) mais baixo\b/, () => musica.volume(false), 'musica:mais_baixo'],
+  [new RegExp('\\b(toca|toque|tocar|coloca|coloque|bota|bote|p[oõ]e|ponha)\\b( pra mim| para mim| a| uma| o| um)? ' + MUSICA + '\\b(.*)$|\\b(toca|toque|tocar|coloca|bota|p[oõ]e)\\b (.{2,40}) no spotify\\b'), t => { const m = t.match(new RegExp('\\b(toca|toque|tocar|coloca|coloque|bota|bote|p[oõ]e|ponha)\\b( pra mim| para mim| a| uma| o| um)? ' + MUSICA + '\\b(.*)$')), b = m ? m[4].replace(/^\s*(d[aeo]s?|de|chamada|que se chama)\s+/, '').trim() : (t.match(/\b(toca|toque|tocar|coloca|bota|p[oõ]e)\b (.{2,40}) no spotify\b/) || [])[2]; musica.toca(b); }, 'musica:tocar'],
+];
 const CMD_VOZ = [
+  ...CMD_MUSICA.map(([re, f, k]) => [re, t => { if (window.musica) f(t); }, k]),
   [/^\s*(para|pare)[\s,.!]*$|\b(pare|chega|stop|para tudo|para agora|para com isso|fica parad[oa]|parado)\b|^\s*(para|pare)\b(?!\s+(a\s+|o\s+)?(frente|tr[aá]s|direita|esquerda|o lado|c[aá]|l[aá]|mim|voc[eê]|que))/, () => { pararTudo('voz'); falaX('Parei!', { balao: false }); }, 'parar'],
   [/\b(segue|siga|seguir|persegue)\b.*\b(esse|este|essa|esta|isso|isto|objeto|brinquedo)\b/, () => { if (!window.visao) return; assumeMovimento('seguir'); visao.segueEste().then(r => { atualizaBotoesCam(); log(r); }); reage('curioso', 1500, false); falaX('Tá bom! Vou seguir isso!', { balao: false }); }, 'tanque'],
   [/^\s*(segue|siga|seguir|segue a[ií]|pode seguir|come[cç]a a seguir)[\s,.!]*$/, () => { if (!window.visao) return; assumeMovimento('seguir'); const gente = visao.rostos.length || (Date.now() - (visao.ultObjetos || 0) < 2000 && (visao.corpos || []).length); (gente ? visao.segue() : visao.segueEste()).then(() => atualizaBotoesCam()); reage('curioso', 1500, false); falaX(gente ? 'Vou atrás de você!' : 'Tá bom! Vou seguir isso!', { balao: false }); }, 'tanque'],
@@ -1314,7 +1326,7 @@ const CMD_VOZ = [
   [/\b(vai pra frente|para frente|pra frente|anda)\b/, () => { anda(0, 50, 1500); falaX('Andando!', { balao: false }); }, 'tanque'],
   [/\b(vira|virar) (pra|para a|para) direita\b/, () => { anda(55, 0, 700); falaX('Virando pra direita!', { balao: false }); }, 'tanque'],
   [/\b(vira|virar) (pra|para a|para) esquerda\b/, () => { anda(-55, 0, 700); falaX('Virando pra esquerda!', { balao: false }); }, 'tanque'],
-  [/\b(dança|dancinha|dancar|dançar)\b/, t => { if (window.aprende) aprende.danca(/\b(nova|diferente|outra)\b/.test(t)); }, 'app:danca'],
+  [/\b(dança|dancinha|dancar|dançar)\b/, t => { if (window.musica && musica.tocando) { musica.danca(); return; } if (window.aprende) aprende.danca(/\b(nova|diferente|outra)\b/.test(t)); }, 'app:danca'],
   [/\b(calibra|calibrar|aprende a virar|aprenda a virar|treina o giro)\b/, () => { if (!window.visao) return; falaX('Vou aprender a virar. Um minutinho!', { balao: false }); visao.calibraGiro().then(r => { log(r); balao(r, 6000); falaX(/aprendi/.test(r) ? 'Pronto! Aprendi a virar!' : 'Não consegui virar.', { balao: false }); }); }, 'tanque'],
   [/\b(mais r[aá]pido|acelera|corre mais)\b/, () => mudaVelocidade(+10), 'vel'],
   [/\b(mais devagar|devagar|desacelera)\b/, () => mudaVelocidade(-10), 'vel'],
@@ -1330,6 +1342,7 @@ let ultCmdVoz = { k: '', t: 0 }, chamadasF = [];   // o XiaoZhi tambem ouve a fr
 function comandoVoz(txt) {
   const t = String(txt || '').toLowerCase();
   if (!t || t.length > 60 || (window.bebe && bebe.ativo)) return false;    // frases longas sao conversa, nao comando
+  if (window.musica && musica.perguntando && musica.responde(t)) { log('resposta da música:', t); return true; }   // "quer que eu dance?"
   if (window.tuya && tuya.pendente) {   // estava perguntando "qual aparelho?"
     const r = tuya.resolve(t);
     if (r) { ultCmdVoz = { k: 'casa', t: Date.now() }; r.then(x => { balao('💡 ' + x, 3000); falaX(/^liguei/.test(x) ? 'Liguei!' : /^desliguei/.test(x) ? 'Desliguei!' : x, { balao: false }); }).catch(e => balao(String(e.message || e), 5000)); return true; }
@@ -1373,6 +1386,7 @@ setInterval(() => {   // lembretes com hora marcada
 }, 30000);
 function puxaConversa(texto, forca) {   // forca 'pedido' = resultado de algo que pediram (vale mesmo no modo quieto)
   if ((!cfg.puxaConversa && forca !== 'pedido') || pet.dormindo) return false;
+  if (window.musica && musica.tocando && forca !== 'pedido') return false;   // tocando musica: nao fala por cima
   if (!ws.aberto || estado !== 'ouvindo') return false;           // so quando esta esperando alguem falar
   if (window.autonomia && autonomia.jogo && !/brincadeira terminou/.test(texto)) return false;   // no meio da brincadeira, nao
   if (Date.now() - ultPuxa < (forca ? 15000 : 45000)) return false;

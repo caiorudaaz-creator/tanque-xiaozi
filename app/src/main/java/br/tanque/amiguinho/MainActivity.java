@@ -8,6 +8,10 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
+import android.media.audiofx.Visualizer;
+import android.view.KeyEvent;
+import android.app.SearchManager;
+import android.provider.MediaStore;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -244,6 +248,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         if (ws != null) ws.close(1000, "fim");
         try { if (tts != null) tts.shutdown(); } catch (Exception ignored) { }
+        paraRitmo();
         if (voz != null) voz.fim();
         if (camWeb != null) camWeb.para();
         try { if (cbWifi != null) cm.unregisterNetworkCallback(cbWifi); } catch (Exception ignored) { }
@@ -333,6 +338,58 @@ public class MainActivity extends Activity {
     private CacheVoz cacheVoz;
     private volatile boolean camLigada = false;
     private volatile Network redeBoa;   // a ultima rede em que o servidor respondeu
+
+
+    // ------------------------------------------------------------ musica (Spotify) e ritmo
+    private static final String SPOTIFY = "com.spotify.music";
+    private Visualizer vis;
+    private double energiaMedia = 0; private long ultBatida = 0;
+
+    private void teclaMidia(int code) {
+        AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+        am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
+        am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
+    }
+
+    /** Ouve o som que o celular esta tocando (sessao 0) e avisa a pagina a cada batida dos graves. */
+    private String ligaRitmo() {
+        paraRitmo();
+        try {
+            Visualizer v = new Visualizer(0);
+            v.setEnabled(false);
+            int[] faixa = Visualizer.getCaptureSizeRange();
+            v.setCaptureSize(Math.min(1024, faixa[1]));
+            final int taxa = Visualizer.getMaxCaptureRate();
+            v.setDataCaptureListener(new Visualizer.OnDataCaptureListener() {
+                public void onWaveFormDataCapture(Visualizer vz, byte[] w, int sr) { }
+                public void onFftDataCapture(Visualizer vz, byte[] f, int sr) {
+                    // graves: primeiros bins (ate ~150 Hz)
+                    double e = 0; int n = Math.min(8, f.length / 2);
+                    for (int i = 1; i < n; i++) { double re = f[2 * i], im = f[2 * i + 1]; e += re * re + im * im; }
+                    long agora = System.currentTimeMillis();
+                    if (energiaMedia == 0) energiaMedia = e;
+                    boolean bate = e > energiaMedia * 1.45 && e > 40 && agora - ultBatida > 280;
+                    energiaMedia = energiaMedia * 0.93 + e * 0.07;
+                    if (bate) {
+                        ultBatida = agora;
+                        double forca = Math.min(1.0, e / (energiaMedia * 3 + 1));
+                        js("window.musica&&musica.batida(" + String.format(java.util.Locale.US, "%.2f", forca) + ")");
+                    }
+                }
+            }, taxa, false, true);
+            v.setEnabled(true);
+            vis = v;
+            return "ok";
+        } catch (Throwable t) {
+            vis = null;
+            return "erro: " + t.getMessage();
+        }
+    }
+
+    private void paraRitmo() {
+        Visualizer v = vis; vis = null; energiaMedia = 0;
+        if (v != null) { try { v.setEnabled(false); v.release(); } catch (Throwable ignored) { } }
+    }
 
     // ------------------------------------------------------------ chamar a pagina
     private void js(final String codigo) {
@@ -689,6 +746,64 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void wsClose() { WebSocket w = ws; ws = null; if (w != null) w.close(1000, "tchau"); }
+
+        /** Spotify sem login nem chave: abre a busca e toca; o resto vai por teclas de midia. */
+        @JavascriptInterface
+        public String spotify(final String acao, final String texto) {
+            switch (acao == null ? "" : acao) {
+                case "tem":
+                    try { getPackageManager().getPackageInfo(SPOTIFY, 0); return "sim"; } catch (Exception e) { return "nao"; }
+                case "toca":
+                    ui.post(() -> {
+                        try {
+                            Intent i = new Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH);
+                            i.setPackage(SPOTIFY);
+                            i.putExtra(SearchManager.QUERY, texto == null ? "" : texto);
+                            i.putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*");
+                            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            startActivity(i);
+                        } catch (Exception e) {
+                            try {
+                                Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("spotify:search:" + Uri.encode(texto == null ? "" : texto)));
+                                i.setPackage(SPOTIFY); i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                                startActivity(i);
+                            } catch (Exception e2) { js("window.musica&&musica.erro('sem spotify')"); return; }
+                        }
+                        // volta para o rosto do robo enquanto a musica toca
+                        ui.postDelayed(() -> volta(), 2500);
+                        ui.postDelayed(() -> { teclaSeParado(); volta(); }, 5000);
+                    });
+                    return "ok";
+                case "pausa": teclaMidia(KeyEvent.KEYCODE_MEDIA_PAUSE); return "ok";
+                case "continua": teclaMidia(KeyEvent.KEYCODE_MEDIA_PLAY); return "ok";
+                case "proxima": teclaMidia(KeyEvent.KEYCODE_MEDIA_NEXT); return "ok";
+                case "anterior": teclaMidia(KeyEvent.KEYCODE_MEDIA_PREVIOUS); return "ok";
+                case "tocando": return ((AudioManager) getSystemService(AUDIO_SERVICE)).isMusicActive() ? "sim" : "nao";
+                case "ritmo": return ligaRitmo();
+                case "semritmo": paraRitmo(); return "ok";
+                case "volta": ui.post(() -> volta()); return "ok";
+                case "mais": case "menos": {
+                    AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+                    int dir = "mais".equals(acao) ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER;
+                    for (int k = 0; k < 2; k++) am.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, 0);
+                    return "ok";
+                }
+            }
+            return "?";
+        }
+
+        private void teclaSeParado() {
+            AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+            if (!am.isMusicActive()) teclaMidia(KeyEvent.KEYCODE_MEDIA_PLAY);
+        }
+
+        private void volta() {
+            try {
+                Intent i = new Intent(MainActivity.this, MainActivity.class);
+                i.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            } catch (Exception ignored) { }
+        }
 
         @JavascriptInterface
         public void volume(int pct) {

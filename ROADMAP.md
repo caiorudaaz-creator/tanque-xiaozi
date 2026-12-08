@@ -121,6 +121,13 @@ Legenda: ✅ feito · 🚧 fazendo · ⏳ na fila
   - Memória própria no celular: guarda o que mandam lembrar ("lembra que..."), tudo o que falam para ele e os objetos que a câmera vê em cada cômodo. A IA consulta pela ferramenta self.memoria ("onde está a bola?").
   - Tuya: apelidos ("liga a árvore" = Árvore de Natal) ficam guardados; se tiver dois parecidos ("liga a luz"), pergunta qual e lembra a resposta.
 
+- Spotify por voz ✅ 1.26.0 (só app; sem login nem chave)
+  - "Toca a música X" / "coloca uma música do X" / "toca X no Spotify": fica com cara feliz e pergunta "Quer que eu dance?" antes de começar. Sim: toca e dança. Não (ou sem resposta em 10 s): só toca.
+  - O app pede para o Spotify buscar e tocar e volta para o rosto do robô em 2,5 s. "Pausa / para a música", "próxima", "música anterior", "continua a música", "aumenta/abaixa o volume" vão por teclas de mídia.
+  - Dança no ritmo: o Android escuta o som do celular (graves) e cada batida vira um passo (lados, frente/trás, cabeça, giro curto, sacudida). Sem batida medida, segue ~115 bpm.
+  - Para de dançar com "para", L2 do controle, tirando do chão (giroscópio) ou tocando na tela. A música continua tocando (para parar: "pausa a música").
+  - A IA usa a ferramenta self.musica. Enquanto a música toca, ele não puxa conversa sozinho.
+
 ## Ideias futuras (ainda não aprovadas)
 Corrida, batalha, pega-pega, adivinhação, quiz, modo noturno, personalidades.
 

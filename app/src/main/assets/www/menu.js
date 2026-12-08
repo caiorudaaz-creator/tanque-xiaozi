@@ -9,11 +9,11 @@ const B = () => window.bebe || {};
 // ligar: true liga, false desliga, undefined alterna (para as coisas que ficam ligadas)
 const MENU = [
   // ---- Brincar
-  { g: 'Brincar', id: 'ppt', ic: '✊', nome: 'Pedra, papel e tesoura', voz: 'pedra papel tesoura pelo controle', faz: () => A().joga('ppt'), ativo: () => A().jogo && A().jogo.nome === 'ppt' },
+  { g: 'Brincar', id: 'ppt', ic: '✊', nome: 'Pedra, papel e tesoura', voz: 'pedra papel tesoura', faz: () => A().joga('ppt'), ativo: () => A().jogo && A().jogo.nome === 'ppt' },
   { g: 'Brincar', id: 'estatua', ic: '🗿', nome: 'Estátua', voz: '', faz: () => A().joga('estatua'), ativo: () => A().jogo && A().jogo.nome === 'estatua' },
   { g: 'Brincar', id: 'esconde', ic: '🙈', nome: 'Esconde-esconde', voz: '', faz: () => A().joga('esconde'), ativo: () => A().jogo && A().jogo.nome === 'esconde' },
   { g: 'Brincar', id: 'pega', ic: '🏃', nome: 'Pega-pega', voz: '', faz: () => A().joga('pega'), ativo: () => A().jogo && A().jogo.nome === 'pega' },
-  { g: 'Brincar', id: 'musica', ic: '🎵', nome: 'Música e dança', voz: 'toca e dança', faz: () => A().musica() },
+  { g: 'Brincar', id: 'musica', ic: '🎵', nome: 'Música e dança', voz: 'cantiga do app; Spotify: self.musica', faz: () => A().musica() },
   { g: 'Brincar', id: 'danca', ic: '💃', nome: 'Dancinha', voz: 'dancinha nova', faz: () => window.aprende && aprende.danca(Math.random() < 0.4) },
   { g: 'Brincar', id: 'palmas', ic: '👏', nome: 'Dança com palmas', voz: '', liga: on => A().palmas(on), ativo: () => A().modo === 'palmas' },
   { g: 'Brincar', id: 'parar_brincadeira', ic: '⏹️', nome: 'Parar brincadeira', voz: '', faz: () => { if (A().modo === 'palmas') A().palmas(false); return A().joga('parar'); } },
@@ -33,7 +33,7 @@ const MENU = [
   // ---- Aprender
   { g: 'Aprender', id: 'tabuada', ic: '✖️', nome: 'Tabuada', voz: '', faz: () => A().estudo('tabuada') },
   { g: 'Aprender', id: 'perguntas', ic: '❓', nome: 'Perguntas da escola', voz: '', faz: () => A().estudo('perguntas') },
-  { g: 'Aprender', id: 'ler', ic: '📖', nome: 'Ler a lição', voz: 'lê a lição pela câmera', faz: () => A().estudo('ler') },
+  { g: 'Aprender', id: 'ler', ic: '📖', nome: 'Ler a lição', voz: 'lição pela câmera', faz: () => A().estudo('ler') },
   { g: 'Aprender', id: 'o_que_ve', ic: '🔎', nome: 'O que você vê? (coisas e cores)', semVoz: 'self.camera.o_que_vejo', faz: async () => {
       if (!window.visao) return 'câmera indisponível';
       if (!visao.ligada) { await visao.liga(); atualizaBotoesCam(); await espera(1500); }
@@ -42,7 +42,7 @@ const MENU = [
       return d;
     } },
   // ---- Casa
-  { g: 'Casa', id: 'previsao', ic: '☀️', nome: 'Previsão do tempo', voz: 'tempo de hoje', faz: async () => {
+  { g: 'Casa', id: 'previsao', ic: '☀️', nome: 'Previsão do tempo', voz: 'tempo', faz: async () => {
       const t = A().previsao ? await A().previsao() : '';
       if (!t) { falaX('Coloca a cidade nos Ajustes que eu te conto o tempo!'); return 'não sei a cidade: peça para colocarem a cidade nos Ajustes'; }
       if (!puxaConversa('(' + t + ' Conte a previsão para a família de um jeito animado, numa ou duas frases.)', 'pedido')) balao(t, 6000);
@@ -58,7 +58,7 @@ const MENU = [
   { g: 'Casa', id: 'caminha', ic: '🛏️', nome: 'Ir para a caminha', semVoz: 'self.bichinho.cuidar', faz: () => A().vaiPraCaminha(true) },
   { g: 'Casa', id: 'foto', ic: '📸', nome: 'Tirar foto', semVoz: 'self.camera.guardar_foto', faz: () => { const f = FERRAMENTAS.find(f => f.name === 'self.camera.guardar_foto'); return f ? f.run({}).then(r => { balao(/guardada/.test(r) ? 'Foto guardada! 📸' : r); return r; }) : 'sem câmera'; } },
   // ---- Dirigir
-  { g: 'Dirigir', id: 'controle', ic: '🕹️', nome: 'Controle do tanque', voz: 'abre o controle na tela', faz: () => abreControle(), ativo: () => $('sCtl').classList.contains('vis') },
+  { g: 'Dirigir', id: 'controle', ic: '🕹️', nome: 'Controle do tanque', voz: 'na tela', faz: () => abreControle(), ativo: () => $('sCtl').classList.contains('vis') },
   { g: 'Dirigir', id: 'camera', ic: '👀', nome: 'Câmera', voz: '', liga: on => cameraLiga(on), ativo: () => !!(window.visao && visao.ligada) },
   { g: 'Dirigir', id: 'segue', ic: '🎯', nome: 'Me seguir', semVoz: 'self.tanque.seguir_pessoa', liga: on => segueLiga(on), ativo: () => !!(window.visao && visao.seguindo) },
   { g: 'Dirigir', id: 'explorar', ic: '🧭', nome: 'Explorar a casa', voz: 'anda comentando', liga: on => A().explora(on), ativo: () => A().modo === 'explora' },
