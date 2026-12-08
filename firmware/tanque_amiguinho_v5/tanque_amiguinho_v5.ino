@@ -197,7 +197,7 @@ void marcaMudou() { ajMudou = true; ajMudouEm = millis(); }
 WebServer server(80);
 WiFiUDP udpAcha;                       // o app manda "TANQUE?" em broadcast na porta 4210 e o tanque responde com o IP
 const uint16_t PORTA_ACHA = 4210;
-const char* VERSAO_FW = "v5.1";
+const char* VERSAO_FW = "v5.2";
 const char* NOME_MODO[] = {"Manual", "Explorar", "Siga", "Vai e volta", "Radar", "Fuja", "Brincar", "Manobra"};
 Modo modo = MANUAL;
 bool parado = false;
