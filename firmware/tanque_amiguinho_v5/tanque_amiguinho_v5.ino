@@ -407,6 +407,9 @@ float cmPorSeg(float pct) {
 }
 
 // ---------------- sensor ----------------
+float sonEsc = 1.0f, sonOff = 0;   // calibracao do sensor de distancia (objeto a 30 cm e a 100 cm): cm certo = lido * esc + off
+void sonCarrega() { Preferences p; p.begin("sonar", true); sonEsc = constrain(p.getUShort("esc", 1000), 700, 1400) / 1000.0f; sonOff = constrain(p.getShort("off", 0), -30, 30); p.end(); }
+void sonGuarda() { Preferences p; p.begin("sonar", false); p.putUShort("esc", (uint16_t)lroundf(sonEsc * 1000)); p.putShort("off", (int16_t)lroundf(sonOff)); p.end(); }
 void IRAM_ATTR isrEco() {
   if (digitalRead(PINO_ECHO)) ecoIni = micros();
   else { ecoDur = micros() - ecoIni; ecoNovo = true; }
@@ -429,7 +432,7 @@ void atualizaSensor(uint32_t agora) {
   bool antes = sensorOk;
   if (ecoNovo) {
     noInterrupts(); uint32_t us = ecoDur; ecoNovo = false; interrupts();
-    float cm = (us > 25000) ? 400 : fmaxf(2, us / 58.0f);
+    float cm = (us > 25000) ? 400 : fmaxf(2, us / 58.0f * sonEsc + sonOff);
     distBruta = cm; tBruta = ultDisparo;              // a leitura e do disparo anterior
     bruto[iBruto] = cm; iBruto = (iBruto + 1) % 9; if (nBruto < 9) nBruto++;
     dist = filtra(); nLeituras++;
@@ -2890,6 +2893,7 @@ void setup() {
   ultAtividade = millis();
 
   evento("Ligou (v5). Motivo: %s", resetTxt);
+  sonCarrega();
   imuCarrega(); if (imuLiga) imuInicia();
   { Preferences p; p.begin("ps3", true); padVel = constrain((int)p.getUChar("vel", padVel), 20, 100); p.end(); }
   if (rr == ESP_RST_BROWNOUT) evento("ATENCAO: reiniciou por queda de tensao");
@@ -2959,6 +2963,12 @@ void setup() {
     if (parado) avisa("Solte o PARAR antes");
     else { if (modo != MANUAL) paraModo("sacudida"); sacode(constrain(server.hasArg("n") ? server.arg("n").toInt() : 8, 2, 16), constrain(server.hasArg("f") ? server.arg("f").toInt() : 75, 40, 100), constrain(server.hasArg("ms") ? server.arg("ms").toInt() : 85, 50, 200)); movVivoAte = millis() + sacodeN * (sacodeMs + 40) + 2000; }
     server.send(200, "application/json", "{\"ok\":1}");
+  });
+  server.on("/sonar", []() {   // calibracao do sensor de distancia: esc (milesimos) e off (cm)
+    if (server.hasArg("esc")) sonEsc = constrain(server.arg("esc").toInt(), 700, 1400) / 1000.0f;
+    if (server.hasArg("off")) sonOff = constrain(server.arg("off").toInt(), -30, 30);
+    if (server.hasArg("esc") || server.hasArg("off")) { sonGuarda(); evento("Sensor de distancia: escala %.3f, ajuste %.0f cm", sonEsc, sonOff); }
+    char b[96]; snprintf(b, sizeof(b), "{\"esc\":%.3f,\"off\":%.0f,\"d\":%.1f,\"db\":%.1f,\"s\":%d}", sonEsc, sonOff, dist, distBruta, sensorOk); server.send(200, "application/json", b);
   });
   server.on("/gira", []() {   // g = graus (+ = lado do giro positivo da placa); com o giroscopio e exato
     nCmd++; ultComando = millis();
