@@ -647,7 +647,7 @@ function vigiaGiro(agora, cfg) {
   giroV.sem = 0;
   if (Math.abs(mov) < 0.012) return;                              // girou (giroscopio) mas a imagem quase nao andou: sem como saber o lado
   if (Math.sign(mov) === sinal) giroV.contra++; else { giroV.pro++; giroV.contra = Math.max(0, giroV.contra - 1); }
-  if (giroV.contra >= 3) { giroV.contra = giroV.pro = 0; cfg.giroInv = !cfg.giroInv; window.salvaCfg && salvaCfg(); window.appLog && appLog('seguir: a câmera viu que o giro estava ao contrário; corrigi'); }
+  if (giroV.contra >= 3 && !imu) { giroV.contra = giroV.pro = 0; cfg.giroInv = !cfg.giroInv; window.salvaCfg && salvaCfg(); window.appLog && appLog('seguir: a câmera viu que o giro estava ao contrário; corrigi'); }
   if ((graus != null ? graus > 25 : Math.abs(mov) > 0.3) && cfg.giroForca) { cfg.giroForca = Math.max(0, cfg.giroForca - 2); window.salvaCfg && salvaCfg(); }
 }
 V.giroV = giroV;

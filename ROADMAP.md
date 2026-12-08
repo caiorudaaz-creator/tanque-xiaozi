@@ -121,6 +121,11 @@ Legenda: ✅ feito · 🚧 fazendo · ⏳ na fila
   - Memória própria no celular: guarda o que mandam lembrar ("lembra que..."), tudo o que falam para ele e os objetos que a câmera vê em cada cômodo. A IA consulta pela ferramenta self.memoria ("onde está a bola?").
   - Tuya: apelidos ("liga a árvore" = Árvore de Natal) ficam guardados; se tiver dois parecidos ("liga a luz"), pergunta qual e lembra a resposta.
 
+- Giros pelo giroscópio ✅ 1.29.1 (só app)
+  - Antes o app desligava o giroscópio da placa quando a caixinha do app estava desmarcada (mesmo depois da calibração ligar). Agora fica ligado por padrão: a placa diz se tem o sensor e só se desliga pela caixinha.
+  - "Vira pra direita/esquerda", meia-volta, volta 360 e os giros do mapa vão sempre para a placa, que gira medindo pelo giroscópio e confere no fim. Sem o sensor, ela usa o tempo calibrado.
+  - Com o giroscópio, a inversão antiga do giro no app ("giroInv") é desligada e a câmera não troca mais o lado sozinha.
+
 - Menu novo, memória permanente e "cadê…?" ✅ 1.29.0 (só app)
   - Menu em tela cheia com duas abas: "Fazer agora" (brincadeiras e funções) e "Configurar" (14 cartões: calibrar, amiguinho/XiaoZhi, tanque e Wi-Fi, mapa, memória, Spotify, casa inteligente, comandos de voz, câmera e seguir, olhos, jeito de ser, modo bebê, controle, avançado). Cada cartão abre só a sua parte. Salva sozinho, sem botão "Salvar". A seta volta para o menu.
   - Memória permanente: tudo fica no celular e não some ao fechar, reiniciar ou atualizar o app. A cada 3 horas ele faz uma cópia de segurança em Downloads/Amiguinho/memoria_amiguinho.json, que sobrevive até a desinstalar. Em Memória dá para ver e esquecer lembranças e coisas vistas, fazer a cópia na hora e restaurar de um arquivo. A calibração fica na placa.

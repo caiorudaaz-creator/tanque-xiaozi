@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.29.0';
+const VERSAO = '1.29.1';
 const OTA_PADRAO = 'https://api.tenclass.net/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -1119,7 +1119,7 @@ async function manobra(nome) {
   const v = MANOBRAS[nome]; if (v === undefined) throw new Error('manobra inválida');
   gerMov++; if (window.visao) visao.para();
   const graus = { volta_360: 360, meia_volta_direita: 180, meia_volta_esquerda: -180 }[nome];
-  if (graus && window.mapa && mapa.imuOk && mapa.imuOk()) return giraGraus(graus);   // com o giroscopio: giro medido e conferido
+  if (graus) return giraGraus(graus);   // a placa gira pelo giroscopio (medido e conferido); sem ele, pelo tempo calibrado
   confere(await tankGet('/man?v=' + v));
   mantemVivo();
   return 'fazendo ' + nome.replace(/_/g, ' ');
@@ -1445,8 +1445,8 @@ const CMD_VOZ = [
   [/\b(mapeia|mapear|mapeie|mapeando|faz o mapa|fazer o mapa|faça o mapa)\b/, () => { if (!window.mapa) return; falaEFaz(fala('mapear'), () => mapa.mapeia().then(r => { log(r); balao('🗺️ ' + r, 8000); if (/^terminei/.test(r)) falaX('Terminei de mapear!', { balao: false }); })); }, 'app:mapa'],
   [/\b(volta|voltar|pra trás|para trás|ré|re)(?=$|[\s,.!?])/, () => falaEFaz(fala('re'), () => anda(0, -45, 1300)), 'tanque'],
   [/\b(vai pra frente|para frente|pra frente|anda)\b/, () => falaEFaz(fala('frente'), () => anda(0, 100, 1500)), 'tanque'],
-  [/\b(vira|virar) (pra|para a|para) direita\b/, () => falaEFaz(fala('direita'), () => temImu() ? giraGraus(90) : anda(55, 0, 700), { olhar: 1 }), 'tanque'],
-  [/\b(vira|virar) (pra|para a|para) esquerda\b/, () => falaEFaz(fala('esquerda'), () => temImu() ? giraGraus(-90) : anda(-55, 0, 700), { olhar: -1 }), 'tanque'],
+  [/\b(vira|virar) (pra|para a|para) direita\b/, () => falaEFaz(fala('direita'), () => giraGraus(90), { olhar: 1 }), 'tanque'],
+  [/\b(vira|virar) (pra|para a|para) esquerda\b/, () => falaEFaz(fala('esquerda'), () => giraGraus(-90), { olhar: -1 }), 'tanque'],
   [/\b(dança|dancinha|dancar|dançar)\b/, t => { if (window.musica && musica.tocando) { falaEFaz(fala('danca'), () => musica.danca()); return; } if (window.aprende) falaEFaz(fala('danca'), () => aprende.danca(/\b(nova|diferente|outra)\b/.test(t))); }, 'app:danca'],
   [/\b(calibra|calibrar|aprende a virar|aprenda a virar|treina o giro)\b/, () => { if (temImu()) { falaX('Não preciso! O giroscópio já mede meus giros.', { balao: true }); return; } if (!window.visao) return; falaX('Vou aprender a virar. Um minutinho!', { balao: false }); visao.calibraGiro().then(r => { log(r); balao(r, 6000); falaX(/aprendi/.test(r) ? 'Pronto! Aprendi a virar!' : 'Não consegui virar.', { balao: false }); }); }, 'tanque'],
   [/\b(mais r[aá]pido|acelera|corre mais)\b/, () => mudaVelocidade(+10), 'vel'],

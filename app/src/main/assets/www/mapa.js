@@ -36,14 +36,15 @@ setInterval(() => {   // sem giroscopio: rumo pela odometria da camera (~62 grau
 let offRumo = 0;
 // ------------------------------------------------------------ giroscopio do tanque (MPU-6050, opcional: Ajustes)
 // Ligado e funcionando, e ele que da o rumo (bem mais preciso que o celular). Desligado ou sem sensor: tudo como antes.
-if (cfg.imuUsa === undefined) cfg.imuUsa = false;
+if (cfg.imuUsa === undefined || !cfg.imu129) { cfg.imu129 = true; cfg.imuUsa = true; cfg.giroInv = false; salvaCfg(); }   // 1.29.1: giroscopio ligado por padrao (a placa diz se tem)
 M.imu = { estado: 0, t: 0, iy: null, rumo: 0, es: null, incl: 0, pedido: 0 };
 M.imuOk = () => !!cfg.imuUsa && M.imu.estado === 3 && Date.now() - M.imu.t < 2000;
 M.doTanque = j => {   // chamado a cada leitura do /rs
   if (!j || j.im === undefined) return;                         // placa sem giroscopio (v5): ignora
   const I = M.imu, antes = M.rumo(), eraOk = M.imuOk();
-  if ((j.im > 0) !== !!cfg.imuUsa && Date.now() - I.pedido > 5000) { I.pedido = Date.now(); tankGet('/imu?liga=' + (cfg.imuUsa ? 1 : 0)).catch(() => {}); }
-  if (j.im === 3) { if (I.iy != null) I.rumo += (j.iy - I.iy) * (cfg.giroInv ? -1 : 1); I.iy = j.iy; } else I.iy = null;   // lado logico do app
+  if (j.im > 0 && !cfg.imuUsa) { cfg.imuUsa = true; salvaCfg(); }   // a placa esta com o giroscopio ligado (calibracao, outro celular): usa (antes o app desligava)
+  else if (!j.im && cfg.imuUsa && Date.now() - I.pedido > 5000) { I.pedido = Date.now(); tankGet('/imu?liga=1').catch(() => {}); }   // so liga; desligar e so pela caixinha
+  if (j.im === 3) { if (cfg.giroInv) { cfg.giroInv = false; salvaCfg(); } if (I.iy != null) I.rumo += j.iy - I.iy; I.iy = j.iy; } else I.iy = null;   // com o giroscopio a placa sabe o lado de verdade: sem inversao no app
   I.estado = j.im; I.t = Date.now(); I.incl = j.ii || 0; I.postura = j.ip || 0; I.pego = !!j.ih;
   if (j.e !== undefined) { if (j.e === 5) I.dormindo = true; else if (!(j.ie && /^toque/.test(j.ie) && j.is !== I.es)) I.dormindo = false; }
   if (eraOk !== M.imuOk()) { M.acertaRumo(antes); log('mapa: rumo pelo ' + (M.imuOk() ? 'giroscópio do tanque' : 'celular')); }
@@ -199,6 +200,15 @@ let gerNav = 0;
 const vivo = g => g === gerNav;
 // gira ate o rumo pedido, em passinhos conferidos (aumenta a forca se nao girou)
 async function giraPara(alvo, g) {
+  if (M.imuOk()) {   // giroscopio: a placa gira medindo (laco fechado, 100 vezes por segundo) e confere; o app so confere no fim
+    for (let t = 0; t < 3 && vivo(g); t++) {
+      const err = difAng(alvo, M.rumo()); if (Math.abs(err) < 6) return;
+      await tankGet('/gira?g=' + Math.round(err)).catch(() => {});
+      const fim = Date.now() + Math.abs(err) * 30 + 2500; let ant = M.rumo(), quieto = 0;
+      while (Date.now() < fim && vivo(g)) { await esp(250); const r = M.rumo(); if (Math.abs(difAng(r, ant)) < 0.8) { if (++quieto >= 3) break; } else quieto = 0; ant = r; }
+    }
+    return;
+  }
   let semMudar = 0;
   for (let i = 0; i < 60 && vivo(g); i++) {
     const err = difAng(alvo, M.rumo()); if (Math.abs(err) < 7) break;
