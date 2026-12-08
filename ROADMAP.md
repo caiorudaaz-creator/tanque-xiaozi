@@ -108,6 +108,19 @@ Legenda: ✅ feito · 🚧 fazendo · ⏳ na fila
   - O app: com o sensor funcionando, o rumo do mapa e da busca do seguir vem dele (bem mais preciso que o celular); batida e travada contam como obstáculo no mapa; avisa "Ei, me põe no chão!" quando levantam.
   - Mapa: ao ver o cômodo de destino (às vezes já da porta), entra mais um pouco antes de dizer que chegou.
 
+- Giroscópio de verdade, interações e mapear sozinho ✅ 1.25.0 + placa v5.2
+  - Sensor montado com o X para a frente e o Y para os lados (pode ser de cabeça para baixo). O "chão" fica gravado na placa.
+  - Percebe e reage (olhos da matriz + fala curta): pego no colo (olhos de coração; para tudo), deitado de lado (esquerda/direita), nariz para cima/baixo, de cabeça para baixo, sacudido (fica bravo), batidinha ("Oi!"; acorda se estava dormindo), duas batidinhas, tonto de tanto girar, queda, tranco, subida. Olhos de "nível de bolha" no colo.
+  - Batida de verdade: "Ai!", dá uma rezinha e marca o lugar no mapa (depois evita).
+  - Giros em graus por voz ("gira 90 graus", "vira 5 graus para a esquerda", "meia volta"): a placa confere com o giroscópio e corrige até ficar a 2°. Sem o sensor, pelo tempo calibrado.
+  - "Anda devagar/rápido", "velocidade normal". A velocidade real é medida pelo sensor de distância (o acelerômetro sozinho erra muito para velocidade).
+  - "Sacode igual cachorrinho"; de vez em quando, sozinho, uma tremidinha ou uma sacudida (Ajustes desliga; reprovar com a seta esquerda faz ele parar).
+  - "Olha ao redor": vira em passos curtos com as esteiras e levanta a cabeça (dentro dos limites do servo). As olhadinhas sozinho às vezes usam as esteiras também.
+  - Jogo da estátua: "Dança!" e "Estátua!"; a câmera vê se a criança se mexeu ("Eu ganhei!") e às vezes ele mesmo se mexe "sem querer" (o giroscópio percebe: "Eu me mexi, eu perdi!").
+  - "Mapear": explora sozinho a casa (grade de ocupação com o sensor de distância + rumo do giroscópio + câmera), indo sempre para a borda do que ainda não conhece; marca pontos com fotos-assinatura e liga tudo. Depois é só dizer "aqui é a sala" em cada cômodo. Ajustes > Ver mapa mostra o desenho.
+  - Memória própria no celular: guarda o que mandam lembrar ("lembra que..."), tudo o que falam para ele e os objetos que a câmera vê em cada cômodo. A IA consulta pela ferramenta self.memoria ("onde está a bola?").
+  - Tuya: apelidos ("liga a árvore" = Árvore de Natal) ficam guardados; se tiver dois parecidos ("liga a luz"), pergunta qual e lembra a resposta.
+
 ## Ideias futuras (ainda não aprovadas)
 Corrida, batalha, pega-pega, adivinhação, quiz, modo noturno, personalidades.
 

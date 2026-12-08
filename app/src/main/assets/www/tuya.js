@@ -90,22 +90,31 @@ try { T.aparelhos = JSON.parse(localStorage.getItem('tuyaAparelhos') || '[]'); }
 // acha o aparelho pelo nome falado (sem acento, palavras em comum)
 const tira = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\b(o|a|os|as|do|da|de|dos|das|no|na|tudo|todos|todas|botoes)\b/g, ' ').replace(/\s+/g, ' ').trim();
 const SINONIMOS = [['televisao', 'tv'], ['televisor', 'tv'], ['ar condicionado', 'ar'], ['lampada', 'luz'], ['abajur', 'luz'], ['ventilador', 'ventilador']];
+// apelidos aprendidos ("arvore" -> "Arvore de Natal"): ficam guardados no celular
+let APEL = {}; try { APEL = JSON.parse(localStorage.getItem('tuyaApelidos') || '{}'); } catch (e) { }
+const guardaApel = () => localStorage.setItem('tuyaApelidos', JSON.stringify(APEL));
+let ambig = null;
 T.acha = function (nome, semSinonimo) {
-  let n = tira(nome); if (!n) return null;
+  let n = tira(nome); if (!n) return null; ambig = null;
+  if (APEL[n]) { const d = T.aparelhos.find(a => tira(a.nome) === tira(APEL[n])); if (d) return d; }
   const r = achaNome(n); if (r || semSinonimo) return r;
   for (const [a, b] of SINONIMOS) { if (n.includes(a)) { const x = achaNome(n.replace(a, b)); if (x) return x; } if (new RegExp('\\b' + b + '\\b').test(n)) { const x = achaNome(n.replace(new RegExp('\\b' + b + '\\b'), a)); if (x) return x; } }
   return null;
 };
-function achaNome(n) {
-  let best = null, bs = 0;
-  for (const d of T.aparelhos) {
+function achaNome(n, lista) {
+  let best = null, bs = 0; const notas = [];
+  for (const d of lista || T.aparelhos) {
     const nomes = [d.nome, ...(d.apelidos || [])].map(tira);
-    if (nomes.includes(n)) return d;
+    if (nomes.includes(n)) { ambig = null; return d; }
     const a = nomes[0], pa = a.split(' '), pn = n.split(' '), comum = pn.filter(w => pa.some(x => x === w || (w.length > 3 && (x.startsWith(w) || w.startsWith(x))))).length;
     const s = comum / Math.max(pn.length, 1) + (a.includes(n) || n.includes(a) ? 0.5 : 0);
+    notas.push([s, d]);
     if (s > bs) { bs = s; best = d; }
   }
-  return bs >= 0.5 ? best : null;
+  if (bs < 0.5) return null;
+  const iguais = notas.filter(([s]) => Math.abs(s - bs) < 0.01).map(([, d]) => d).filter(d => !d.pai || !notas.some(([s2, p]) => p.nome === d.pai && Math.abs(s2 - bs) < 0.01));
+  ambig = iguais.length > 1 ? iguais : null;   // "liga a luz" com "Luz da Sala" e "Luz do Quarto": pergunta qual
+  return best;
 }
 async function codigoLiga(d) {   // switch_led, switch_1, switch...
   if (d.codigo) return d.codigo;
@@ -119,6 +128,9 @@ T.liga = async function (nome, ligar) {
   let d = T.acha(nome, true);
   if (!d) { await T.busca(); d = T.acha(nome); }   // pode ter mudado o nome no Smart Life: atualiza a lista e tenta de novo
   if (!d) return 'não achei "' + nome + '" na casa. Aparelhos: ' + T.aparelhos.map(a => a.nome).join(', ');
+  const n = tira(nome);
+  if (ambig && !APEL[n]) { T.pendente = { ligar, ops: ambig, apelido: n, ate: Date.now() + 25000 }; return 'Qual? ' + ambig.map(a => a.nome).join(' ou ') + '?'; }
+  if (n !== tira(d.nome) && !(d.apelidos || []).some(a => tira(a) === n) && APEL[n] !== d.nome) { APEL[n] = d.nome; guardaApel(); }   // aprendeu o apelido
   const code = await codigoLiga(d);
   let valor = ligar;
   if (ligar === undefined) { const s = (d.status || []).find(x => x.code === code); valor = !(s && s.value); }   // alterna
@@ -128,6 +140,18 @@ T.liga = async function (nome, ligar) {
   window.diario && diario((valor ? 'ligou ' : 'desligou ') + d.nome);
   return (valor ? 'liguei ' : 'desliguei ') + (d.canais && !d.codigo ? 'tudo de ' : '') + d.nome;
 };
+// resposta para "qual?": "a da sala" / "árvore de natal" -> faz e guarda o apelido
+T.pendente = null;
+T.resolve = txt => {
+  const p = T.pendente; if (!p || Date.now() > p.ate) { T.pendente = null; return null; }
+  const n = tira(String(txt).replace(/^(a|o|e|é|eh|na|no|da|do)\s+/i, ''));
+  const d = achaNome(n, p.ops) || p.ops.find(o => tira(o.nome).split(' ').some(w => w.length > 2 && n.split(' ').includes(w) && !p.apelido.split(' ').includes(w)));
+  if (!d) return null;
+  T.pendente = null; APEL[p.apelido] = d.nome; guardaApel();
+  return T.liga(d.nome, p.ligar);
+};
+T.apelidos = () => Object.entries(APEL).map(([a, n]) => a + ' = ' + n).join('; ') || 'nenhum';
+T.esqueceApelidos = () => { APEL = {}; guardaApel(); };
 T.estado = async function (nome) {
   const d = T.acha(nome); if (!d) return 'não achei ' + nome;
   const st = await chama('GET', '/v1.0/iot-03/devices/' + d.id + '/status'); d.status = st;

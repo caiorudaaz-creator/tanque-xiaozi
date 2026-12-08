@@ -605,20 +605,23 @@ function fala(txt) { if (window.bebe && (bebe.ativo || bebe.babaOn)) return; win
 // (aumenta a forca); se andou para o lado errado varias vezes, o lado do giro esta trocado (corrige).
 const giroV = { ini: 0, sinal: 0, acc0: 0, solto: 0, sem: 0, contra: 0, pro: 0 };
 function vigiaGiro(agora, cfg) {
-  if (xCmd && !giroV.ini) { giroV.ini = agora; giroV.sinal = Math.sign(xCmd); giroV.acc0 = V.fluxoAcc; giroV.solto = 0; return; }
+  const imu = window.mapa && mapa.imuOk && mapa.imuOk();   // giroscopio do tanque: mede o giro de verdade
+  if (xCmd && !giroV.ini) { giroV.ini = agora; giroV.sinal = Math.sign(xCmd); giroV.acc0 = V.fluxoAcc; giroV.r0 = imu ? mapa.rumo() : null; giroV.solto = 0; return; }
   if (!giroV.ini) return;
   if (xCmd) { giroV.solto = 0; return; }
   if (!giroV.solto) { giroV.solto = agora; return; }
   if (agora - giroV.solto < 300) return;                        // espera a imagem assentar
   const mov = V.fluxoAcc - giroV.acc0, sinal = giroV.sinal; giroV.ini = 0;
-  if (Math.abs(mov) < 0.012) {
+  const graus = imu && giroV.r0 != null ? Math.abs(((mapa.rumo() - giroV.r0 + 540) % 360) - 180) : null;
+  if (graus != null ? graus < 1.5 : Math.abs(mov) < 0.012) {
     if (++giroV.sem >= 2) { giroV.sem = 0; cfg.giroForca = Math.min(45, (cfg.giroForca || 0) + 4); window.salvaCfg && salvaCfg(); window.appLog && appLog('seguir: as esteiras não viraram; força do giro +' + cfg.giroForca); }
     return;
   }
   giroV.sem = 0;
+  if (Math.abs(mov) < 0.012) return;                              // girou (giroscopio) mas a imagem quase nao andou: sem como saber o lado
   if (Math.sign(mov) === sinal) giroV.contra++; else { giroV.pro++; giroV.contra = Math.max(0, giroV.contra - 1); }
   if (giroV.contra >= 3) { giroV.contra = giroV.pro = 0; cfg.giroInv = !cfg.giroInv; window.salvaCfg && salvaCfg(); window.appLog && appLog('seguir: a câmera viu que o giro estava ao contrário; corrigi'); }
-  if (Math.abs(mov) > 0.3 && cfg.giroForca) { cfg.giroForca = Math.max(0, cfg.giroForca - 2); window.salvaCfg && salvaCfg(); }
+  if ((graus != null ? graus > 25 : Math.abs(mov) > 0.3) && cfg.giroForca) { cfg.giroForca = Math.max(0, cfg.giroForca - 2); window.salvaCfg && salvaCfg(); }
 }
 V.giroV = giroV;
 // calibracao explicita ("aprende a virar"): passinhos cada vez mais fortes ate a imagem andar; acha a forca minima e o lado

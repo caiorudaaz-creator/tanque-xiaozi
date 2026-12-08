@@ -171,6 +171,10 @@ body.bebe #balao,body.bebe #sCtl,body.bebe #micInd{display:none!important}
   <label><input type="checkbox" id="iGiroInv" style="width:auto"> Inverter o giro das esteiras ao seguir (só se, seguindo, ele girar para longe de você)</label>
   <label><input type="checkbox" id="iImu" style="width:auto"> Giroscópio MPU-6050 no tanque (VCC 5V, GND, SDA no D21, SCL no D22; pode ficar de cabeça para baixo. Precisa da placa v5.1)</label>
   <div id="imuSt" class="wfst"></div>
+  <label><input type="checkbox" id="iMexe" style="width:auto"> Mexidinhas sozinho: de vez em quando uma tremidinha ou uma sacudida de cachorrinho (reprove com a seta esquerda se não gostar)</label>
+  <div style="margin-top:10px"><b>Mapa da casa</b> <button id="mapaVer" class="chip">Ver mapa</button></div>
+  <canvas id="mapaCv" width="600" height="420" style="width:100%;max-width:600px;background:#111;border-radius:8px;margin-top:6px"></canvas>
+  <div id="mapaTxt" class="wfst"></div>
   <div class="row"><button class="pr" id="cfgOk">Salvar</button><button id="cfgTeste">Testar tanque</button></div>
   <h2 style="margin-top:18px">Wi-Fi do tanque 📶</h2>
   <div id="wfSt" class="wfst">Toque em "Ver situação".</div>
@@ -223,6 +227,8 @@ body.bebe #balao,body.bebe #sCtl,body.bebe #micInd{display:none!important}
 <script src="app.js"></script>
 <script src="autonomia.js"></script>
 <script src="mapa.js"></script>
+<script src="memoria.js"></script>
+<script src="estatua.js"></script>
 <script src="tuya.js"></script>
 <script src="bebe.js"></script>
 <script src="aprende.js"></script>

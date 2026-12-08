@@ -336,7 +336,7 @@ function sorriso(v) {
 const aoReconhecerApp = window.aoReconhecer;
 window.aoReconhecer = v => { aoReconhecerApp && aoReconhecerApp(v); try { sorriso(v); } catch (e) { } };
 FERRAMENTAS.push({ name: 'self.camera.guardar_foto',
-  description: 'Tira uma foto de lembrança (conta 3, 2, 1) e guarda na galeria do celular. Use quando pedirem "tira uma foto minha".',
+  description: 'Foto de lembrança (conta 3, 2, 1) na galeria. Quando pedirem "tira uma foto minha".',
   inputSchema: { type: 'object', properties: {}, required: [] },
   run: () => guardaFoto('lembranca', true) });
 
@@ -434,8 +434,8 @@ async function vaiProLivre() {
   } finally { movendo--; }
 }
 FERRAMENTAS.push({ name: 'self.tanque.mapa',
-  description: 'Mapa da casa. ver=obstáculos em volta; lugares=cômodos conhecidos; onde=onde estou; ensinar+lugar ("aqui é o quarto"); ir+lugar (vai até lá desviando); passear.',
-  inputSchema: { type: 'object', properties: { acao: { type: 'string', enum: ['ver', 'ir_livre', 'lugares', 'onde', 'ensinar', 'ir', 'passear'] }, lugar: { type: 'string' } }, required: ['acao'] },
+  description: 'Mapa: ver=obstáculos; lugares; onde; ensinar+lugar ("aqui é o quarto"); ir+lugar; passear; mapear (explora sozinho).',
+  inputSchema: { type: 'object', properties: { acao: { type: 'string', enum: ['ver', 'ir_livre', 'lugares', 'onde', 'ensinar', 'ir', 'passear', 'mapear'] }, lugar: { type: 'string' } }, required: ['acao'] },
   run: async a => {
     const M = window.mapa;
     if (a.acao === 'ir_livre') return vaiProLivre();
@@ -444,6 +444,7 @@ FERRAMENTAS.push({ name: 'self.tanque.mapa',
     if (a.acao === 'onde') { const r = await M.ondeEstou(true); return r ? 'estou ' + r.nome : 'não reconheci o lugar. ' + M.resumo(); }
     if (a.acao === 'ensinar') return M.ensina(a.lugar);
     if (a.acao === 'passear') { comecaAtividade('passear'); return M.passeia(true); }
+    if (a.acao === 'mapear') { comecaAtividade('mapear'); M.mapeia().then(r => { balao(r, 8000); log(r); }); return 'comecei a mapear a casa sozinho (aviso quando terminar)'; }
     if (a.acao === 'ir') { if (!M.acha(a.lugar)) return 'não conheço ' + a.lugar + '. ' + M.resumo(); comecaAtividade('ir'); M.vaiPara(a.lugar).then(r => { balao(r, 5000); log(r); }); return 'indo para ' + a.lugar + ' (aviso quando chegar)'; }
     return 'ação inválida';
   } });

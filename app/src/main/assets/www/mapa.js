@@ -123,7 +123,7 @@ let cmd = { x: 0, y: 0, t: 0, manual: false }; M.sensor = { d: -1, s: 0, t: 0 };
 M.aoComando = (caminho, j) => {
   const m = caminho.match(/^\/j\?x=(-?\d+)&y=(-?\d+)/);
   if (m) cmd = { x: +m[1], y: +m[2], t: Date.now(), manual: /&m=1/.test(caminho) };
-  if (j && typeof j === 'object' && 'd' in j) M.sensor = { d: +j.d, s: +j.s, t: Date.now() };
+  if (j && typeof j === 'object' && 'd' in j) { M.sensor = { d: +j.d, s: +j.s, t: Date.now() }; if (M.sensor.s && M.ok && Date.now() - (M.raioEm || 0) > 300) { M.raioEm = Date.now(); window.mapaRaio && mapaRaio(M.sensor.d); } }
 };
 // obstaculo na frente pela camera: coisa grande embaixo no meio da imagem
 function obstaculoCamera() {
@@ -174,8 +174,11 @@ const q8 = v => { const a = new Int8Array(v.length); for (let i = 0; i < v.lengt
 const dq = s => { const b = atob(s), a = new Int8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = (b.charCodeAt(i) << 24) >> 24; const f = new Float32Array(a.length); let n = 0; for (let i = 0; i < a.length; i++) { f[i] = a[i]; n += a[i] * a[i]; } n = Math.sqrt(n) || 1; for (let i = 0; i < a.length; i++) f[i] /= n; return f; };
 const cacheV = new Map(); const vetor = vw => { if (!cacheV.has(vw.e)) cacheV.set(vw.e, dq(vw.e)); return cacheV.get(vw.e); };
 const nomeOk = n => String(n || '').toLowerCase().replace(/^(o|a|os|as|no|na|pro|pra|para o|para a)\s+/, '').trim();
-M.acha = nome => { nome = nomeOk(nome); return casa.lugares.find(l => l.nome === nome) || casa.lugares.find(l => l.nome.includes(nome) || nome.includes(l.nome)); };
-M.lugares = () => casa.lugares.map(l => l.nome);
+M.acha = nome => { nome = nomeOk(nome); if (!nome) return null; const ls = casa.lugares.filter(l => !l.auto); return ls.find(l => l.nome === nome) || ls.find(l => l.nome.includes(nome) || nome.includes(l.nome)); };
+M.lugares = () => casa.lugares.filter(l => !l.auto).map(l => l.nome);
+// comodo com nome mais perto de um ponto (os pontos que ele marca sozinho mapeando nao tem nome)
+M.comodoDe = l => { if (!l) return ''; if (!l.auto) return l.nome; let b = null, bd = 1e9; for (const o of casa.lugares) if (!o.auto) { const d = Math.hypot(o.x - l.x, o.y - l.y); if (d < bd) { bd = d; b = o; } } return b && bd < 450 ? b.nome : ''; };
+M.comodo = () => M.comodoDe(casa.lugares.find(l => l.nome === M.lugar));
 
 // trilha desde o ultimo lugar ensinado (pontos a cada ~30 cm)
 M.trilha = null;
@@ -247,7 +250,7 @@ M.ondeEstou = async function (girar) {
   if (!best || best.s < 0.6 || best.s - segundo < 0.03) return null;
   // corrige a posicao e o rumo pelo lugar reconhecido
   M.x = best.l.x; M.y = best.l.y; M.acertaRumo(M.rumo() + best.dh); M.ok = true; M.lugar = best.l.nome;
-  return { nome: best.l.nome, s: best.s };
+  return { nome: M.comodoDe(best.l) || 'um lugar sem nome', no: best.l.nome, s: best.s };
 };
 
 // "aqui e o quarto": grava o lugar e o caminho desde o ultimo lugar
@@ -257,6 +260,10 @@ M.ensina = async function (nome) {
   const g = ++gerNav;
   let l = M.acha(nome); if (l && l.nome !== nome) l = null;
   if (!casa.lugares.length) { M.x = 0; M.y = 0; M.acertaRumo(0); }
+  if (!l) {   // tem um ponto marcado sozinho (mapeando) bem aqui? vira este comodo
+    const a = casa.lugares.filter(o => o.auto).map(o => ({ o, d: Math.hypot(o.x - M.x, o.y - M.y) })).sort((p, q) => p.d - q.d)[0];
+    if (a && a.d < 80) { l = a.o; const velho = l.nome; l.nome = nome; delete l.auto; for (const c of casa.caminhos) { if (c.a === velho) c.a = nome; if (c.b === velho) c.b = nome; } if (M.trilha && M.trilha.de === velho) M.trilha.de = nome; }
+  }
   if (!l) { l = { nome, x: Math.round(M.x), y: Math.round(M.y), vistas: [] }; casa.lugares.push(l); } else { l.x = Math.round(l.x * 0.5 + M.x * 0.5); l.y = Math.round(l.y * 0.5 + M.y * 0.5); M.x = l.x; M.y = l.y; }
   // caminho desde o lugar anterior
   if (M.trilha && M.trilha.de && M.trilha.de !== nome && M.trilha.pts.length >= 1) {
@@ -313,8 +320,9 @@ M.vaiPara = async function (nome) {
   const g = ++gerNav; M.navegando = true;
   try {
     // onde estou? (se nao tiver certeza, olha em volta)
-    let aqui = M.ok && M.lugar ? M.acha(M.lugar) : null;
-    if (!aqui || Date.now() - (M.okEm || 0) > 120000) { const r = await M.ondeEstou(true); aqui = r ? M.acha(r.nome) : aqui; }
+    const noDe = n => casa.lugares.find(o => o.nome === n) || null;
+    let aqui = M.ok && M.lugar ? noDe(M.lugar) : null;
+    if (!aqui || Date.now() - (M.okEm || 0) > 120000) { const r = await M.ondeEstou(true); aqui = r ? noDe(r.no) : aqui; }
     if (!vivo(g)) return 'parei';
     if (!aqui) return 'não sei onde estou. Me leve até um lugar que eu conheço ou diga "aqui é ..."';
     if (aqui.nome === l.nome) return 'já estou ' + (/^[aeiou]/.test(l.nome) ? 'na ' : 'no ') + l.nome;
@@ -329,12 +337,12 @@ M.vaiPara = async function (nome) {
       const pt = p.pts[i];
       if (!await vaiAte(pt[0], pt[1], g, i === p.pts.length - 1)) { if (!vivo(g)) return 'parei'; return 'não consegui chegar: o caminho está fechado'; }
       // a imagem manda: se ja estou vendo o lugar de destino perto do fim do caminho, cheguei
-      if (i >= p.pts.length - 3 && i < p.pts.length - 1) { await tankGet('/j?x=0&y=0').catch(() => {}); const rr = await M.ondeEstou(false); if (rr && rr.nome === l.nome && rr.s > 0.85) { await anda(1200, cfg.navY, 0, g); break; } }   // ve o destino (talvez da porta): entra mais um pouco
+      if (i >= p.pts.length - 3 && i < p.pts.length - 1) { await tankGet('/j?x=0&y=0').catch(() => {}); const rr = await M.ondeEstou(false); if (rr && rr.no === l.nome && rr.s > 0.85) { await anda(1200, cfg.navY, 0, g); break; } }   // ve o destino (talvez da porta): entra mais um pouco
     }
     await tankGet('/j?x=0&y=0').catch(() => {});
     let r = await M.ondeEstou(false);
     // o caminho acabou mas a imagem ainda nao e do destino: a distancia medida errou; continua na mesma direcao aos poucos
-    for (let k = 0; k < 8 && vivo(g) && r && r.nome !== l.nome; k++) {
+    for (let k = 0; k < 8 && vivo(g) && r && r.no !== l.nome; k++) {
       const ult = p.pts[p.pts.length - 1], pen = p.pts[Math.max(0, p.pts.length - 2)];
       const rumoFim = (Math.atan2(ult[0] - pen[0], ult[1] - pen[1]) * 180 / Math.PI + 360) % 360;
       if (Math.abs(difAng(rumoFim, M.rumo())) > 20) await giraPara(rumoFim, g);
@@ -342,9 +350,9 @@ M.vaiPara = async function (nome) {
       await tankGet('/j?x=0&y=0').catch(() => {}); await esp(300); r = await M.ondeEstou(false);
     }
     if (!vivo(g)) return 'parei';
-    if (r && r.nome === l.nome) { M.x = l.x; M.y = l.y; }
+    if (r && r.no === l.nome) { M.x = l.x; M.y = l.y; }
     M.lugar = l.nome; M.ok = true; M.okEm = Date.now(); M.trilha = { de: l.nome, pts: [[l.x, l.y]] };
-    return 'cheguei ' + (/a$/.test(l.nome) ? 'na ' : 'no ') + l.nome + (r && r.nome !== l.nome ? ' (mas parece ' + r.nome + ')' : '');
+    return 'cheguei ' + (/a$/.test(l.nome) ? 'na ' : 'no ') + l.nome + (r && r.no !== l.nome ? ' (mas parece ' + r.nome + ')' : '');
   } finally { if (vivo(g)) M.navegando = false; tankGet('/j?x=0&y=0').catch(() => {}); }
 };
 // passear: anda pela casa sem bater (desvia), e vai reconhecendo os lugares
@@ -362,9 +370,133 @@ M.passeia = async function (on) {
   })();
   return 'passeando pela casa (desviando das coisas)';
 };
+
+function lugaresComObjetos() { const t = M.lugares().map(l => { const o = memoria.objetosDe(l); return o.length ? l + ': ' + o.slice(0, 6).join(', ') : ''; }).filter(Boolean); return t.length ? ' O que vi: ' + t.join('; ') + '.' : ''; }
+
+// ------------------------------------------------------------ MAPEAR sozinho: grade de ocupacao (sensor + giroscopio/rumo + camera)
+// Cada leitura do sensor de distancia pinta de "livre" o caminho ate o obstaculo e marca o obstaculo.
+// O rumo vem do giroscopio do tanque (ou do celular/camera), a distancia andada do sensor calibrado.
+// Explora indo sempre para a "fronteira" mais perto (borda entre o conhecido livre e o desconhecido).
+// A cada ~1,2 m guarda um ponto com 8 fotos-assinatura (para se localizar depois) e liga ao anterior.
+const CEL = 15, CHG = 'mapaGrade';
+let grade = new Map(); try { for (const [k, v] of JSON.parse(localStorage.getItem(CHG) || '[]')) grade.set(k, v); } catch (e) { }
+const salvaGrade = () => { try { localStorage.setItem(CHG, JSON.stringify([...grade].filter(([, v]) => Math.abs(v) >= 2))); } catch (e) { } };
+const ck = (cx, cy) => cx + ',' + cy, cel = v => Math.round(v / CEL);
+function marca(x, y, dv) { const k = ck(cel(x), cel(y)); grade.set(k, Math.max(-8, Math.min(8, (grade.get(k) || 0) + dv))); }
+const ocup = (cx, cy) => (grade.get(ck(cx, cy)) || 0) >= 2, livre = (cx, cy) => (grade.get(ck(cx, cy)) || 0) <= -2, conhecida = (cx, cy) => grade.has(ck(cx, cy));
+window.mapaRaio = d => {   // uma leitura do sensor na direcao do rumo
+  if (!(d > 0)) return;
+  const h = M.rumo() * Math.PI / 180, sx = Math.sin(h), sy = Math.cos(h), max = Math.min(d - 8, 220);
+  for (let r = 12; r < max; r += CEL * 0.6) marca(M.x + r * sx, M.y + r * sy, -1);
+  if (d < 230) marca(M.x + d * sx, M.y + d * sy, 3);
+  marca(M.x, M.y, -2);
+};
+M.aoImu.push(ev => { if (ev === 'bateu' && M.ok) { const h = M.rumo() * Math.PI / 180; marca(M.x + 18 * Math.sin(h), M.y + 18 * Math.cos(h), 5); } });
+setInterval(() => { if (M.ok && obstaculoCamera()) { const h = M.rumo() * Math.PI / 180; marca(M.x + 28 * Math.sin(h), M.y + 28 * Math.cos(h), 1); } }, 1000);
+M.grade = () => grade;
+
+async function leSonar() { const j = await tankGet('/rs').catch(() => null); if (j && j.s && j.d > 0) { M.sensor = { d: +j.d, s: 1, t: Date.now() }; return +j.d; } return -1; }
+// olha em volta (8 direcoes): sensor na grade e fotos-assinatura para o ponto
+async function varre(g) {
+  const h0 = M.rumo(), vistas = [];
+  for (let k = 0; k < 8 && vivo(g); k++) {
+    if (k) await giraPara((h0 + k * 45) % 360, g);
+    await esp(300); const d = await leSonar(); if (d > 0) mapaRaio(d);
+    const e = await visao.assinatura(); if (e) vistas.push({ h: Math.round(M.rumo()), e: q8(e) });
+  }
+  if (vivo(g)) await giraPara(h0, g);
+  return vistas;
+}
+let nAuto = 0;
+function pontoAuto(vistas) {   // ponto sem nome (ate alguem dizer "aqui e ...")
+  const perto = casa.lugares.map(o => ({ o, d: Math.hypot(o.x - M.x, o.y - M.y) })).sort((a, b) => a.d - b.d)[0];
+  let l;
+  if (perto && perto.d < 100) { l = perto.o; l.vistas = vistas.concat(l.vistas).slice(0, 16); }
+  else { nAuto = Math.max(nAuto, ...casa.lugares.filter(o => o.auto).map(o => +o.nome.slice(1) || 0)) + 1; l = { nome: '#' + nAuto, auto: true, x: Math.round(M.x), y: Math.round(M.y), vistas }; casa.lugares.push(l); }
+  if (M.trilha && M.trilha.de && M.trilha.de !== l.nome) {
+    const pts = M.trilha.pts.concat([[l.x, l.y]]);
+    casa.caminhos = casa.caminhos.filter(c => !((c.a === M.trilha.de && c.b === l.nome) || (c.a === l.nome && c.b === M.trilha.de)));
+    casa.caminhos.push({ a: M.trilha.de, b: l.nome, pts });
+  }
+  M.trilha = { de: l.nome, pts: [[l.x, l.y]] }; M.lugar = l.nome; M.ok = true; M.okEm = Date.now();
+  return l;
+}
+// fronteira mais perto alcancavel por celulas livres (com folga de 1 celula para o corpo do tanque)
+function fronteira(ruins) {
+  const sx = cel(M.x), sy = cel(M.y), ant = new Map([[ck(sx, sy), null]]), fila = [[sx, sy]]; let perto = null;
+  const caminhoAte = (x, y) => {   // monta o caminho de volta ate o tanque
+    const pts = []; let k = ck(x, y), n = 0;
+    while (k) { const [a, b] = k.split(',').map(Number); if (n++ % 4 === 0) pts.unshift([a * CEL, b * CEL]); k = ant.get(k); }
+    pts.shift(); if (!pts.length || pts[pts.length - 1][0] !== x * CEL || pts[pts.length - 1][1] !== y * CEL) pts.push([x * CEL, y * CEL]);
+    return { k: ck(x, y), pts };
+  };
+  const folga = (x, y) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (ocup(x + i, y + j)) return false; return true; };
+  for (let q = 0; q < fila.length && q < 8000; q++) {
+    const [x, y] = fila[q];
+    const dd = Math.hypot(x - sx, y - sy);
+    const ehFront = livre(x, y) && dd >= 3 && !ruins.has(ck(x, y)) && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([i, j]) => !conhecida(x + i, y + j));
+    if (ehFront && !perto) perto = [x, y];
+    if (ehFront && dd >= 6) return caminhoAte(x, y);   // prefere uma fronteira a ~1 m (rende mais que passinhos)
+
+    for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const nx = x + i, ny = y + j, nk = ck(nx, ny);
+      if (ant.has(nk) || ocup(nx, ny) || (!livre(nx, ny) && Math.hypot(nx - sx, ny - sy) > 2) || (Math.hypot(nx - sx, ny - sy) > 2 && !folga(nx, ny))) continue;   // perto do tanque deixa sair mesmo encostado
+      ant.set(nk, ck(x, y)); fila.push([nx, ny]);
+    }
+  }
+  return perto ? caminhoAte(perto[0], perto[1]) : null;
+}
+M.mapeando = false;
+M.mapeia = async function (minutos) {
+  if (!window.visao) return 'sem câmera';
+  const g = ++gerNav; M.mapeando = M.navegando = true;
+  const ruins = new Set(); let paradas = 0, semSaida = 0; const t0 = Date.now(), lim = (minutos || 10) * 60000;
+  try {
+    if (!casa.lugares.length) { M.x = 0; M.y = 0; M.acertaRumo(0); M.ok = true; }
+    else if (!M.ok || Date.now() - (M.okEm || 0) > 120000) { const r = await M.ondeEstou(true); if (!r) { M.ok = true; log('mapa: não reconheci onde estou; começo um pedaço novo do mapa'); } }
+    M.trilha = M.trilha || null;
+    while (vivo(g) && Date.now() - t0 < lim && paradas < 60) {
+      const vistas = await varre(g); if (!vivo(g)) break;
+      pontoAuto(vistas); paradas++; salva(); salvaGrade();
+      let f = fronteira(ruins);
+      if (!f && semSaida < 2) {   // encostado em algo? da uma rezinha, gira um pouco e olha de novo antes de desistir
+        semSaida++; const fim = Date.now() + 700;
+        while (Date.now() < fim && vivo(g)) { await tankGet('/j?x=0&y=-35').catch(() => {}); await esp(120); }
+        await tankGet('/j?x=0&y=0').catch(() => {}); await giraPara((M.rumo() + 135) % 360, g); continue;
+      }
+      if (!f) break;
+      semSaida = 0;
+      log('mapa: indo para a fronteira (' + f.pts.length + ' passos)');
+      const caminho = f.pts.slice(0, 8);   // no maximo ~1,2-1,8 m e olha de novo
+      let ok = true;
+      for (let i = 0; i < caminho.length && vivo(g); i++) { if (!await vaiAte(caminho[i][0], caminho[i][1], g, i === caminho.length - 1)) { ok = false; break; } if (M.trilha) marcaTrilha(); }
+      if (!ok) { ruins.add(f.k); const h = M.rumo() * Math.PI / 180; marca(M.x + 25 * Math.sin(h), M.y + 25 * Math.cos(h), 3); }
+    }
+    if (!vivo(g)) return 'parei de mapear';
+    salva(); salvaGrade();
+    const livres = [...grade.values()].filter(v => v <= -2).length;
+    return 'terminei de mapear: uns ' + Math.round(livres * CEL * CEL / 10000) + ' m² de chão livre, ' + casa.lugares.filter(l => l.auto).length + ' pontos novos. Agora me diga o nome dos cômodos ("aqui é a sala") quando eu estiver neles.';
+  } finally { if (vivo(g)) { M.navegando = false; } M.mapeando = false; tankGet('/j?x=0&y=0').catch(() => {}); }
+};
+// desenho do mapa (Ajustes > Mapa da casa)
+M.desenha = cv => {
+  if (!cv) return; const c = cv.getContext('2d'), W = cv.width, H = cv.height; c.fillStyle = '#111'; c.fillRect(0, 0, W, H);
+  const pts = [...grade.keys()].map(k => k.split(',').map(Number)).concat(casa.lugares.map(l => [cel(l.x), cel(l.y)]), [[cel(M.x), cel(M.y)]]);
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), x0 = Math.min(...xs) - 2, x1 = Math.max(...xs) + 2, y0 = Math.min(...ys) - 2, y1 = Math.max(...ys) + 2;
+  const e = Math.min(W / (x1 - x0 + 1), H / (y1 - y0 + 1)), px = x => (x - x0) * e, py = y => H - (y - y0 + 1) * e;
+  for (const [k, v] of grade) { const [x, y] = k.split(',').map(Number); if (Math.abs(v) < 2) continue; c.fillStyle = v > 0 ? '#e74c3c' : '#2d4a3e'; c.fillRect(px(x), py(y), Math.ceil(e), Math.ceil(e)); }
+  c.strokeStyle = '#f1c40f'; c.lineWidth = 1.5; for (const k of casa.caminhos) { c.beginPath(); k.pts.forEach((p, i) => i ? c.lineTo(px(p[0] / CEL) + e / 2, py(p[1] / CEL) + e / 2) : c.moveTo(px(p[0] / CEL) + e / 2, py(p[1] / CEL) + e / 2)); c.stroke(); }
+  c.font = 'bold 13px sans-serif';
+  for (const l of casa.lugares) { const x = px(l.x / CEL) + e / 2, y = py(l.y / CEL) + e / 2; c.fillStyle = l.auto ? '#7f8c8d' : '#3498db'; c.beginPath(); c.arc(x, y, l.auto ? 3 : 6, 0, 7); c.fill(); if (!l.auto) { c.fillStyle = '#fff'; c.fillText(l.nome, x + 8, y + 4); } }
+  for (const b of casa.batidas || []) { c.fillStyle = '#ff7675'; c.fillText('✕', px(b.x / CEL), py(b.y / CEL) + e); }
+  const h = M.rumo() * Math.PI / 180, rx = px(M.x / CEL) + e / 2, ry = py(M.y / CEL) + e / 2; c.fillStyle = '#2ecc71'; c.beginPath(); c.arc(rx, ry, 6, 0, 7); c.fill();
+  c.strokeStyle = '#2ecc71'; c.lineWidth = 3; c.beginPath(); c.moveTo(rx, ry); c.lineTo(rx + 16 * Math.sin(h), ry - 16 * Math.cos(h)); c.stroke();
+  c.fillStyle = '#aaa'; c.font = '11px sans-serif'; c.fillText('1 quadradinho = ' + CEL + ' cm   verde-escuro: livre   vermelho: obstáculo   amarelo: caminhos', 6, H - 6);
+};
+setTimeout(() => { const b = document.getElementById('mapaVer'), cv = document.getElementById('mapaCv'); if (b && cv) b.onclick = () => { M.desenha(cv); const t = document.getElementById('mapaTxt'); if (t) t.textContent = M.resumo(); }; }, 0);
 M.para = () => { gerNav++; M.navegando = M.passeando = false; };
-M.esquece = () => { casa = { lugares: [], caminhos: [] }; cacheV.clear(); M.trilha = null; M.ok = false; M.lugar = ''; salva(); return 'esqueci o mapa da casa'; };
-M.resumo = () => casa.lugares.length ? 'lugares que eu conheço: ' + casa.lugares.map(l => l.nome).join(', ') + '. Caminhos: ' + (casa.caminhos.map(c => c.a + '↔' + c.b).join(', ') || 'nenhum ainda') + '.' + (M.lugar ? ' Acho que estou ' + (/a$/.test(M.lugar) ? 'na ' : 'no ') + M.lugar + '.' : '') : 'ainda não conheço nenhum lugar. Me leve até um cômodo e diga "aqui é a sala".';
+M.esquece = () => { casa = { lugares: [], caminhos: [] }; grade.clear(); salvaGrade(); cacheV.clear(); M.trilha = null; M.ok = false; M.lugar = ''; salva(); return 'esqueci o mapa da casa'; };
+M.resumo = () => M.lugares().length || casa.lugares.length ? 'lugares que eu conheço: ' + (M.lugares().join(', ') || 'nenhum com nome') + (casa.lugares.some(l => l.auto) ? ' (e ' + casa.lugares.filter(l => l.auto).length + ' pontos que mapeei sozinho)' : '') + '. Caminhos: ' + (casa.caminhos.filter(c => c.a[0] !== '#' && c.b[0] !== '#').map(c => c.a + '↔' + c.b).join(', ') || 'pelo mapa') + '.' + (M.comodo() ? ' Acho que estou ' + (/a$/.test(M.comodo()) ? 'na ' : 'no ') + M.comodo() + '.' : '') + (window.memoria ? lugaresComObjetos() : '') : 'ainda não conheço nenhum lugar. Me leve até um cômodo e diga "aqui é a sala".';
 M.casa = () => casa;
 
 // sempre ligado: parado e sem nada para fazer, de vez em quando confere onde esta pela imagem
