@@ -180,9 +180,15 @@ const dq = s => { const b = atob(s), a = new Int8Array(b.length); for (let i = 0
 const cacheV = new Map(); const vetor = vw => { if (!cacheV.has(vw.e)) cacheV.set(vw.e, dq(vw.e)); return cacheV.get(vw.e); };
 const nomeOk = n => String(n || '').toLowerCase().replace(/^(o|a|os|as|no|na|pro|pra|para o|para a)\s+/, '').trim();
 M.acha = nome => { nome = nomeOk(nome); if (!nome) return null; const ls = casa.lugares.filter(l => !l.auto); return ls.find(l => l.nome === nome) || ls.find(l => l.nome.includes(nome) || nome.includes(l.nome)); };
-M.lugares = () => casa.lugares.filter(l => !l.auto).map(l => l.nome);
+M.lugares = () => casa.lugares.filter(l => !l.auto && !l.coisa).map(l => l.nome);   // comodos
+M.coisas = () => casa.lugares.filter(l => l.coisa).map(l => l.nome);               // coisas ensinadas ("aqui é a árvore de natal")
+const COMODO = /^(sala|quarto|cozinha|banheiro|lavabo|varanda|sacada|corredor|escrit[oó]rio|garagem|lavanderia|[aá]rea|quintal|jardim|copa|closet|entrada|porta|hall|su[ií]te|dep[oó]sito|despensa|sal[aã]o|lugar|canto|caminha|casa|cama)\b/;
+M.ehComodo = n => COMODO.test(nomeOk(n));
+// artigo pelo genero da primeira palavra ("a árvore de natal", "o sofá", "a bola")
+M.artigo = n => { const w = String(n || '').toLowerCase().split(' ')[0]; return (/(a|ã|ção|são|dade|gem)$/.test(w) || /^(árvore|arvore|tv|luz|mãe|parede|chave|estante|rede|torre|ponte|cômoda|lâmpada|tomada|pia)$/.test(w)) && !/^(sofá|dia|mapa|problema|planeta|ônibus|pijama|panda|controle)$/.test(w) ? 'a ' : 'o '; };
+const art = n => M.artigo(n) + n, noNa = n => (M.artigo(n) === 'a ' ? 'na ' : 'no ') + n;
 // comodo com nome mais perto de um ponto (os pontos que ele marca sozinho mapeando nao tem nome)
-M.comodoDe = l => { if (!l) return ''; if (!l.auto) return l.nome; let b = null, bd = 1e9; for (const o of casa.lugares) if (!o.auto) { const d = Math.hypot(o.x - l.x, o.y - l.y); if (d < bd) { bd = d; b = o; } } return b && bd < 450 ? b.nome : ''; };
+M.comodoDe = l => { if (!l) return ''; if (!l.auto && !l.coisa) return l.nome; let b = null, bd = 1e9; for (const o of casa.lugares) if (!o.auto && !o.coisa) { const d = Math.hypot(o.x - l.x, o.y - l.y); if (d < bd) { bd = d; b = o; } } return b && bd < 450 ? b.nome : ''; };
 M.comodo = () => M.comodoDe(casa.lugares.find(l => l.nome === M.lugar));
 
 // trilha desde o ultimo lugar ensinado (pontos a cada ~30 cm)
@@ -269,7 +275,7 @@ M.ensina = async function (nome) {
     const a = casa.lugares.filter(o => o.auto).map(o => ({ o, d: Math.hypot(o.x - M.x, o.y - M.y) })).sort((p, q) => p.d - q.d)[0];
     if (a && a.d < 80) { l = a.o; const velho = l.nome; l.nome = nome; delete l.auto; for (const c of casa.caminhos) { if (c.a === velho) c.a = nome; if (c.b === velho) c.b = nome; } if (M.trilha && M.trilha.de === velho) M.trilha.de = nome; }
   }
-  if (!l) { l = { nome, x: Math.round(M.x), y: Math.round(M.y), vistas: [] }; casa.lugares.push(l); } else { l.x = Math.round(l.x * 0.5 + M.x * 0.5); l.y = Math.round(l.y * 0.5 + M.y * 0.5); M.x = l.x; M.y = l.y; }
+  if (!l) { l = { nome, x: Math.round(M.x), y: Math.round(M.y), vistas: [] }; if (!M.ehComodo(nome)) l.coisa = true; casa.lugares.push(l); } else { l.x = Math.round(l.x * 0.5 + M.x * 0.5); l.y = Math.round(l.y * 0.5 + M.y * 0.5); M.x = l.x; M.y = l.y; }
   // caminho desde o lugar anterior
   if (M.trilha && M.trilha.de && M.trilha.de !== nome && M.trilha.pts.length >= 1) {
     const pts = M.trilha.pts.concat([[l.x, l.y]]);
@@ -286,6 +292,7 @@ M.ensina = async function (nome) {
   l.vistas = novas.concat(l.vistas).slice(0, 16);
   M.trilha = { de: nome, pts: [[l.x, l.y]] }; M.ok = true; M.lugar = nome;
   salva();
+  if (l.coisa) return 'aprendi onde fica ' + nome + (M.comodoDe(l) ? ' (' + (/a$/.test(M.comodoDe(l)) ? 'na ' : 'no ') + M.comodoDe(l) + ')' : '') + '. Quando perguntarem, eu levo até lá';
   return 'aprendi: aqui é ' + nome + ' (' + novas.length + ' vistas)' + (casa.caminhos.some(c => c.b === nome || c.a === nome) ? ' e o caminho até aqui' : '');
 };
 
@@ -501,14 +508,56 @@ M.desenha = cv => {
   const e = Math.min(W / (x1 - x0 + 1), H / (y1 - y0 + 1)), px = x => (x - x0) * e, py = y => H - (y - y0 + 1) * e;
   for (const [k, v] of grade) { const [x, y] = k.split(',').map(Number); if (Math.abs(v) < 2) continue; c.fillStyle = v > 0 ? '#e74c3c' : '#2d4a3e'; c.fillRect(px(x), py(y), Math.ceil(e), Math.ceil(e)); }
   c.strokeStyle = '#f1c40f'; c.lineWidth = 1.5; for (const k of casa.caminhos) { c.beginPath(); k.pts.forEach((p, i) => i ? c.lineTo(px(p[0] / CEL) + e / 2, py(p[1] / CEL) + e / 2) : c.moveTo(px(p[0] / CEL) + e / 2, py(p[1] / CEL) + e / 2)); c.stroke(); }
-  c.font = 'bold 13px sans-serif';
-  for (const l of casa.lugares) { const x = px(l.x / CEL) + e / 2, y = py(l.y / CEL) + e / 2; c.fillStyle = l.auto ? '#7f8c8d' : '#3498db'; c.beginPath(); c.arc(x, y, l.auto ? 3 : 6, 0, 7); c.fill(); if (!l.auto) { c.fillStyle = '#fff'; c.fillText(l.nome, x + 8, y + 4); } }
+  const f = Math.max(13, Math.round(W / 34)), fs = Math.round(f * 0.8);   // letras legiveis no celular
+  c.font = 'bold ' + f + 'px sans-serif';
+  for (const l of casa.lugares.filter(l => !l.coisa)) { const x = px(l.x / CEL) + e / 2, y = py(l.y / CEL) + e / 2; c.fillStyle = l.auto ? '#7f8c8d' : '#3498db'; c.beginPath(); c.arc(x, y, l.auto ? 3 : 6, 0, 7); c.fill(); if (!l.auto) { c.fillStyle = '#fff'; c.fillText(l.nome, x + 8, y + 4); } }
+  for (const l of casa.lugares.filter(l => l.coisa)) { const x = px(l.x / CEL) + e / 2, y = py(l.y / CEL) + e / 2; c.fillStyle = '#f39c12'; c.fillText('★ ' + l.nome, x - f / 3, y + f / 3); }
+  if (window.memoria && memoria.posicoes) { c.font = fs + 'px sans-serif'; for (const o of memoria.posicoes()) { const x = px(o.x / CEL) + e / 2, y = py(o.y / CEL) + e / 2; c.fillStyle = '#c39bd3'; c.fillText('• ' + o.nome, x - 3, y + 3); } c.font = 'bold ' + f + 'px sans-serif'; }
   for (const b of casa.batidas || []) { c.fillStyle = '#ff7675'; c.fillText('✕', px(b.x / CEL), py(b.y / CEL) + e); }
   const h = M.rumo() * Math.PI / 180, rx = px(M.x / CEL) + e / 2, ry = py(M.y / CEL) + e / 2; c.fillStyle = '#2ecc71'; c.beginPath(); c.arc(rx, ry, 6, 0, 7); c.fill();
   c.strokeStyle = '#2ecc71'; c.lineWidth = 3; c.beginPath(); c.moveTo(rx, ry); c.lineTo(rx + 16 * Math.sin(h), ry - 16 * Math.cos(h)); c.stroke();
-  c.fillStyle = '#aaa'; c.font = '11px sans-serif'; c.fillText('1 quadradinho = ' + CEL + ' cm   verde-escuro: livre   vermelho: obstáculo   amarelo: caminhos', 6, H - 6);
+  c.fillStyle = '#aaa'; c.font = Math.round(fs * 0.85) + 'px sans-serif'; c.fillText('1 quadradinho = ' + CEL + ' cm   verde-escuro: livre  vermelho: obstáculo  ✕ batida  amarelo: caminhos  ★ coisas  • objetos vistos', 6, H - 6);
 };
 setTimeout(() => { const b = document.getElementById('mapaVer'), cv = document.getElementById('mapaCv'); if (b && cv) b.onclick = () => { M.desenha(cv); const t = document.getElementById('mapaTxt'); if (t) t.textContent = M.resumo(); }; }, 0);
+// "cadê a árvore de natal?": coisa ensinada (ponto exato) > cômodo > objeto que a câmera viu (cômodo onde viu por último)
+M.onde = nome => {
+  const n = nomeOk(nome); if (!n) return null;
+  const l = M.acha(n);
+  if (l) { const c = M.comodoDe(l); return { tipo: l.coisa ? 'coisa' : 'comodo', nome: l.nome, ir: l.nome, comodo: c, txt: l.coisa ? (c ? art(l.nome).replace(/^./, x => x.toUpperCase()) + ' fica ' + noNa(c) : 'Sei onde fica ' + art(l.nome)) : 'É um lugar da casa que eu conheço' }; }
+  if (window.memoria && memoria.ondeVi) { const v = memoria.ondeVi(n); if (v && v.lugar && M.acha(v.lugar)) return { tipo: 'visto', nome: v.nome, ir: v.lugar, comodo: v.lugar, en: v.en, txt: 'Vi ' + art(v.nome) + ' ' + noNa(v.lugar) + ' ' + v.quando }; }
+  return null;
+};
+M.levaAte = async function (nome) {
+  const o = M.onde(nome); if (!o) return 'não sei onde está ' + nomeOk(nome);
+  const r = await M.vaiPara(o.ir);
+  if (!/^(cheguei|já estou)/.test(r) || o.tipo !== 'visto' || !window.visao) return r;
+  // objeto visto: chegando no comodo, olha em volta ate ver e chega perto (seguir objeto por uns segundos)
+  const en = o.en || (visao.nomeEn && visao.nomeEn(o.nome)); if (!en) return r;
+  const g = gerNav, h0 = M.rumo();
+  for (let k = 0; k < 8 && vivo(g); k++) {
+    if ((visao.objetos || []).some(x => x.nome === en && x.score > 0.45)) {
+      await visao.segue(en); await esp(9000); if (visao.seguindo && visao.segueObj === en) visao.para();
+      return r + ' e achei ' + o.nome + '!';
+    }
+    await giraPara((h0 + (k + 1) * 45) % 360, g); await esp(700);
+  }
+  return r + ', mas não vi ' + o.nome + ' por aqui agora';
+};
+// nao sabe onde esta (coisa que a camera conhece): passa pelos comodos olhando em volta ate ver; achando, a memoria guarda
+M.procura = async function (en, nome) {
+  if (!window.visao || !en) return 'não sei procurar isso';
+  const viu = () => (visao.objetos || []).some(x => x.nome === en && x.score > 0.45) && Date.now() - (visao.ultObjetos || 0) < 2000;
+  const olha = async g => { const h0 = M.rumo(); for (let k = 0; k < 8 && vivo(g); k++) { await esp(800); if (viu()) return true; await giraPara((h0 + (k + 1) * 45) % 360, g); } return false; };
+  let g = ++gerNav;
+  if (await olha(g)) return 'achei ' + nome + ' aqui' + (M.comodo() ? ' ' + (/a$/.test(M.comodo()) ? 'na ' : 'no ') + M.comodo() : '');
+  for (const l of M.lugares()) {
+    if (!vivo(g) || l === M.comodo()) continue;
+    const r = await M.vaiPara(l); g = gerNav;
+    if (!/^(cheguei|já estou)/.test(r)) continue;
+    if (await olha(g)) { if (window.memoria) memoria.viu(nome, l, M.x, M.y, en); return 'achei ' + nome + ' ' + (/a$/.test(l) ? 'na ' : 'no ') + l; }
+  }
+  return vivo(g) ? 'procurei pela casa e não achei ' + nome : 'parei';
+};
 M.para = () => { gerNav++; M.navegando = M.passeando = false; };
 M.esquece = () => { casa = { lugares: [], caminhos: [] }; grade.clear(); salvaGrade(); cacheV.clear(); M.trilha = null; M.ok = false; M.lugar = ''; salva(); return 'esqueci o mapa da casa'; };
 M.resumo = () => M.lugares().length || casa.lugares.length ? 'lugares que eu conheço: ' + (M.lugares().join(', ') || 'nenhum com nome') + (casa.lugares.some(l => l.auto) ? ' (e ' + casa.lugares.filter(l => l.auto).length + ' pontos que mapeei sozinho)' : '') + '. Caminhos: ' + (casa.caminhos.filter(c => c.a[0] !== '#' && c.b[0] !== '#').map(c => c.a + '↔' + c.b).join(', ') || 'pelo mapa') + '.' + (M.comodo() ? ' Acho que estou ' + (/a$/.test(M.comodo()) ? 'na ' : 'no ') + M.comodo() + '.' : '') + (window.memoria ? lugaresComObjetos() : '') : 'ainda não conheço nenhum lugar. Me leve até um cômodo e diga "aqui é a sala".';

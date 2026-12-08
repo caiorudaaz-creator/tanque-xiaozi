@@ -53,6 +53,31 @@ body.bebe #balao,body.bebe #sCtl,body.bebe #micInd{display:none!important}
 .pn small{display:block;color:var(--mut);font-size:12px;margin-top:4px;line-height:1.4}
 #log{user-select:text;-webkit-user-select:text;font:12px/1.4 ui-monospace,monospace;color:var(--mut);background:#0F151C;border-radius:10px;padding:8px;max-height:180px;overflow:auto;white-space:pre-wrap;margin-top:12px}
 #codigo{font-size:44px;font-weight:800;letter-spacing:6px;text-align:center;color:var(--ac);margin:10px 0}
+/* 1.29: menu em tela cheia, cartoes e secoes */
+.sheet.tela{align-items:stretch;background:rgba(0,0,0,.35);backdrop-filter:blur(6px)}
+.sheet.tela .pn{max-width:760px;max-height:none;height:100%;border-radius:0;margin:0 auto;padding:0 16px max(24px,env(safe-area-inset-bottom));border:0;background:linear-gradient(180deg,#121a23,#0b1016);animation:entra .22s ease-out}
+@keyframes entra{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.topo{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 0 10px;background:linear-gradient(180deg,#121a23 80%,rgba(18,26,35,0))}
+.topo h2{margin:0;font-size:22px}.topo small{color:var(--mut);font-size:12px}
+.pn button.x{flex:none;min-width:0;width:42px;height:42px;border-radius:50%;padding:0;font-size:22px;line-height:1;background:#1C2530}
+h3.sub{margin:18px 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:1px;color:var(--mut);font-weight:700}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.pn button.card{display:flex;align-items:center;gap:12px;text-align:left;padding:14px;border-radius:16px;background:#17212c;border:1px solid var(--line);min-width:0;transition:transform .12s,background .2s}
+.pn button.card:active{transform:scale(.97);background:#1e2b38}
+.card .ic{font-size:26px;width:44px;height:44px;display:grid;place-items:center;border-radius:12px;background:#0F151C;flex:none}
+.card b{display:block;font-size:15px}.card small{display:block;color:var(--mut);font-size:12px;margin-top:2px}
+.abas{display:flex;gap:6px;background:#0F151C;border:1px solid var(--line);border-radius:14px;padding:4px;margin:12px 0 4px}.pn .abas button{flex:1;min-width:0;border:0;background:none;border-radius:10px;padding:10px;font-weight:600;color:var(--mut)}.pn .abas button.on{background:#1f2b38;color:var(--tx)}
+.aba{display:none!important}.aba.on{display:block!important}.cards.aba.on{display:grid!important;margin-top:10px}
+.sec{display:none}.sec.on{display:block;animation:entra .2s ease-out}
+.destaque{display:flex;gap:12px;align-items:center;background:linear-gradient(135deg,#123832,#15202b);border:1px solid #1f4d45;border-radius:16px;padding:14px;margin:6px 0}
+.destaque small{display:block;color:#b9c7d3;margin-top:4px}.destaque button{flex:none;min-width:110px}
+.pn button.perigo{background:#2a1517;border-color:#5b2328;color:#fca5a5}
+.cmds{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;margin-top:8px}
+.cmdg{background:#17212c;border:1px solid var(--line);border-radius:14px;padding:10px 12px}.cmdg ul{margin:6px 0 0;padding-left:18px;font-size:14px;line-height:1.5;color:#cdd6df}
+#mapaCv{width:100%;aspect-ratio:72/52;background:#0d1117;border-radius:14px;border:1px solid var(--line);display:block;margin-top:4px}
+.item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-radius:12px;background:#17212c;margin-top:6px;font-size:14px}
+.item button{flex:none!important;min-width:0!important;padding:6px 10px!important;font-size:13px!important}
+.item span{flex:1;min-width:0;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -62,12 +87,13 @@ body.bebe #balao,body.bebe #sCtl,body.bebe #micInd{display:none!important}
 <div id="balao"></div>
 <button id="micInd" aria-label="Microfone: toque para começar ou parar de conversar"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="8.5" y="2" width="7" height="13" rx="3.5"/><path d="M5 11a7 7 0 0 0 14 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M12 18v4M8.5 22h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
 <button id="engr" aria-label="Modos e ajustes">⚙</button>
-<div class="sheet" id="sModos"><div class="pn">
-  <h2>O que vamos fazer?</h2>
+<div class="sheet tela" id="sModos"><div class="pn">
+  <div class="topo"><div><h2>Amiguinho</h2><small id="menuVer"></small></div><button id="modosFecha" class="x" aria-label="Fechar">✕</button></div>
   <div id="menuSt"><span class="chip" id="cXz"><span class="dot"></span><span>XiaoZhi</span></span><span class="chip" id="cTq"><span class="dot"></span><span>Tanque</span></span><span class="chip" id="cPad"><span class="dot"></span><span>Controle PS3</span></span><span class="chip" id="cImu"><span class="dot"></span><span>Giroscópio</span></span></div>
-  <div id="menuGrupos"></div>
-  <div class="row"><button id="menuAjustes">⚙️ Ajustes</button><button id="modosFecha">Fechar</button></div>
-  <div class="menuDica">Tudo aqui também funciona falando, por exemplo: "vamos brincar de estátua", "liga o modo vigia", "abre o controle", "abre os ajustes".</div>
+  <div class="abas" id="menuAbas"><button data-aba="faz" class="on">🎈 Fazer agora</button><button data-aba="cfg">⚙️ Configurar</button></div>
+  <div id="menuGrupos" class="aba on" data-aba="faz"></div>
+  <div class="cards aba" data-aba="cfg" id="menuCards"><button class="card" data-sec="calibrar"><span class="ic">🔧</span><span><b>Calibrar o tanque</b><small>motores, rosto, sensor e giroscópio</small></span></button><button class="card" data-sec="amiguinho"><span class="ic">🤖</span><span><b>Amiguinho (XiaoZhi)</b><small>conectar, voz e conversa</small></span></button><button class="card" data-sec="tanque"><span class="ic">🚙</span><span><b>Tanque e Wi-Fi</b><small>endereço, rede de casa e teste</small></span></button><button class="card" data-sec="mapa"><span class="ic">🗺️</span><span><b>Mapa da casa</b><small>cômodos, coisas e onde ele está</small></span></button><button class="card" data-sec="memoria"><span class="ic">🧠</span><span><b>Memória</b><small>o que ele sabe e cópia de segurança</small></span></button><button class="card" data-sec="spotify"><span class="ic">🎵</span><span><b>Spotify e dança</b><small>tocar música e dançar no ritmo</small></span></button><button class="card" data-sec="casa"><span class="ic">💡</span><span><b>Casa inteligente</b><small>Tuya / Smart Life</small></span></button><button class="card" data-sec="comandos"><span class="ic">🗣️</span><span><b>Comandos de voz</b><small>tudo o que dá para falar</small></span></button><button class="card" data-sec="seguir"><span class="ic">🎯</span><span><b>Câmera e seguir</b><small>reconhecer e seguir pessoas e coisas</small></span></button><button class="card" data-sec="olhos"><span class="ic">👀</span><span><b>Olhos e rosto</b><small>cor, tamanho e jeito de olhar</small></span></button><button class="card" data-sec="jeito"><span class="ic">🐾</span><span><b>Jeito de ser</b><small>vontades, rotina e caminha</small></span></button><button class="card" data-sec="bebe"><span class="ic">👶</span><span><b>Modo bebê</b><small>brincadeiras para a bebê</small></span></button><button class="card" data-sec="ps3"><span class="ic">🎮</span><span><b>Controle e outro celular</b><small>PS3 e ver de longe</small></span></button><button class="card" data-sec="avancado"><span class="ic">⚙️</span><span><b>Avançado</b><small>IDs, registro e problemas</small></span></button></div>
+  <div class="menuDica">Tudo aqui também funciona falando: "vamos brincar de estátua", "liga o modo vigia", "abre o controle", "abre os ajustes".</div>
 </div></div>
 <div id="sCtl"></div>
 
@@ -84,12 +110,17 @@ body.bebe #balao,body.bebe #sCtl,body.bebe #micInd{display:none!important}
   <div class="row"><button id="atCancela">Cancelar</button></div>
 </div></div>
 
-<div class="sheet" id="sCfg"><div class="pn">
-  <h2>Ajustes</h2>
-  <label>Endereço do tanque</label>
-  <input id="iTq" inputmode="url" placeholder="192.168.4.1">
-  <small>Em casa: tanque e celular no mesmo Wi-Fi (configure abaixo em "Wi-Fi do tanque"). Na rua: celular na rede "Tanque" com os dados móveis (4G) ligados.</small>
-  <label><input type="checkbox" id="iAcha" style="width:auto"> Achar o tanque sozinho na rede (troca o endereço quando ele mudar)</label>
+<div class="sheet tela" id="sCfg"><div class="pn">
+  <div class="topo"><button id="cfgVolta" class="x" aria-label="Voltar">‹</button><h2 id="cfgTit">Ajustes</h2><span></span></div>
+<section class="sec" data-sec="calibrar" data-tit="Calibrar o tanque">
+  <div class="destaque"><div><b>Calibração guiada</b><small>Um passo de cada vez: sentido e força dos motores, velocidade, limites do rosto, sensor de distância e giroscópio. Tudo fica salvo na placa do tanque e o amiguinho usa sozinho.</small></div><button id="calIni" class="pr">Começar</button></div>
+  <div id="calResumo" class="wfst">—</div>
+<h3 class="sub">Giroscópio</h3>
+  <label><input type="checkbox" id="iImu" style="width:auto"> Giroscópio MPU-6050 no tanque (VCC 5V, GND, SDA no D21, SCL no D22; pode ficar de cabeça para baixo. Precisa da placa v5.1)</label>
+  <div id="imuSt" class="wfst"></div>
+</section>
+<section class="sec" data-sec="amiguinho" data-tit="Amiguinho (XiaoZhi)">
+<h3 class="sub">Conexão</h3>
   <label>Servidor XiaoZhi (endereço OTA)</label>
   <input id="iOta" inputmode="url">
   <small>Padrão: https://api.tenclass.net/xiaozhi/ota/ (o servidor oficial do xiaozhi.me). Troque só se tiver um servidor próprio.</small>
@@ -104,8 +135,99 @@ body.bebe #balao,body.bebe #sCtl,body.bebe #micInd{display:none!important}
   <label><input type="checkbox" id="iFiltro" style="width:auto"> Filtro de ruído do celular (ligue só se o lugar for muito barulhento)</label>
   <label><input type="checkbox" id="iVozN" style="width:auto"> Voz tocada pelo Android (não corta; desligue só se ficar sem som)</label>
   <label><input type="checkbox" id="iEco" style="width:auto"> Cancelamento de eco (deixa o som mais baixo e abafado; só se ele se ouvir)</label>
-  <label><input type="checkbox" id="iBoca" style="width:auto"> Mostrar boca no rosto</label>
-  <h2 style="margin-top:18px">Olhos 👀</h2>
+<h3 class="sub">Voz</h3>
+  <div id="vozSt" class="wfst">—</div>
+  <div class="row"><button id="vozPrepara">Preparar falas do modo bebê e dos jogos</button><button id="vozLimpa">Esquecer falas guardadas</button></div>
+  <small>Todas as falas do app usam a voz escolhida no XiaoZhi. Cada frase é dita uma vez pelo XiaoZhi e fica guardada no celular. "Preparar" faz o amiguinho falar todas agora (leva uns minutos), assim o modo bebê fala mesmo sem internet. Se trocar a voz no XiaoZhi, toque em "Esquecer" e prepare de novo.</small>
+<h3 class="sub">Dispositivo</h3>
+  <small>O app guarda este ID, o endereço e o token: ao abrir ou atualizar o app ele conecta direto no mesmo agente, sem ativar de novo. Se um dia desinstalar o app, cole aqui o ID antigo e toque em "Usar este ID".</small>
+  <label>ID (MAC)</label>
+  <input id="iMac" autocapitalize="off" autocomplete="off" spellcheck="false">
+  <label>Client-Id</label>
+  <input id="iUuid" autocapitalize="off" autocomplete="off" spellcheck="false">
+  <div class="row"><button id="cfgCopiaId">📋 Copiar ID</button><button id="cfgUsaId">Usar este ID</button></div>
+  <div class="row"><button id="cfgAtiva">Reconectar</button><button id="cfgNovoId">Novo ID de dispositivo</button></div>
+</section>
+<section class="sec" data-sec="tanque" data-tit="Tanque e Wi-Fi">
+  <label>Endereço do tanque</label>
+  <input id="iTq" inputmode="url" placeholder="192.168.4.1">
+  <small>Em casa: tanque e celular no mesmo Wi-Fi (configure abaixo em "Wi-Fi do tanque"). Na rua: celular na rede "Tanque" com os dados móveis (4G) ligados.</small>
+  <label><input type="checkbox" id="iAcha" style="width:auto"> Achar o tanque sozinho na rede (troca o endereço quando ele mudar)</label>
+  <div class="row"><button id="cfgTeste" class="pr">Testar tanque</button></div>
+<h3 class="sub">Wi-Fi de casa</h3>
+  <div id="wfSt" class="wfst">Toque em "Ver situação".</div>
+  <div class="row"><button id="wfVer">Ver situação</button><button id="wfBusca">Procurar redes</button><button id="wfAcha">Achar tanque</button></div>
+  <div id="wfLista"></div>
+  <label>Rede de casa</label>
+  <input id="wfS" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="nome da rede">
+  <label>Senha</label>
+  <input id="wfP" type="password" autocapitalize="off" autocomplete="off" spellcheck="false">
+  <div class="row"><button class="pr" id="wfLiga">Conectar o tanque nesta rede</button><button id="wfEsquece">Esquecer</button></div>
+  <small>Para configurar, o celular precisa estar falando com o tanque (na rede "Tanque" ou no mesmo Wi-Fi). Depois que o tanque conectar, ligue o celular no Wi-Fi de casa: o app acha o tanque sozinho. A rede "Tanque" continua ligada para usar na rua. Precisa do programa do tanque v5.</small>
+</section>
+<section class="sec" data-sec="mapa" data-tit="Mapa da casa">
+  <canvas id="mapaCv" width="720" height="520"></canvas>
+  <div id="mapaTxt" class="wfst"></div>
+  <div id="mapaLista"></div>
+  <div class="row"><button id="mapaVer">Atualizar</button><button id="mapaMapear" class="pr">Mapear a casa</button></div>
+  <small>Para ensinar: leve o tanque até o lugar e diga "aqui é a sala". Para uma coisa: "a árvore de Natal fica aqui". Depois pergunte "cadê a árvore de Natal?" e ele leva você até lá. Os objetos que a câmera reconhece (bola, sofá, copo…) entram no mapa sozinhos.</small>
+  <div class="row"><button id="mapaEsquece" class="perigo">Esquecer o mapa</button></div>
+</section>
+<section class="sec" data-sec="memoria" data-tit="Memória">
+  <div id="memResumo" class="wfst">—</div>
+  <div class="destaque"><div><b>Cópia de segurança</b><small id="memCopiaTxt">Ele guarda tudo no celular e não perde ao atualizar o app. Uma cópia vai para Downloads/Amiguinho a cada poucas horas. Se reinstalar o app, use "Restaurar".</small></div></div>
+  <div class="row"><button id="memCopia" class="pr">Fazer cópia agora</button><button id="memRestBot">Restaurar de um arquivo</button></div>
+  <input type="file" id="memRestaura" accept="application/json,.json" style="display:none">
+<h3 class="sub">O que me contaram</h3>
+  <div id="memFatos"></div>
+<h3 class="sub">Pessoas que conheço</h3>
+  <div id="pesLista"></div>
+<h3 class="sub">Coisas que vi</h3>
+  <div id="memObjs"></div>
+  <div class="row"><button id="memApaga" class="perigo">Apagar toda a memória</button></div>
+</section>
+<section class="sec" data-sec="spotify" data-tit="Spotify e dança">
+  <div id="spSt" class="wfst">—</div>
+  <label>Tocar agora</label>
+  <div class="fotoB"><input id="spBusca" placeholder="ex.: Galinha Pintadinha" autocomplete="off"><button id="spToca" class="pr">▶ Tocar</button></div>
+  <div class="row"><button id="spPausa">⏸ Pausar</button><button id="spCont">▶ Continuar</button><button id="spProx">⏭ Próxima</button><button id="spDanca">💃 Dançar</button></div>
+  <small>Pela voz: "toca … no Spotify". Ele pergunta se você quer que ele dance. Para parar a dança: "para", L2 no controle, tocar na tela ou tirar ele do chão. Precisa do app do Spotify instalado e logado neste celular.</small>
+<h3 class="sub">Música</h3>
+  <label><input type="checkbox" id="iDanca" style="width:auto"> Dançar sozinho quando ouvir música</label>
+</section>
+<section class="sec" data-sec="casa" data-tit="Casa inteligente">
+  <div id="tuSt" class="wfst">Não configurado.</div>
+  <label>Access ID (Client ID)</label>
+  <input id="tuId" autocapitalize="off" autocomplete="off" spellcheck="false">
+  <label>Access Secret (Client Secret)</label>
+  <input id="tuSec" type="password" autocapitalize="off" autocomplete="off" spellcheck="false">
+  <label>Data center <select id="tuReg"><option value="us">Western America (Brasil)</option><option value="ueaz">Eastern America</option><option value="eu">Central Europe</option><option value="weaz">Western Europe</option><option value="in">India</option><option value="cn">China</option></select></label>
+  <div class="row"><button class="pr" id="tuSalva">Salvar e buscar aparelhos</button><button id="tuApaga">Apagar</button></div>
+  <div id="tuLista"></div>
+  <small>Os códigos ficam só neste celular. Depois é só falar: "liga a luz do quarto", "desliga a tomada". Os nomes são os do app Smart Life. A conta do Smart Life precisa estar vinculada ao projeto (Devices &gt; Link App Account).</small>
+</section>
+<section class="sec" data-sec="comandos" data-tit="Comandos de voz">
+  <small>É só falar normalmente. Alguns exemplos:</small>
+  <div class="cmds"><div class="cmdg"><b>Conversa</b><ul><li>"Olá" e conversa à vontade</li><li>"Lembra que a vovó vem domingo"</li><li>"O que você está vendo?"</li><li>"Eu sou o João" (aprende o rosto)</li></ul></div><div class="cmdg"><b>Andar</b><ul><li>"Vai pra frente", "volta", "vira pra direita"</li><li>"Gira 90 graus", "dá uma volta", "meia volta"</li><li>"Anda devagar", "anda rápido"</li><li>"Para" (para tudo, sempre)</li></ul></div><div class="cmdg"><b>Seguir</b><ul><li>"Me segue", "vem aqui"</li><li>"Segue a bola", "vai atrás do gato"</li><li>"Segue esse" (mostrando um objeto na câmera)</li></ul></div><div class="cmdg"><b>Casa e mapa</b><ul><li>"Mapeia a casa"</li><li>"Aqui é a sala" (ensina o cômodo)</li><li>"A árvore de Natal fica aqui" (ensina a coisa)</li><li>"Cadê a árvore de Natal?" (diz onde e leva até lá)</li><li>"Vai pra cozinha", "onde você está?"</li></ul></div><div class="cmdg"><b>Brincar</b><ul><li>"Vamos brincar de estátua"</li><li>"Pedra, papel e tesoura"</li><li>"Esconde-esconde", "pega-pega"</li><li>"Dança", "sacode"</li></ul></div><div class="cmdg"><b>Música</b><ul><li>"Toca Galinha Pintadinha no Spotify"</li><li>"Pausa a música", "próxima", "aumenta o volume"</li><li>"Dança" (dança no ritmo)</li></ul></div><div class="cmdg"><b>Casa inteligente</b><ul><li>"Liga a luz da sala"</li><li>"Desliga a árvore"</li></ul></div><div class="cmdg"><b>Cuidar</b><ul><li>"Modo bebê", "babá eletrônica", "modo vigia"</li><li>"Vai dormir", "acorda"</li></ul></div></div>
+</section>
+<section class="sec" data-sec="seguir" data-tit="Câmera e seguir">
+  <label>Distância mínima do alvo: <b id="vDist"></b></label>
+  <input type="range" id="iDist" min="15" max="150" step="5">
+  <small>O tanque nunca chega mais perto que isso (usa o sensor de distância). Se a pessoa chegar mais perto, ele dá ré.</small>
+  <label>Velocidade máxima ao seguir: <b id="vVel"></b></label>
+  <input type="range" id="iVel" min="25" max="100" step="5">
+  <label><input type="checkbox" id="iCab" style="width:auto"> Mexer a cabeça (cima/baixo) para manter o rosto no meio</label>
+  <label><input type="checkbox" id="iInv" style="width:auto"> Inverter esquerda/direita da câmera (marque se ele virar para o lado errado)</label>
+  <label><input type="checkbox" id="iGiroInv" style="width:auto"> Inverter o giro das esteiras ao seguir (só se, seguindo, ele girar para longe de você)</label>
+<h3 class="sub">Reconhecer</h3>
+  <label><input type="checkbox" id="iObj" style="width:auto"> Reconhecer coisas (copo, bola, gato…) e comentar</label>
+  <label><input type="checkbox" id="iPes" style="width:auto"> Reconhecer pessoas pelo rosto e lembrar o nome</label>
+  <label><input type="checkbox" id="iPuxa" style="width:auto"> Falar sozinho: puxar conversa, convidar para brincar, comentar o que vê (desligado = mais quieto)</label>
+  <small>Tudo roda no celular, com a câmera ligada. Para ele aprender alguém, a pessoa fica na frente da câmera e diz "eu sou o João". Perguntas como "o que é isso?" mandam uma foto para a IA do XiaoZhi.</small>
+  <label><input type="checkbox" id="iCamAbre" style="width:auto"> Câmera sempre ligada (vê e analisa tudo no próprio celular)</label>
+  <label><input type="checkbox" id="iSegRosto" style="width:auto"> Olhos seguem o rosto / alvo que a câmera vê</label>
+</section>
+<section class="sec" data-sec="olhos" data-tit="Olhos e rosto">
   <label>Cor dos olhos</label>
   <div id="cores"></div>
   <label><input type="checkbox" id="iCoresEmo" style="width:auto"> Mudar a cor com a emoção (bravo vermelho, amor rosa…)</label>
@@ -120,10 +242,27 @@ body.bebe #balao,body.bebe #sCtl,body.bebe #micInd{display:none!important}
   <label><input type="checkbox" id="iTqCurioso" style="width:auto"> Quando curioso, às vezes mexer o tanque (vira a cabeça ou dá uma viradinha pro lado que olha)</label>
   <label><input type="checkbox" id="iIaOlhos" style="width:auto"> Deixar o XiaoZhi controlar os olhos (olhar, piscar, expressão, cor)</label>
   <label><input type="checkbox" id="iCurvaInv" style="width:auto"> Inverter o lado do olhar nas curvas (marque se ele olhar pro lado errado quando o tanque vira)</label>
-  <label><input type="checkbox" id="iSegRosto" style="width:auto"> Olhos seguem o rosto / alvo que a câmera vê</label>
-  <label><input type="checkbox" id="iCamAbre" style="width:auto"> Câmera sempre ligada (vê e analisa tudo no próprio celular)</label>
+  <label><input type="checkbox" id="iBoca" style="width:auto"> Mostrar boca no rosto</label>
   <div class="row"><button id="olhosPadrao">Olhos no padrão</button></div>
-  <h2 style="margin-top:18px">Modo Bebê 👶</h2>
+</section>
+<section class="sec" data-sec="jeito" data-tit="Jeito de ser">
+  <label><input type="checkbox" id="iVont" style="width:auto"> Vontades próprias: quando ninguém fala com ele, explora a casa, procura as pessoas, chama para brincar e cochila sozinho</label>
+  <label><input type="checkbox" id="iMexe" style="width:auto"> Mexidinhas sozinho: de vez em quando uma tremidinha ou uma sacudida de cachorrinho (reprove com a seta esquerda se não gostar)</label>
+  <label><input type="checkbox" id="iAuton" style="width:auto"> Agir sozinho pelo humor (chama pra brincar, fica carente, cochila)</label>
+  <label>Fica carente depois de: <b id="vCar"></b></label>
+  <input type="range" id="iCar" min="2" max="60" step="1">
+  <label><input type="checkbox" id="iRot" style="width:auto"> Rotina do dia (bom dia, boa tarde, dorme à noite e acorda de manhã)</label>
+  <div class="row"><label style="flex:1">Dorme às <input id="iDorme" type="time"></label><label style="flex:1">Acorda às <input id="iAcorda" type="time"></label></div>
+  <label>Cidade (para a previsão do tempo no bom dia)</label>
+  <input id="iCidade" placeholder="ex.: Campinas" autocomplete="off">
+  <label><input type="checkbox" id="iDesp" style="width:auto"> Despertar com música na hora de acordar</label>
+  <label><input type="checkbox" id="iCam2" style="width:auto"> Ir pra caminha quando a bateria do tanque estiver fraca</label>
+  <div class="row"><label style="flex:1">Cor da marca <select id="iCorC"><option value="verde">verde</option><option value="azul">azul</option><option value="rosa">rosa</option><option value="vermelho">vermelho</option><option value="amarelo">amarelo</option><option value="laranja">laranja</option></select></label><label style="flex:1">Bateria abaixo de <b id="vBatC"></b><input type="range" id="iBatC" min="10" max="60" step="5"></label></div>
+  <small>A caminha é um lugar com uma folha de papel bem colorida em pé (uns 20 x 30 cm), na altura da câmera. Ele procura essa cor, vai até ela e dorme.</small>
+  <label><input type="checkbox" id="iGuarda" style="width:auto"> Guarda noturno: dormindo, vigia pela câmera e tira foto se alguém aparecer</label>
+  <label><input type="checkbox" id="iSorri" style="width:auto"> Fotógrafo de sorrisos: tira foto quando alguém sorri (vai para a galeria, pasta Amiguinho)</label>
+</section>
+<section class="sec" data-sec="bebe" data-tit="Modo bebê">
   <small>Brincadeiras na tela para bebê, sempre com um adulto junto. Para começar: engrenagem → Cuidar → Modo bebê, ou diga "modo bebê". O tanque fica lento, só gira no lugar e para quando ela chega perto. Para sair, segure o dedo 3 segundos no canto de cima, à esquerda.</small>
   <label>Nome da bebê</label>
   <input id="iBebeNome" autocomplete="off" placeholder="ex.: Alice">
@@ -139,89 +278,23 @@ body.bebe #balao,body.bebe #sCtl,body.bebe #micInd{display:none!important}
   <label>Fotos da família (aparecem com o nome)</label>
   <input type="file" id="bebeFotos" accept="image/*" multiple>
   <div id="bebeLista"></div>
-  <h2 style="margin-top:18px">Jeito de ser 🐾</h2>
-  <label><input type="checkbox" id="iAuton" style="width:auto"> Agir sozinho pelo humor (chama pra brincar, fica carente, cochila, pede comida)</label>
-  <label>Fica carente depois de: <b id="vCar"></b></label>
-  <input type="range" id="iCar" min="2" max="60" step="1">
-  <label><input type="checkbox" id="iRot" style="width:auto"> Rotina do dia (bom dia, boa tarde, dorme à noite e acorda de manhã)</label>
-  <div class="row"><label style="flex:1">Dorme às <input id="iDorme" type="time"></label><label style="flex:1">Acorda às <input id="iAcorda" type="time"></label></div>
-  <label>Cidade (para a previsão do tempo no bom dia)</label>
-  <input id="iCidade" placeholder="ex.: Campinas" autocomplete="off">
-  <label><input type="checkbox" id="iDesp" style="width:auto"> Despertar com música na hora de acordar</label>
-  <label><input type="checkbox" id="iCam2" style="width:auto"> Ir pra caminha quando a bateria do tanque estiver fraca</label>
-  <div class="row"><label style="flex:1">Cor da marca <select id="iCorC"><option value="verde">verde</option><option value="azul">azul</option><option value="rosa">rosa</option><option value="vermelho">vermelho</option><option value="amarelo">amarelo</option><option value="laranja">laranja</option></select></label><label style="flex:1">Bateria abaixo de <b id="vBatC"></b><input type="range" id="iBatC" min="10" max="60" step="5"></label></div>
-  <small>A caminha é um lugar com uma folha de papel bem colorida em pé (uns 20 x 30 cm), na altura da câmera. Ele procura essa cor, vai até ela e dorme.</small>
-  <label><input type="checkbox" id="iGuarda" style="width:auto"> Guarda noturno: dormindo, vigia pela câmera e tira foto se alguém aparecer</label>
-  <label><input type="checkbox" id="iSorri" style="width:auto"> Fotógrafo de sorrisos: tira foto quando alguém sorri (vai para a galeria, pasta Amiguinho)</label>
-  <label><input type="checkbox" id="iDanca" style="width:auto"> Dançar quando ouvir música</label>
-  <h2 style="margin-top:18px">Reconhecer 👀</h2>
-  <label><input type="checkbox" id="iObj" style="width:auto"> Reconhecer coisas (copo, bola, gato…) e comentar</label>
-  <label><input type="checkbox" id="iPes" style="width:auto"> Reconhecer pessoas pelo rosto e lembrar o nome</label>
-  <label><input type="checkbox" id="iPuxa" style="width:auto"> Falar sozinho: puxar conversa, convidar para brincar, comentar o que vê (desligado = mais quieto)</label>
-  <small>Tudo roda no celular, com a câmera ligada. Para ele aprender alguém, a pessoa fica na frente da câmera e diz "eu sou o João". Perguntas como "o que é isso?" mandam uma foto para a IA do XiaoZhi.</small>
-  <div id="pesLista"></div>
-  <h2 style="margin-top:18px">Seguir pessoa ou coisa 🎯</h2>
-  <label>Distância mínima do alvo: <b id="vDist"></b></label>
-  <input type="range" id="iDist" min="15" max="150" step="5">
-  <small>O tanque nunca chega mais perto que isso (usa o sensor de distância). Se a pessoa chegar mais perto, ele dá ré.</small>
-  <label>Velocidade máxima ao seguir: <b id="vVel"></b></label>
-  <input type="range" id="iVel" min="25" max="100" step="5">
-  <label><input type="checkbox" id="iCab" style="width:auto"> Mexer a cabeça (cima/baixo) para manter o rosto no meio</label>
-  <label><input type="checkbox" id="iInv" style="width:auto"> Inverter esquerda/direita da câmera (marque se ele virar para o lado errado)</label>
-  <label><input type="checkbox" id="iGiroInv" style="width:auto"> Inverter o giro das esteiras ao seguir (só se, seguindo, ele girar para longe de você)</label>
-  <label><input type="checkbox" id="iImu" style="width:auto"> Giroscópio MPU-6050 no tanque (VCC 5V, GND, SDA no D21, SCL no D22; pode ficar de cabeça para baixo. Precisa da placa v5.1)</label>
-  <div id="imuSt" class="wfst"></div>
-  <div style="margin-top:10px"><b>Calibração do tanque</b> <button id="calIni" class="pr">Iniciar calibração</button><div class="wfst">Motores, cabeça, sensor de distância e giroscópio, um passo de cada vez. Fica salvo na placa.</div></div>
-  <label><input type="checkbox" id="iVont" style="width:auto"> Vontades próprias: quando ninguém fala com ele, explora a casa, procura as pessoas, chama para brincar e cochila sozinho</label>
-  <label><input type="checkbox" id="iMexe" style="width:auto"> Mexidinhas sozinho: de vez em quando uma tremidinha ou uma sacudida de cachorrinho (reprove com a seta esquerda se não gostar)</label>
-  <div style="margin-top:10px"><b>Mapa da casa</b> <button id="mapaVer" class="chip">Ver mapa</button></div>
-  <canvas id="mapaCv" width="600" height="420" style="width:100%;max-width:600px;background:#111;border-radius:8px;margin-top:6px"></canvas>
-  <div id="mapaTxt" class="wfst"></div>
-  <div class="row"><button class="pr" id="cfgOk">Salvar</button><button id="cfgTeste">Testar tanque</button></div>
-  <h2 style="margin-top:18px">Wi-Fi do tanque 📶</h2>
-  <div id="wfSt" class="wfst">Toque em "Ver situação".</div>
-  <div class="row"><button id="wfVer">Ver situação</button><button id="wfBusca">Procurar redes</button><button id="wfAcha">Achar tanque</button></div>
-  <div id="wfLista"></div>
-  <label>Rede de casa</label>
-  <input id="wfS" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="nome da rede">
-  <label>Senha</label>
-  <input id="wfP" type="password" autocapitalize="off" autocomplete="off" spellcheck="false">
-  <div class="row"><button class="pr" id="wfLiga">Conectar o tanque nesta rede</button><button id="wfEsquece">Esquecer</button></div>
-  <small>Para configurar, o celular precisa estar falando com o tanque (na rede "Tanque" ou no mesmo Wi-Fi). Depois que o tanque conectar, ligue o celular no Wi-Fi de casa: o app acha o tanque sozinho. A rede "Tanque" continua ligada para usar na rua. Precisa do programa do tanque v5.</small>
-  <h2 style="margin-top:18px">Controle de PS3 🎮</h2>
+</section>
+<section class="sec" data-sec="ps3" data-tit="Controle e outro celular">
+<h3 class="sub">Controle de PS3</h3>
   <div id="psSt" class="wfst">—</div>
   <label>Endereço Bluetooth do ESP32-CAM (o mesmo gravado no controle)</label>
   <input id="psMac" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="f8:2f:a8:7b:13:56">
   <div class="row"><button id="psManda">Gravar este endereço no ESP32-CAM</button></div>
   <small>O controle chega pelo ESP32-CAM, ligado por fio na placa do tanque. O controle só conecta no endereço que está gravado nele (padrão f8:2f:a8:7b:13:56). Para trocar daqui, o fio do pino 17 do tanque precisa estar no IO15 do ESP32-CAM. Só o ESP32-CAM reinicia.</small>
-  <h2 style="margin-top:18px">Casa inteligente (Tuya / Smart Life) 💡</h2>
-  <div id="tuSt" class="wfst">Não configurado.</div>
-  <label>Access ID (Client ID)</label>
-  <input id="tuId" autocapitalize="off" autocomplete="off" spellcheck="false">
-  <label>Access Secret (Client Secret)</label>
-  <input id="tuSec" type="password" autocapitalize="off" autocomplete="off" spellcheck="false">
-  <label>Data center <select id="tuReg"><option value="us">Western America (Brasil)</option><option value="ueaz">Eastern America</option><option value="eu">Central Europe</option><option value="weaz">Western Europe</option><option value="in">India</option><option value="cn">China</option></select></label>
-  <div class="row"><button class="pr" id="tuSalva">Salvar e buscar aparelhos</button><button id="tuApaga">Apagar</button></div>
-  <div id="tuLista"></div>
-  <small>Os códigos ficam só neste celular. Depois é só falar: "liga a luz do quarto", "desliga a tomada". Os nomes são os do app Smart Life. A conta do Smart Life precisa estar vinculada ao projeto (Devices &gt; Link App Account).</small>
-  <h2 style="margin-top:18px">Outro celular ou PC 📱</h2>
+<h3 class="sub">Outro celular ou PC</h3>
   <div id="camPc" class="wfst">—</div>
   <small>No navegador de outro celular ou PC ligado no mesmo Wi-Fi: o primeiro endereço é o controle do tanque com a câmera; o segundo mostra a câmera e os avisos da babá e do vigia. O celular só manda imagem enquanto alguém está assistindo.</small>
-  <h2 style="margin-top:18px">Voz do XiaoZhi 🗣️</h2>
-  <div id="vozSt" class="wfst">—</div>
-  <div class="row"><button id="vozPrepara">Preparar falas do modo bebê e dos jogos</button><button id="vozLimpa">Esquecer falas guardadas</button></div>
-  <small>Todas as falas do app usam a voz escolhida no XiaoZhi. Cada frase é dita uma vez pelo XiaoZhi e fica guardada no celular. "Preparar" faz o amiguinho falar todas agora (leva uns minutos), assim o modo bebê fala mesmo sem internet. Se trocar a voz no XiaoZhi, toque em "Esquecer" e prepare de novo.</small>
-  <h2 style="margin-top:18px">Dispositivo no XiaoZhi 🔑</h2>
-  <small>O app guarda este ID, o endereço e o token: ao abrir ou atualizar o app ele conecta direto no mesmo agente, sem ativar de novo. Se um dia desinstalar o app, cole aqui o ID antigo e toque em "Usar este ID".</small>
-  <label>ID (MAC)</label>
-  <input id="iMac" autocapitalize="off" autocomplete="off" spellcheck="false">
-  <label>Client-Id</label>
-  <input id="iUuid" autocapitalize="off" autocomplete="off" spellcheck="false">
-  <div class="row"><button id="cfgCopiaId">📋 Copiar ID</button><button id="cfgUsaId">Usar este ID</button></div>
-  <div class="row"><button id="cfgAtiva">Reconectar</button><button id="cfgNovoId">Novo ID de dispositivo</button></div>
+</section>
+<section class="sec" data-sec="avancado" data-tit="Avançado">
   <div class="row"><button id="cfgCopia">📋 Copiar registro</button></div>
   <small id="idTxt"></small>
   <div id="log"></div>
+</section>
 </div></div>
 
 <canvas id="bebeTela"></canvas><div id="bebeFimToque"></div>
@@ -238,6 +311,7 @@ body.bebe #balao,body.bebe #sCtl,body.bebe #micInd{display:none!important}
 <script src="bebe.js"></script>
 <script src="aprende.js"></script>
 <script src="menu.js"></script>
+<script src="painel.js"></script>
 <script type="module" src="visao.js"></script>
 <div id="calib" style="display:none;position:fixed;inset:0;z-index:99;background:rgba(0,0,0,.92);color:#fff;flex-direction:column;align-items:center;justify-content:center;padding:16px;text-align:center;font-size:18px">
   <h2 id="calTit" style="margin:4px 0">Calibração</h2>

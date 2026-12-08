@@ -214,7 +214,7 @@ function laco() {
     const intObj = seguindoCoisa ? (R.ativo && R.ok ? 1000 : 400) : V.seguindo ? (R.ativo && R.ok ? 900 : 450) : 1500;
     let pesado = '';
     if (querObj && agora - ultObj > intObj) { ultObj = agora; detectaObjetos(vw, vh, inv); pesado = 'objetos'; }
-    else if (V.seguindo && !V.segueObj && !V.trava && agora - ultPose > 450) { ultPose = agora; poseSegue(agora, inv); pesado = 'pose'; }   // seguindo gente: partes do corpo
+    else if (V.seguindo && !V.segueObj && !V.trava && !(window.bebe && bebe.babaOn) && agora - ultPose > 450) { ultPose = agora; poseSegue(agora, inv); pesado = 'pose'; }   // seguindo gente: partes do corpo
     else if (!V.seguindo && V.rostos.length && gestosLigado() && agora - ultPose > 1500) { ultPose = agora; olhaPose(agora); pesado = 'pose'; }
     else if (!seguindoCoisa && pessoasLigado() && agora - ultRec > 1500 && V.rostos.length) { reconhece(); pesado = 'quem'; }
     else if (agora - ultPix > 300) { ultPix = agora; analisaPixels(); mede('pixels', agora); }
@@ -699,7 +699,7 @@ function passo() {
     if (!trk.virando && Math.abs(ex) > 0.14) trk.virando = true;
     else if (trk.virando && Math.abs(ex) < 0.05) trk.virando = false;
     // vira em passinhos: gira um pouco e para para a camera ver de novo (nada de girar sem olhar)
-    const dinamico = cfg.seguirDinamico !== false;   // pessoas e coisas: curva continua, proporcional
+    const dinamico = cfg.seguirDinamico !== false && !(window.bebe && bebe.babaOn);   // pessoas e coisas: curva continua, proporcional (a baba fica calma, para perceber movimento brusco)
     if (dinamico) {   // seguir dinamico: curva proporcional e continua (sem parar para olhar), mais forte quanto mais longe do meio
       trk.virando = Math.abs(ex) > 0.06;
       x = trk.virando ? Math.sign(ex) * Math.min(48, 12 + (Math.abs(ex) - 0.06) * 90) : 0;
@@ -786,7 +786,7 @@ function passo() {
     }
   }
   // rampa: muda a velocidade aos poucos (sem tranco); parar e na hora
-  const passoR = cfg.seguirDinamico !== false ? 10 : 6;
+  const passoR = cfg.seguirDinamico !== false && !(window.bebe && bebe.babaOn) ? 10 : 6;
   xCmd = x === 0 ? 0 : (Math.sign(x) !== Math.sign(xCmd) ? x * 0.7 : rampa(xCmd, x, passoR)); yCmd = y === 0 ? 0 : rampa(yCmd, y, passoR);   // muda a velocidade aos poucos
   vigiaGiro(agora, cfg);
   const parado = !xCmd && !yCmd;

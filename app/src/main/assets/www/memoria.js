@@ -31,11 +31,19 @@ MEM.ouviu = (txt, quem) => {   // toda fala das pessoas (menos comandos curtos)
   if (f && !/^(eu )?(te )?(falei|disse|contei)\b/i.test(f[3])) { MEM.guarda(f[3], quem); window.balao && balao('🧠 Guardei: ' + f[3].slice(0, 60), 3000); }
   salva();
 };
-MEM.viu = (obj, lugar) => {    // objeto visto pela camera num comodo do mapa
+MEM.viu = (obj, lugar, x, y, en) => {    // objeto visto pela camera num comodo do mapa (e onde no mapa, se souber)
   if (!obj || !lugar) return;
   const o = m.objetos[obj] || (m.objetos[obj] = { lugares: {} });
-  o.lugares[lugar] = Date.now(); o.ult = lugar; o.t = Date.now(); salva();
+  o.lugares[lugar] = Date.now(); o.ult = lugar; o.t = Date.now(); if (en) o.en = en;
+  if (x != null && y != null) o.pos = o.pos && o.ult === lugar ? [Math.round(o.pos[0] * 0.7 + x * 0.3), Math.round(o.pos[1] * 0.7 + y * 0.3)] : [Math.round(x), Math.round(y)];
+  salva();
 };
+MEM.ondeVi = q => {   // "bola" -> { nome, lugar, quando } do objeto visto por ultimo
+  const t = tira(q); let best = null;
+  for (const [n, o] of Object.entries(m.objetos)) { const tn = tira(n); if (tn === t || tn.startsWith(t) || t.startsWith(tn)) if (!best || o.t > best.o.t) best = { n, o }; }
+  return best ? { nome: best.n, lugar: best.o.ult, quando: quando(best.o.t), en: best.o.en } : null;
+};
+MEM.posicoes = () => Object.entries(m.objetos).filter(([, o]) => o.pos && Date.now() - o.t < 7 * 86400000).map(([n, o]) => ({ nome: n, x: o.pos[0], y: o.pos[1] }));
 MEM.objetosDe = lugar => Object.entries(m.objetos).filter(([, o]) => o.lugares[lugar]).map(([n]) => n);
 MEM.busca = q => {
   const ws = palavras(q); if (!ws.length) return MEM.lista(8);
@@ -58,6 +66,33 @@ MEM.esquece = q => {
 MEM.tudo = () => m;
 MEM.apagaTudo = () => { m = { fatos: [], falas: [], objetos: {} }; localStorage.removeItem(CH); };
 
+MEM.apagaFato = t => { m.fatos = m.fatos.filter(f => f.t !== t); salva(); };
+MEM.apagaObjeto = n => { delete m.objetos[n]; salva(); };
+
+// ---- memoria permanente: tudo fica no armazenamento do app (nao some ao fechar, reiniciar ou atualizar o APK).
+// Copia de seguranca em Downloads/Amiguinho/memoria_amiguinho.json (sobrevive ate a desinstalar); "Restaurar" le esse arquivo.
+// Fica de fora so o que e do aparelho (codigos da Tuya, conexao do XiaoZhi) e a voz guardada.
+const FORA = /^(copiaEm)$/;
+MEM.copia = () => { const d = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (!FORA.test(k)) d[k] = localStorage.getItem(k); } return { app: 'amiguinho', versao: typeof VERSAO !== 'undefined' ? VERSAO : '', t: Date.now(), dados: d }; };
+MEM.salvaCopia = () => {
+  try { localStorage.setItem(CH, JSON.stringify(m)); } catch (e) { }
+  const nv = window.Android || window.__mockAndroid; if (!nv || !nv.backup) return '';
+  let r = ''; try { r = String(nv.backup(JSON.stringify(MEM.copia())) || ''); } catch (e) { }
+  if (r) localStorage.setItem('copiaEm', String(Date.now()));
+  return r;
+};
+MEM.copiaEm = () => +localStorage.getItem('copiaEm') || 0;
+MEM.restaura = texto => {
+  const c = JSON.parse(texto);
+  if (!c || c.app !== 'amiguinho' || !c.dados) throw new Error('esse arquivo não é uma cópia do amiguinho');
+  for (const [k, v] of Object.entries(c.dados)) localStorage.setItem(k, v);
+  return Object.keys(c.dados).length;
+};
+MEM.conta = () => ({ fatos: m.fatos.length, falas: m.falas.length, objetos: Object.keys(m.objetos).length });
+try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { }   // pede para o navegador nunca apagar
+setTimeout(() => { if (Date.now() - MEM.copiaEm() > 3 * 3600000) MEM.salvaCopia(); }, 90000);
+setInterval(() => { if (Date.now() - MEM.copiaEm() > 3 * 3600000) MEM.salvaCopia(); }, 15 * 60000);
+
 // ferramenta da IA (o XiaoZhi esquece; aqui fica guardado no celular)
 FERRAMENTAS.push({ name: 'self.memoria',
   description: 'Sua memória no celular (não esquece). guardar: algo que contaram. buscar: ANTES de responder sobre algo já contado, "lembra que..." ou onde está um objeto/cômodo. esquecer.',
@@ -69,6 +104,7 @@ setInterval(() => {
   if (!window.visao || !window.mapa || !mapa.ok || !mapa.lugar || Date.now() - (visao.ultObjetos || 0) > 3000) return;
   if (Date.now() - (mapa.okEm || 0) > 180000 && !mapa.mapeando) return;     // nao tem certeza de onde esta
   const c = mapa.comodo(); if (!c) return;
-  for (const o of visao.objetos || []) if (o.score > 0.5 && o.pt && !/^(pessoa)$/.test(o.pt)) MEM.viu(o.pt, c);
+  const longe = 80, h = mapa.rumo() * Math.PI / 180;   // a coisa fica mais ou menos a 80 cm na direcao que ele olha
+  for (const o of visao.objetos || []) if (o.score > 0.5 && o.pt && !/^(pessoa)$/.test(o.pt)) MEM.viu(o.pt, c, mapa.x + longe * Math.sin(h), mapa.y + longe * Math.cos(h), o.nome);
 }, 4000);
 })();

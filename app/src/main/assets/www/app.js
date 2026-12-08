@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.28.0';
+const VERSAO = '1.29.0';
 const OTA_PADRAO = 'https://api.tenclass.net/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -17,7 +17,7 @@ N.onTank = (id, status, body) => { const f = N.tank[id]; delete N.tank[id]; if (
 N.onWs = (tipo, dado) => ws.evento(tipo, dado);
 N.acha = {};
 N.onAcha = (id, txt) => { const f = N.acha[id]; delete N.acha[id]; if (f) f(txt); };
-N.onVolta = () => { if (window.fechaControle && $('sCtl').classList.contains('vis')) fechaControle(); else if ($('sCfg').classList.contains('vis')) fechaCfg(); else if ($('sModos').classList.contains('vis')) $('sModos').classList.remove('vis'); else if ($('sAt').classList.contains('vis')) cancelaAtivacao(); };
+N.onVolta = () => { if (window.fechaControle && $('sCtl').classList.contains('vis')) fechaControle(); else if ($('sCfg').classList.contains('vis')) voltaDoAjuste(); else if ($('sModos').classList.contains('vis')) $('sModos').classList.remove('vis'); else if ($('sAt').classList.contains('vis')) cancelaAtivacao(); };
 
 function httpNet(method, url, headers, body) {
   return new Promise(res => { const id = N.seq++; N.http[id] = res; NV.http(id, method, url, JSON.stringify(headers || {}), body || ''); });
@@ -1364,6 +1364,19 @@ function anda(x, y, ms) {   // segura o joystick por um tempo (a placa para sozi
   vai(); andandoT = setInterval(vai, 150);
 }
 window.FRASES_JOGOS = (window.FRASES_JOGOS || []).concat(['Não preciso! O giroscópio já mede meus giros.', 'Vou dar uma volta inteira!', 'Vou dar meia volta!']);
+// "cadê a árvore de natal?": diz onde está e vai até lá (coisa ensinada, cômodo ou objeto que viu); não sabe: procura ou pede para ensinar
+function onde(n, soIr) {
+  const art = x => (window.mapa ? mapa.artigo(x) : 'o ') + x;
+  const pessoa = window.vontades && Object.keys(vontades.ondeVi || {}).find(p => p.toLowerCase() === n.toLowerCase());
+  if (pessoa) { const v = vontades.ondeVi[pessoa]; const txt = v.comodo ? 'Vi ' + pessoa + ' ' + (/a$/.test(v.comodo) ? 'na ' : 'no ') + v.comodo + '.' : 'Não sei onde ' + pessoa + ' está.'; if (v.comodo && window.mapa && mapa.acha(v.comodo)) { assumeMovimento('mapa'); falaEFaz(txt + ' Vamos lá ver!', () => mapa.vaiPara(v.comodo).then(r => balao(r, 5000))); } else falaX(txt); return; }
+  const o = window.mapa && mapa.onde(n);
+  if (o) { assumeMovimento('mapa'); falaEFaz((soIr ? '' : o.txt + '. ') + 'Vou te levar até lá!', () => mapa.levaAte(n).then(r => { log(r); balao(r, 5000); if (/^cheguei/.test(r)) falaX(/achei/.test(r) ? 'Achei! Está aqui!' : 'Chegamos!', { balao: false }); })); return; }
+  const en = window.visao && visao.nomeEn && visao.nomeEn(n);
+  if (en && en !== 'person' && window.mapa && mapa.lugares().length) { assumeMovimento('mapa'); falaEFaz('Ainda não vi ' + art(n) + '. Vou procurar pela casa!', () => mapa.procura(en, n).then(r => { log(r); balao(r, 5000); falaX(/^achei/.test(r) ? 'Achei ' + art(n) + '!' : 'Não achei ' + art(n) + '.', { balao: false }); })); return; }
+  const mem = window.memoria ? memoria.busca(n) : '';
+  if (mem && !/^não achei/.test(mem)) { balao('🧠 ' + mem, 6000); if (!puxaConversa('(Perguntaram onde está ' + n + '. Na sua memória: ' + mem + '. Responda curto.)', 'pedido')) falaX(mem.split(' | ')[0]); return; }
+  falaX('Ainda não sei onde fica ' + art(n) + '. Me leva até lá e fala: ' + art(n) + ' fica aqui. Aí eu guardo!');
+}
 // "segue a bola", "vai atrás do gato": acha a coisa (classes que a camera conhece) dita depois do verbo
 function objetoDaFala(t) {
   if (!window.visao || !visao.nomeEn) return null;
@@ -1422,8 +1435,10 @@ const CMD_VOZ = [
   [/\b(anda|ande|andar|vai|v[aá]|vamos)\b.*\b(bem devagar|devagarinho|devagar|lento|r[aá]pido|depressa|correndo)\b/, t => { const dev = /devagar|lento/.test(t), v = /bem devagar|devagarinho/.test(t) ? 25 : dev ? 35 : 85; tankGet('/vel?v=' + v).then(r => { if (r && r.vel) mudaVelocidade(null, r.vel); }).catch(() => {}); falaEFaz(fala(dev ? 'devagar' : 'rapido'), () => anda(0, 100, 2500)); }, 'tanque'],
   [/\bvelocidade normal\b/, () => { tankGet('/vel?v=55').then(r => { if (r && r.vel) mudaVelocidade(null, r.vel); }).catch(() => {}); }, 'vel'],
   [/\b(gira|girar|roda|rodar|dá uma volta|da uma volta)\b/, () => { assumeMovimento('voz'); falaEFaz(fala('giro'), () => giraGraus(360)); }, 'tanque'],
+  [/^\s*(?:e )?(?:cad[eê]|onde (?:est[aá]|t[aá]|fica|ficou|deixei|botei|coloquei|eu deixei|eu botei|guardei)) (?!voc[eê]|vc|tu|estamos|eu\b)(?:o |a |os |as |meu |minha )?([\wà-úç ]{2,30}?)[\s?!.]*$/, t => onde(t.match(/^\s*(?:e )?(?:cad[eê]|onde (?:est[aá]|t[aá]|fica|ficou|deixei|botei|coloquei|eu deixei|eu botei|guardei)) (?:o |a |os |as |meu |minha )?([\wà-úç ]{2,30}?)[\s?!.]*$/)[1].trim()), 'app:mapa'],
+  [/^\s*(?:o |a )?([\wà-úç ]{2,30}?) (?:fica|est[aá]|t[aá]) aqui[\s!.]*$/, t => { if (!window.mapa) return; const n = t.match(/^\s*(?:o |a )?([\wà-úç ]{2,30}?) (?:fica|est[aá]|t[aá]) aqui/)[1].trim(); if (/^(eu|voc[eê]|ele|ela|isso|tudo|ningu[eé]m)$/.test(n)) return; falaX('Tá bom! Vou guardar onde fica.', { balao: false }); mapa.ensina(n).then(r => { log(r); balao('📍 ' + r, 4000); }); }, 'app:mapa'],
   [/\baqui (é|e|fica) (o |a |os |as )?([\wà-úç ]{2,25})$/, t => { if (!window.mapa) return; const n = t.match(/\baqui (é|e|fica) (o |a |os |as )?([\wà-úç ]{2,25})$/)[3].trim(); falaX('Tá bom! Deixa eu olhar em volta.', { balao: false }); mapa.ensina(n).then(r => { log(r); balao('📍 ' + r, 4000); }); }, 'app:mapa'],
-  [/\b(vai|volta|vamos|leva|ir|anda) (para|pra|pro|até|ate)( o| a| os| as)? (?!frente|tr[aá]s|direita|esquerda|l[aá]\b|c[aá]\b)([\wà-úç ]{2,25})$/, t => { if (!window.mapa) return; const n = t.match(/\b(vai|volta|vamos|leva|ir|anda) (para|pra|pro|até|ate)( o| a| os| as)? ([\wà-úç ]{2,25})$/)[4].trim(); if (!mapa.acha(n)) { falaX('Eu ainda não conheço esse lugar.', { balao: false }); balao(mapa.resumo(), 6000); return; } falaEFaz(fala('indo'), () => mapa.vaiPara(n).then(r => { log(r); balao(r, 5000); if (/^cheguei/.test(r)) falaX('Cheguei!', { balao: false }); })); }, 'app:mapa'],
+  [/\b(vai|volta|vamos|leva|ir|anda) (para|pra|pro|até|ate)( o| a| os| as)? (?!frente|tr[aá]s|direita|esquerda|l[aá]\b|c[aá]\b)([\wà-úç ]{2,25})$/, t => { if (!window.mapa) return; const n = t.match(/\b(vai|volta|vamos|leva|ir|anda) (para|pra|pro|até|ate)( o| a| os| as)? ([\wà-úç ]{2,25})$/)[4].trim(); if (!mapa.acha(n)) { if (mapa.onde(n)) return onde(n, true); falaX('Eu ainda não conheço esse lugar.', { balao: false }); balao(mapa.resumo(), 6000); return; } falaEFaz(fala('indo'), () => mapa.vaiPara(n).then(r => { log(r); balao(r, 5000); if (/^cheguei/.test(r)) falaX('Cheguei!', { balao: false }); })); }, 'app:mapa'],
   [/\bonde (você está|voce esta|tu está|tu ta|estamos|você tá|vc ta)\b|\bque lugar é esse\b/, () => { if (!window.mapa) return; mapa.ondeEstou(true).then(r => { const t = r ? 'Estou ' + (/a$/.test(r.nome) ? 'na ' : 'no ') + r.nome + '!' : 'Não sei onde estou.'; balao(t, 4000); falaX(t, { balao: false }); }); }, 'app:mapa'],
   [/\b(passear|passeia|vai passear|explora|explorar)\b/, () => { if (window.mapa) falaEFaz(fala('passear'), () => mapa.passeia(true)); }, 'tanque'],
   [/\besquece o mapa\b/, () => { if (window.mapa) balao(mapa.esquece(), 3000); }, 'app:mapa'],
@@ -1610,7 +1625,7 @@ window.FRASES_JOGOS = (window.FRASES_JOGOS || []).concat(['Oi! Tchau!', 'Ebaaa! 
 window.aoVerObjetos = aoVerObjetos; window.aoReconhecer = aoReconhecer;
 window.addEventListener('visao-pronta', () => { if (cfg.camLiga) visao.liga().then(atualizaBotoesCam); });
 setInterval(() => { if (cfg.camLiga && window.visao && !visao.ligada && !visao.ligando) visao.liga().then(atualizaBotoesCam); }, 8000);   // camera sempre ligada
-function abreAjustes() {
+function abreAjustes(sec) {
   $('iTq').value = cfg.tq; $('iOta').value = cfg.ota; $('iWake').value = cfg.wake; $('iCont').checked = cfg.cont;
   $('iDist').value = cfg.distMin; $('iVel').value = cfg.velSegue; $('iInv').checked = cfg.camInv; $('iCab').checked = cfg.camCabeca; $('iBoca').checked = cfg.boca; $('iAuto').checked = cfg.autoConecta; $('iSempre').checked = cfg.sempreOuve; $('iFiltro').checked = cfg.filtroRuido; $('iBipe').checked = cfg.bipe; $('iAcha').checked = cfg.achaTq; $('iVozN').checked = cfg.vozNativa; $('iEco').checked = cfg.eco; $('iObj').checked = cfg.objetos; $('iPes').checked = cfg.pessoas; $('iPuxa').checked = cfg.puxaConversa; $('iGiroInv').checked = !!cfg.giroInv; $('iMexe').checked = cfg.mexidinhas !== false; $('iVont').checked = cfg.vontades !== false; listaPessoas();
   $('iAuton').checked = cfg.autonomo; $('iCar').value = cfg.carenteMin; $('vCar').textContent = cfg.carenteMin + ' min'; $('iRot').checked = cfg.rotina;
@@ -1623,13 +1638,24 @@ function abreAjustes() {
   $('vDist').textContent = cfg.distMin + ' cm'; $('vVel').textContent = cfg.velSegue + '%';
   $('iMac').value = ids.mac; $('iUuid').value = ids.uuid; $('idTxt').textContent = 'App ' + VERSAO;
   $('log').textContent = linhas.join('\n');
+  mostraSecao(sec || 'amiguinho');
   $('sCfg').classList.add('vis');
   wfVer(); psVer();
 }
+// uma secao por vez (os cartoes do menu abrem cada uma)
+function mostraSecao(sec) {
+  let tit = 'Ajustes';
+  for (const el of document.querySelectorAll('#sCfg .sec')) { const on = el.dataset.sec === sec; el.classList.toggle('on', on); if (on) tit = el.dataset.tit; }
+  $('cfgTit').textContent = tit; $('sCfg').querySelector('.pn').scrollTop = 0;
+  document.dispatchEvent(new CustomEvent('secao', { detail: sec }));
+}
+// voltar: salva e volta para o menu
+function voltaDoAjuste() { salvaAjustes(); fechaCfg(); testaTanque(); window.abreMenu && abreMenu(); }
+$('cfgVolta').onclick = voltaDoAjuste;
 window.abreAjustes = abreAjustes;
 function fechaCfg() { $('sCfg').classList.remove('vis'); }
 $('sCfg').onclick = e => { if (e.target.id === 'sCfg') fechaCfg(); };
-$('cfgOk').onclick = () => {
+function salvaAjustes() {
   const ota = $('iOta').value.trim() || OTA_PADRAO;
   if (ota !== cfg.ota) { wsUrl = ''; }
   cfg.tq = $('iTq').value.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '') || '192.168.4.1';
@@ -1643,8 +1669,10 @@ $('cfgOk').onclick = () => {
   if (cfg.filtroRuido !== $('iFiltro').checked || cfg.eco !== $('iEco').checked) { cfg.filtroRuido = $('iFiltro').checked; cfg.eco = $('iEco').checked; balao('Feche e abra o app para mudar o microfone'); }
   if (cfg.vozNativa !== $('iVozN').checked) { cfg.vozNativa = $('iVozN').checked; audioSaida.config(audioSaida.sr); }
   salvaOlhosCfg();
-  salvaCfg(); avisaTanqueCamWeb(); fechaCfg(); testaTanque();
-};
+  salvaCfg(); avisaTanqueCamWeb();
+}
+// salva sozinho a cada mudanca (sem botao "Salvar"); campos de senha, Wi-Fi, Tuya e IDs tem botao proprio
+$('sCfg').addEventListener('change', e => { if (e.target.matches('input,select') && !/^(wfS|wfP|tuId|tuSec|tuReg|iMac|iUuid|psMac|bebeFotos|memRestaura|spBusca)$/.test(e.target.id)) salvaAjustes(); });
 $('cfgTeste').onclick = async () => {
   cfg.tq = $('iTq').value.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '') || cfg.tq;
   try { log('tanque:', await estadoTanque()); mudaEmocao('feliz'); } catch (e) { log('tanque não respondeu:', String(e.message || e), JSON.parse(NV.rede())); }

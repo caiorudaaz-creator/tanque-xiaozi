@@ -541,6 +541,42 @@ public class MainActivity extends Activity {
         }
 
         /** Guarda uma foto (JPEG base64) na galeria, no album "Amiguinho". Devolve onde ficou ou "" se falhou. */
+        /** Copia de seguranca da memoria: Downloads/Amiguinho/memoria_amiguinho.json (sobrevive a desinstalar). Regrava o mesmo arquivo. */
+        @JavascriptInterface
+        public String backup(String json) {
+            final String arq = "memoria_amiguinho.json";
+            try {
+                byte[] b = json.getBytes("UTF-8");
+                if (Build.VERSION.SDK_INT >= 29) {
+                    android.content.ContentResolver cr = getContentResolver();
+                    android.net.Uri col = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+                    String rel = android.os.Environment.DIRECTORY_DOWNLOADS + "/Amiguinho/";
+                    android.net.Uri u = null;
+                    try (android.database.Cursor c = cr.query(col, new String[]{android.provider.MediaStore.MediaColumns._ID},
+                            android.provider.MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " + android.provider.MediaStore.MediaColumns.RELATIVE_PATH + "=?",
+                            new String[]{arq, rel}, null)) {
+                        if (c != null && c.moveToFirst()) u = android.content.ContentUris.withAppendedId(col, c.getLong(0));
+                    }
+                    if (u == null) {
+                        android.content.ContentValues cv = new android.content.ContentValues();
+                        cv.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, arq);
+                        cv.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/json");
+                        cv.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, rel);
+                        u = cr.insert(col, cv);
+                    }
+                    if (u == null) return "";
+                    try (java.io.OutputStream o = cr.openOutputStream(u, "wt")) { o.write(b); }
+                    return "Downloads/Amiguinho/" + arq;
+                } else {
+                    java.io.File dir = new java.io.File(getExternalFilesDir(null), "Amiguinho");
+                    dir.mkdirs();
+                    java.io.File f = new java.io.File(dir, arq);
+                    try (java.io.FileOutputStream o = new java.io.FileOutputStream(f)) { o.write(b); }
+                    return f.getAbsolutePath();
+                }
+            } catch (Exception e) { return ""; }
+        }
+
         @JavascriptInterface
         public String salvaFoto(String jpegB64, String nome) {
             try {

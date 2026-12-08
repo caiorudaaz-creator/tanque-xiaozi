@@ -62,11 +62,10 @@ const MENU = [
   { g: 'Dirigir', id: 'camera', ic: '👀', nome: 'Câmera', voz: '', liga: on => cameraLiga(on), ativo: () => !!(window.visao && visao.ligada) },
   { g: 'Dirigir', id: 'segue', ic: '🎯', nome: 'Me seguir', semVoz: 'self.tanque.seguir_pessoa', liga: on => segueLiga(on), ativo: () => !!(window.visao && visao.seguindo) },
   { g: 'Dirigir', id: 'explorar', ic: '🧭', nome: 'Explorar a casa', voz: 'anda comentando', liga: on => A().explora(on), ativo: () => A().modo === 'explora' },
-  { g: 'Dirigir', id: 'calibra', ic: '🎯', nome: 'Aprender a virar', semVoz: 'diga "aprende a virar"', faz: () => window.visao ? visao.calibraGiro().then(r => { balao(r, 6000); return r; }) : 'sem câmera' },
   { g: 'Dirigir', id: 'parar', ic: '✋', nome: 'Parar o tanque', semVoz: 'self.tanque.parar', faz: () => paraTanque() },
   // ---- telas (so pela voz; no menu ficam embaixo)
   { id: 'menu', voz: '', faz: () => abreMenu() },
-  { id: 'ajustes', voz: '', faz: () => { $('sModos').classList.remove('vis'); abreAjustes(); return 'ajustes abertos'; } },
+  { id: 'ajustes', voz: '', faz: () => { fechaCfg(); abreMenu(); mostraAba('cfg'); return 'menu de ajustes aberto'; } },
   { id: 'fechar', voz: '', faz: () => { if ($('sCtl').classList.contains('vis')) fechaControle(); $('sModos').classList.remove('vis'); fechaCfg(); return 'fechado'; } },
 ];
 const POR_ID = {}; for (const m of MENU) POR_ID[m.id] = m;
@@ -123,7 +122,11 @@ function abreMenu() { menuAtualiza(); $('sModos').classList.add('vis'); return '
 $('engr').onclick = () => { audioSaida.inicia(); abreMenu(); };
 $('modosFecha').onclick = () => $('sModos').classList.remove('vis');
 $('sModos').onclick = e => { if (e.target.id === 'sModos') $('sModos').classList.remove('vis'); };
-$('menuAjustes').onclick = () => { $('sModos').classList.remove('vis'); abreAjustes(); };
+$('menuCards').onclick = e => { const b = e.target.closest('[data-sec]'); if (!b) return; $('sModos').classList.remove('vis'); abreAjustes(b.dataset.sec); };
+$('menuVer').textContent = 'versão ' + VERSAO;
+function mostraAba(a) { for (const el of document.querySelectorAll('#sModos [data-aba]')) el.classList.toggle('on', el.dataset.aba === a); }
+$('menuAbas').onclick = e => { const b = e.target.closest('[data-aba]'); if (b) mostraAba(b.dataset.aba); };
+window.abreMenu = abreMenu;
 
 // ---- controle do tanque na tela (a mesma pagina que outro celular abre em http://IP:8080/controle)
 function abreControle() {

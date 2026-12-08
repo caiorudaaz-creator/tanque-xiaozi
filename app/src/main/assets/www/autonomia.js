@@ -433,7 +433,7 @@ async function vaiProLivre() {
   } finally { movendo--; }
 }
 FERRAMENTAS.push({ name: 'self.tanque.mapa',
-  description: 'Mapa: ver=obstáculos; lugares; onde; ensinar+lugar ("aqui é o quarto"); ir+lugar; passear; mapear (explora sozinho).',
+  description: 'Mapa: ver=obstáculos; lugares; onde; ensinar+lugar (cômodo ou coisa); ir+lugar (também coisa: "cadê a árvore"); passear; mapear (explora sozinho).',
   inputSchema: { type: 'object', properties: { acao: { type: 'string', enum: ['ver', 'ir_livre', 'lugares', 'onde', 'ensinar', 'ir', 'passear', 'mapear'] }, lugar: { type: 'string' } }, required: ['acao'] },
   run: async a => {
     const M = window.mapa;
@@ -444,7 +444,7 @@ FERRAMENTAS.push({ name: 'self.tanque.mapa',
     if (a.acao === 'ensinar') return M.ensina(a.lugar);
     if (a.acao === 'passear') { comecaAtividade('passear'); return M.passeia(true); }
     if (a.acao === 'mapear') { comecaAtividade('mapear'); M.mapeia().then(r => { balao(r, 8000); log(r); }); return 'comecei a mapear a casa sozinho (aviso quando terminar)'; }
-    if (a.acao === 'ir') { if (!M.acha(a.lugar)) return 'não conheço ' + a.lugar + '. ' + M.resumo(); comecaAtividade('ir'); M.vaiPara(a.lugar).then(r => { balao(r, 5000); log(r); }); return 'indo para ' + a.lugar + ' (aviso quando chegar)'; }
+    if (a.acao === 'ir') { const o = M.onde(a.lugar); if (!o) return 'não sei onde fica ' + a.lugar + '. ' + M.resumo() + ' Peça para me levarem até lá e dizerem "' + a.lugar + ' fica aqui".'; comecaAtividade('ir'); M.levaAte(a.lugar).then(r => { balao(r, 5000); log(r); }); return o.txt + '; indo até lá (aviso quando chegar)'; }
     return 'ação inválida';
   } });
 

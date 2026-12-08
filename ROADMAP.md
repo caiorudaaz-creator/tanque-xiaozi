@@ -121,6 +121,13 @@ Legenda: ✅ feito · 🚧 fazendo · ⏳ na fila
   - Memória própria no celular: guarda o que mandam lembrar ("lembra que..."), tudo o que falam para ele e os objetos que a câmera vê em cada cômodo. A IA consulta pela ferramenta self.memoria ("onde está a bola?").
   - Tuya: apelidos ("liga a árvore" = Árvore de Natal) ficam guardados; se tiver dois parecidos ("liga a luz"), pergunta qual e lembra a resposta.
 
+- Menu novo, memória permanente e "cadê…?" ✅ 1.29.0 (só app)
+  - Menu em tela cheia com duas abas: "Fazer agora" (brincadeiras e funções) e "Configurar" (14 cartões: calibrar, amiguinho/XiaoZhi, tanque e Wi-Fi, mapa, memória, Spotify, casa inteligente, comandos de voz, câmera e seguir, olhos, jeito de ser, modo bebê, controle, avançado). Cada cartão abre só a sua parte. Salva sozinho, sem botão "Salvar". A seta volta para o menu.
+  - Memória permanente: tudo fica no celular e não some ao fechar, reiniciar ou atualizar o app. A cada 3 horas ele faz uma cópia de segurança em Downloads/Amiguinho/memoria_amiguinho.json, que sobrevive até a desinstalar. Em Memória dá para ver e esquecer lembranças e coisas vistas, fazer a cópia na hora e restaurar de um arquivo. A calibração fica na placa.
+  - Mapa na tela: cômodos, coisas ensinadas (★), objetos que a câmera viu (•), obstáculos, batidas, caminhos e onde o robô está, com botão "Ir até lá" em cada um.
+  - "A árvore de Natal fica aqui" ensina a coisa no ponto exato do mapa. "Cadê a árvore de Natal?" ou "onde está a bola?" faz ele dizer onde está e ir até lá. Para um objeto que a câmera conhece, chegando no cômodo ele olha em volta e chega perto. Se nunca viu, procura cômodo por cômodo e guarda onde achou. "Cadê o Caio?" vai até onde viu a pessoa por último.
+  - Limpeza: o "Aprender a virar" pela câmera saiu do menu (a calibração guiada já faz isso). A babá não usa o seguir dinâmico nem a pose, para continuar percebendo movimento brusco.
+
 - Bichinho autônomo + seguir dinâmico ✅ 1.28.0 (só app)
   - Vontades: curiosidade, companhia, brincar e descanso sobem com o tempo. Quando está à toa (sem conversa há 25 s, sem atividade), a mais forte vira ação: explora o cômodo menos visitado e conta novidades que viu, procura pessoas onde as viu por último, convida para brincar ou tira um cochilo. Desliga em Ajustes.
   - Seguir pessoa pelas partes do corpo (cabeça, ombros, braços, mãos, quadril, pernas, pés), sem precisar do rosto. Vendo só pernas/pés, anda devagar e levanta a cabeça.
