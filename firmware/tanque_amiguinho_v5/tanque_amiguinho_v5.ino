@@ -197,7 +197,7 @@ void marcaMudou() { ajMudou = true; ajMudouEm = millis(); }
 WebServer server(80);
 WiFiUDP udpAcha;                       // o app manda "TANQUE?" em broadcast na porta 4210 e o tanque responde com o IP
 const uint16_t PORTA_ACHA = 4210;
-const char* VERSAO_FW = "v5.2";
+const char* VERSAO_FW = "v5.3";
 const char* NOME_MODO[] = {"Manual", "Explorar", "Siga", "Vai e volta", "Radar", "Fuja", "Brincar", "Manobra"};
 Modo modo = MANUAL;
 bool parado = false;
@@ -319,6 +319,7 @@ void aplicaFreq() {
   pwmMudaFreq(PINO_IN1, 0, aj.pwmFreq); pwmMudaFreq(PINO_IN2, 1, aj.pwmFreq);
   pwmMudaFreq(PINO_IN3, 2, aj.pwmFreq); pwmMudaFreq(PINO_IN4, 3, aj.pwmFreq);
 }
+float cmPorSeg(float pct);
 void soltaLado(Lado& L) { pwmEscreve(L.pa, L.ca, 0); pwmEscreve(L.pb, L.cb, 0); L.gir = false; L.sinal = 0; L.duty = 0; }
 
 void saidaLado(Lado& L, int8_t s, int duty, uint32_t agora, bool usaKick) {
@@ -337,7 +338,13 @@ void ladoMotor(Lado& L, float v, bool inverte, uint8_t pminPct, uint32_t agora) 
   if (inverte) v = -v;
   if (fabsf(v) < 0.02f) { soltaLado(L); return; }
   float p = pminPct / 100.0f;
-  saidaLado(L, v > 0 ? 1 : -1, (int)lroundf((p + (1 - p) * fabsf(v)) * 255), agora, true);
+  float f = p + (1 - p) * fabsf(v);
+  if ((aj.calib & 4) && aj.vel[3] > 0) {   // calibrado: a forca que da a velocidade pedida (cm/s de verdade, pela tabela medida)
+    float alvo = fabsf(v) * cmPorSeg(100), q = 100;
+    for (int k = 5; k <= 100; k++) if (cmPorSeg(k) >= alvo) { q = k; break; }
+    f = fmaxf(q / 100.0f, p);
+  }
+  saidaLado(L, v > 0 ? 1 : -1, (int)lroundf(f * 255), agora, true);
 }
 
 // valores logicos (esq, dir) de -1..1 -> pinos, com ajuste fino, inversao e troca
@@ -1354,6 +1361,8 @@ String imuJson() {
 
 // ---------------- movimentos medidos (giros e trechos com tempo calculado) ----------------
 uint32_t movAte = 0, movFimEm = 0;
+uint32_t movVivoAte = 0, movIniEm = 0;   // giro/sacudida pedidos: valem sem precisar de /j (o homem-morto de 0,6 s cortava a volta de 360)
+float giroPctF = 0;                        // forca do giro ajustada pelo giroscopio
 uint32_t tModo[N_MODOS];
 uint32_t retoAte = 0;
 const char* subTxt = "";             // o que o modo automatico esta fazendo (aparece no app)
@@ -1362,7 +1371,8 @@ void movGira(float graus, uint32_t agora) {
   diretoAtivo = true; diretoFrente = 0; diretoGiro = graus >= 0 ? 1 : -1; diretoPct = giroPct();
   movAte = agora + tempoGraus(graus);
   imuGiroMede = imuUsa();                         // com o giroscopio: para quando girou os graus de verdade
-  if (imuGiroMede) { imuGiroAlvo = fabsf(graus); imuGiroYaw0 = imuYaw; movAte = agora + tempoGraus(graus) * 2 + 800; if (fabsf(graus) < 20) diretoPct = (uint8_t)max(20, (int)diretoPct * 3 / 4); }
+  if (imuGiroMede) { imuGiroAlvo = fabsf(graus); imuGiroYaw0 = imuYaw; movAte = agora + tempoGraus(graus) * 2 + 1500; if (fabsf(graus) < 20) diretoPct = (uint8_t)max(20, (int)diretoPct * 3 / 4); }
+  giroPctF = diretoPct; movIniEm = agora;
 }
 // giro pedido (voz/app): com o giroscopio confere depois de parar e corrige ate 3 vezes (erro <= 2 graus)
 void giraGraus(float graus, uint32_t agora) {
@@ -1393,7 +1403,8 @@ void conferirGiro(uint32_t agora) {
   if (fabsf(err) > 2.0f && imuGiroTent < 3) {
     imuGiroTent++;
     diretoAtivo = true; diretoFrente = 0; diretoGiro = err >= 0 ? 1 : -1; diretoPct = (uint8_t)max(20, (int)giroPct() * (fabsf(err) < 15 ? 2 : 3) / 4);
-    imuGiroMede = true; imuGiroAlvo = fabsf(err); imuGiroYaw0 = imuYaw; movAte = agora + tempoGraus(err) * 2 + 600; imuGiroConfere = 1;
+    imuGiroMede = true; imuGiroAlvo = fabsf(err); imuGiroYaw0 = imuYaw; movAte = agora + tempoGraus(err) * 2 + 1000; imuGiroConfere = 1;
+    giroPctF = diretoPct; movIniEm = agora; movVivoAte = max(movVivoAte, agora + 4000);
   } else evento("Giro de %.0f graus: girei %.1f", imuGiroPedido, imuYaw - imuGiroYawIni);
 }
 void movGiraMs(int8_t lado, uint32_t ms, uint32_t agora) {
@@ -1898,7 +1909,8 @@ void atualizaMotores(float dt, uint32_t agora) {
   static bool vivoAntes = true, obstAtivo = false, turboAntes = false;
   float frente = 0, giro = 0;
   bool auto_ = modo != MANUAL;
-  bool vivo = (int32_t)(agora - ultComando) < (int32_t)(auto_ || retoAte ? HOMEM_MORTO_AUTO_MS : HOMEM_MORTO_MANUAL_MS);
+  bool medido = modo == MANUAL && (diretoAtivo || imuGiroConfere || sacodeN) && (int32_t)(agora - movVivoAte) < 0;
+  bool vivo = medido || (int32_t)(agora - ultComando) < (int32_t)(auto_ || retoAte ? HOMEM_MORTO_AUTO_MS : HOMEM_MORTO_MANUAL_MS);
   bool andando = fabsf(frenteAtual) > 0.05f || fabsf(giroAtual) > 0.05f || diretoAtivo;
   if (vivoAntes && !vivo && (andando || auto_)) { nMorto++; evento("Sem sinal do celular: parei"); }
   vivoAntes = vivo;
@@ -1925,6 +1937,14 @@ void atualizaMotores(float dt, uint32_t agora) {
     if (!fim && imuInclinado && diretoFrente > 0) fim = true;
     if (fim) { movPara(); paraJa(); }
     else {
+      if (imuGiroMede && diretoFrente == 0 && diretoGiro != 0 && agora - movIniEm > 200) {
+        // giro com o giroscopio: mira uma velocidade de giro (mais devagar perto do fim) e ajusta a forca
+        float falta = imuGiroAlvo - fabsf(imuYaw - imuGiroYaw0);
+        float rMax = 50 + giroPct() * 1.5f;                       // 60 % -> 140 graus/s
+        float alvo = clampf(falta * 3.0f, 35, rMax);
+        giroPctF = clampf(giroPctF + (alvo - fabsf(imuGz)) * 0.3f * dt, 18, 100);
+        diretoPct = (uint8_t)lroundf(giroPctF);
+      }
       motorDireto(diretoFrente + diretoGiro, diretoFrente - diretoGiro, diretoPct, agora, true, diretoGiro == 0);
       frenteAtual = giroAtual = 0;
     }
@@ -2900,18 +2920,18 @@ void setup() {
   server.on("/vel", []() {   // velocidade do usuario: v = 20..100 ou d = +10/-10; sem argumento so le
     if (server.hasArg("v")) mudaVel(server.arg("v").toInt());
     else if (server.hasArg("d")) mudaVel((int)padVel + server.arg("d").toInt());
-    char b[24]; snprintf(b, sizeof(b), "{\"vel\":%d}", padVel); server.send(200, "application/json", b);
+    char b[64]; snprintf(b, sizeof(b), "{\"vel\":%d,\"cms\":%.0f,\"cal\":%d}", padVel, cmPorSeg(padVel * teto()), (aj.calib & 4) ? 1 : 0); server.send(200, "application/json", b);
   });
   server.on("/sacode", []() {   // sacudida de cachorrinho: n = meias-sacudidas (2..16), f = forca % (40..100), ms = cada lado (50..200)
     nCmd++; ultComando = millis();
     if (parado) avisa("Solte o PARAR antes");
-    else { if (modo != MANUAL) paraModo("sacudida"); sacode(constrain(server.hasArg("n") ? server.arg("n").toInt() : 8, 2, 16), constrain(server.hasArg("f") ? server.arg("f").toInt() : 75, 40, 100), constrain(server.hasArg("ms") ? server.arg("ms").toInt() : 85, 50, 200)); }
+    else { if (modo != MANUAL) paraModo("sacudida"); sacode(constrain(server.hasArg("n") ? server.arg("n").toInt() : 8, 2, 16), constrain(server.hasArg("f") ? server.arg("f").toInt() : 75, 40, 100), constrain(server.hasArg("ms") ? server.arg("ms").toInt() : 85, 50, 200)); movVivoAte = millis() + sacodeN * (sacodeMs + 40) + 2000; }
     server.send(200, "application/json", "{\"ok\":1}");
   });
   server.on("/gira", []() {   // g = graus (+ = lado do giro positivo da placa); com o giroscopio e exato
     nCmd++; ultComando = millis();
     if (parado) avisa("Solte o PARAR antes");
-    else { if (modo != MANUAL) paraModo("giro pedido"); giraGraus(constrain(server.arg("g").toFloat(), -720, 720), millis()); }
+    else { if (modo != MANUAL) paraModo("giro pedido"); float g = constrain(server.arg("g").toFloat(), -720, 720); giraGraus(g, millis()); movVivoAte = millis() + tempoGraus(g) * 3 + 5000; }
     char b[80]; snprintf(b, sizeof(b), "{\"g\":%.0f,\"imu\":%d}", server.arg("g").toFloat(), imuUsa()); server.send(200, "application/json", b);
   });
   server.on("/imu", []() {   // giroscopio: liga=0/1, sda=13&scl=32 (pinos), zera=1 (novo chao e rumo 0), sinal=0 (reaprende o lado), bate=160 (centesimos de g), incl=30 (graus)
