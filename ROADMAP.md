@@ -121,6 +121,16 @@ Legenda: ✅ feito · 🚧 fazendo · ⏳ na fila
   - Memória própria no celular: guarda o que mandam lembrar ("lembra que..."), tudo o que falam para ele e os objetos que a câmera vê em cada cômodo. A IA consulta pela ferramenta self.memoria ("onde está a bola?").
   - Tuya: apelidos ("liga a árvore" = Árvore de Natal) ficam guardados; se tiver dois parecidos ("liga a luz"), pergunta qual e lembra a resposta.
 
+- Revisão geral: fala antes de fazer, calibração completa ✅ 1.27.0 + placa v5.3
+  - Placa: giros e sacudidas pedidos não são mais cortados pelo "homem-morto" de 0,6 s (era por isso que a volta de 360° não fechava). Com o giroscópio, o giro mira uma velocidade (mais devagar perto do fim) e ajusta a força sozinho. Com a velocidade calibrada, a força de cada esteira sai da tabela medida (cm/s de verdade), sempre por PWM, entre a força mínima e o máximo.
+  - Fala antes, faz depois: comando de voz anuncia (frases variadas, sem repetir a última) e só começa quando a fala termina. Nas ferramentas da IA que mexem o corpo ou começam brincadeira, a IA fala primeiro e a ação começa quando ela termina. "Para" cancela o que ia começar. Quando o app cuida do comando, a resposta duplicada da IA é cortada.
+  - Não obedece a própria voz (o microfone ouvia o robô falar "dança"/"vou girar" e repetia: comportamento compulsivo). Com música tocando, a letra não vira comando. "Legal"/"não gostei" só valem como nota em frase curta.
+  - Voz guardada só é gravada se a IA falou exatamente a frase pedida (antes podia guardar outra frase). As vozes antigas são apagadas uma vez.
+  - Câmera sempre ligada. Vê e olha para as coisas, mas comenta pouco (no máximo a cada 3 min, metade das vezes). Cumprimenta pelo nome (tenta por 30 s se a conversa estiver ocupada) e não cumprimenta duas vezes ("boa tarde" + "oi"). O que ele viu é marcado como "só deste momento".
+  - Fantasmas removidos: a "fome" agora é a bateria de verdade (não pede comida à toa); o mapa antigo da bússola do celular deu lugar ao mapa novo; "calibra o giro" pela câmera não roda se houver giroscópio; olhadinhas e mexidinhas não acontecem durante atividades ou enquanto ele vai fazer algo; "vira pra direita/esquerda" = 90° medidos; "gira 360", "dá uma volta" = giro medido.
+  - Modo de calibração (Ajustes > Iniciar calibração): sentido das esteiras, força mínima, velocidade real, limites da cabeça, sensor de distância (30 e 100 cm) e distância mínima de qualquer obstáculo, giroscópio (ligar, chão, frente pelo arranque, girar 180° e 360° conferindo no olho, inverter, escala) e giro sem sensor. Tudo salvo na placa; o app lê e a IA sabe (self.tanque.estado).
+  - Chip "Giroscópio" na tela mostra se está online.
+
 - Spotify por voz ✅ 1.26.0 (só app; sem login nem chave)
   - "Toca a música X" / "coloca uma música do X" / "toca X no Spotify": fica com cara feliz e pergunta "Quer que eu dance?" antes de começar. Sim: toca e dança. Não (ou sem resposta em 10 s): só toca.
   - O app pede para o Spotify buscar e tocar e volta para o rosto do robô em 2,5 s. "Pausa / para a música", "próxima", "música anterior", "continua a música", "aumenta/abaixa o volume" vão por teclas de mídia.

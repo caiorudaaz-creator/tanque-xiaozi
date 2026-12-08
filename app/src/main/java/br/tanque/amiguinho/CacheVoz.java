@@ -21,6 +21,7 @@ class CacheVoz {
     private volatile String pedido = null;
     private volatile long pedidoEm = 0;
     private List<byte[]> gravando = null;
+    private StringBuilder falado = new StringBuilder();
 
     CacheVoz(File pasta) { this.pasta = pasta; pasta.mkdirs(); }
 
@@ -36,15 +37,28 @@ class CacheVoz {
 
     boolean tem(String texto) { return new File(pasta, chave(texto) + ".opus").exists(); }
 
-    synchronized void pede(String texto) { pedido = texto; pedidoEm = System.currentTimeMillis(); gravando = null; }
+    synchronized void pede(String texto) { pedido = texto; pedidoEm = System.currentTimeMillis(); gravando = null; falado.setLength(0); }
+
+    static String normal(String t) {
+        String n = java.text.Normalizer.normalize(t == null ? "" : t, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "");
+        return n.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9 ]", " ").replaceAll("\\s+", " ").trim();
+    }
+    /** so guarda se o XiaoZhi falou a frase pedida (as vezes ele inventa outra coisa: ai a voz guardada nao combinava com a acao) */
+    static boolean combina(String pedido, String falado) {
+        String a = normal(pedido), b = normal(falado);
+        return !a.isEmpty() && (a.equals(b) || (b.contains(a) && b.length() <= a.length() + 4));
+    }
 
     /** mensagens de texto do XiaoZhi com "tts" */
     synchronized void texto(String t) {
         if (pedido == null) return;
         if (System.currentTimeMillis() - pedidoEm > 20000) { pedido = null; gravando = null; return; }
-        if (t.contains("\"start\"") && gravando == null) gravando = new ArrayList<>();
+        if (t.contains("\"sentence_start\"")) {
+            try { falado.append(' ').append(new org.json.JSONObject(t).optString("text", "")); } catch (Exception ignored) { }
+        }
+        else if (t.contains("\"start\"") && gravando == null) gravando = new ArrayList<>();
         else if (t.contains("\"stop\"") && gravando != null) {
-            if (gravando.size() > 3) salva(pedido, gravando);
+            if (gravando.size() > 3 && combina(pedido, falado.toString())) salva(pedido, gravando);
             pedido = null; gravando = null;
         }
     }

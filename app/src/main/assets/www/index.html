@@ -64,7 +64,7 @@ body.bebe #balao,body.bebe #sCtl,body.bebe #micInd{display:none!important}
 <button id="engr" aria-label="Modos e ajustes">⚙</button>
 <div class="sheet" id="sModos"><div class="pn">
   <h2>O que vamos fazer?</h2>
-  <div id="menuSt"><span class="chip" id="cXz"><span class="dot"></span><span>XiaoZhi</span></span><span class="chip" id="cTq"><span class="dot"></span><span>Tanque</span></span><span class="chip" id="cPad"><span class="dot"></span><span>Controle PS3</span></span></div>
+  <div id="menuSt"><span class="chip" id="cXz"><span class="dot"></span><span>XiaoZhi</span></span><span class="chip" id="cTq"><span class="dot"></span><span>Tanque</span></span><span class="chip" id="cPad"><span class="dot"></span><span>Controle PS3</span></span><span class="chip" id="cImu"><span class="dot"></span><span>Giroscópio</span></span></div>
   <div id="menuGrupos"></div>
   <div class="row"><button id="menuAjustes">⚙️ Ajustes</button><button id="modosFecha">Fechar</button></div>
   <div class="menuDica">Tudo aqui também funciona falando, por exemplo: "vamos brincar de estátua", "liga o modo vigia", "abre o controle", "abre os ajustes".</div>
@@ -171,6 +171,7 @@ body.bebe #balao,body.bebe #sCtl,body.bebe #micInd{display:none!important}
   <label><input type="checkbox" id="iGiroInv" style="width:auto"> Inverter o giro das esteiras ao seguir (só se, seguindo, ele girar para longe de você)</label>
   <label><input type="checkbox" id="iImu" style="width:auto"> Giroscópio MPU-6050 no tanque (VCC 5V, GND, SDA no D21, SCL no D22; pode ficar de cabeça para baixo. Precisa da placa v5.1)</label>
   <div id="imuSt" class="wfst"></div>
+  <div style="margin-top:10px"><b>Calibração do tanque</b> <button id="calIni" class="pr">Iniciar calibração</button><div class="wfst">Motores, cabeça, sensor de distância e giroscópio, um passo de cada vez. Fica salvo na placa.</div></div>
   <label><input type="checkbox" id="iMexe" style="width:auto"> Mexidinhas sozinho: de vez em quando uma tremidinha ou uma sacudida de cachorrinho (reprove com a seta esquerda se não gostar)</label>
   <div style="margin-top:10px"><b>Mapa da casa</b> <button id="mapaVer" class="chip">Ver mapa</button></div>
   <canvas id="mapaCv" width="600" height="420" style="width:100%;max-width:600px;background:#111;border-radius:8px;margin-top:6px"></canvas>
@@ -230,10 +231,18 @@ body.bebe #balao,body.bebe #sCtl,body.bebe #micInd{display:none!important}
 <script src="memoria.js"></script>
 <script src="estatua.js"></script>
 <script src="musica.js"></script>
+<script src="calibra.js"></script>
 <script src="tuya.js"></script>
 <script src="bebe.js"></script>
 <script src="aprende.js"></script>
 <script src="menu.js"></script>
 <script type="module" src="visao.js"></script>
+<div id="calib" style="display:none;position:fixed;inset:0;z-index:99;background:rgba(0,0,0,.92);color:#fff;flex-direction:column;align-items:center;justify-content:center;padding:16px;text-align:center;font-size:18px">
+  <h2 id="calTit" style="margin:4px 0">Calibração</h2>
+  <div id="calTxt" style="white-space:pre-line;max-width:720px"></div>
+  <div id="calMsg" style="color:#7dd3fc;margin:8px 0;min-height:1.2em"></div>
+  <div id="calBot" class="row" style="flex-wrap:wrap;justify-content:center;gap:8px"></div>
+  <div id="calVivo" style="margin-top:12px;color:#aaa;font-size:15px"></div>
+</div>
 </body>
 </html>

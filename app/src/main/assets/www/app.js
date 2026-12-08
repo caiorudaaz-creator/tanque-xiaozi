@@ -5,7 +5,7 @@
 // (andar, virar, mudar o rosto...), o app manda o comando HTTP para o ESP32 do tanque.
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1.26.0';
+const VERSAO = '1.27.0';
 const OTA_PADRAO = 'https://api.tenclass.net/xiaozhi/ota/';
 
 // ---------------------------------------------------------------- ponte com o Android
@@ -62,7 +62,9 @@ const cfg = Object.assign({ vel: 50, tq: '192.168.4.1', ota: OTA_PADRAO, wake: '
 if (cfg.ota === 'https://api.tenclass.com/xiaozhi/ota/') cfg.ota = OTA_PADRAO;   // endereco errado das versoes 1.0.x
 if (cfg.calmoV !== 1) { cfg.calmoV = 1; cfg.tanqueCurioso = false; cfg.danca = false; }   // calmo por padrao: o tanque so se mexe com motivo ou pedido
 if ((cfg.calmoV2 | 0) < 1) { cfg.calmoV2 = 1; cfg.giroInv = false; cfg.puxaConversa = false; }
-if ((cfg.calmoV2 | 0) < 2) { cfg.calmoV2 = 2; cfg.camLiga = true; }   // 1.21: camera sempre ligada (analisa tudo no celular)   // 1.20: o giro 'corrigido sozinho' podia ficar invertido (girava sem parar); quieto por padrao
+if ((cfg.calmoV2 | 0) < 2) { cfg.calmoV2 = 2; cfg.camLiga = true; }
+if (!cfg.vozLimpa127) { cfg.vozLimpa127 = true; setTimeout(() => { try { NV.vozEsquece && NV.vozEsquece(); } catch (e) { } }, 3000); }   // 1.27: vozes antigas podiam ter outra frase gravada
+cfg.camLiga = true;   // 1.27: a camera fica sempre ligada (ve o tempo todo; so comenta as vezes)   // 1.21: camera sempre ligada (analisa tudo no celular)   // 1.20: o giro 'corrigido sozinho' podia ficar invertido (girava sem parar); quieto por padrao
 if (cfg.olhosV !== 2) { cfg.olhosV = 2; cfg.curiosidade = 80; cfg.alcance = 80; cfg.coresEmo = false; cfg.olhoCor = cfg.olhoCor || '#38BDF8'; }
 window.cfg = cfg;
 function salvaCfg() { localStorage.setItem('cfg', JSON.stringify(cfg)); }
@@ -237,6 +239,7 @@ window.tqOlharBusca = (lado, vert) => {   // seguindo e perdeu o alvo: os olhos 
 let ultEspia = 0, cabRepouso = 50;
 function tanqueEspia() {
   if ((window.bebe && bebe.ativo) || !tqOk || !tqUlt || tqUlt.m || tqUlt.p || pet.dormindo || movendo || (window.visao && visao.seguindo) || (window.autonomia && (autonomia.jogo || autonomia.modo)) || dirigindo()) return;
+  if ((window.atividade && atividade.nome) || esperandoAcao || (window.mapa && (mapa.navegando || mapa.passeando || mapa.mapeando))) return;   // fazendo (ou para fazer) outra coisa: nao mexe
   if (cfg.olhadinhas === false || Date.now() - ultEspia < 4000) return;
   ultEspia = Date.now();
   if (window.aprende) { if (aprende.evitada('mov:olhadinha')) return; if (aprende.ultimaHa() > 30000) aprende.registra('mov:olhadinha', 'olhadinha com o pescoço'); }   // reprovou (L2/para/seta)? para de fazer
@@ -282,7 +285,7 @@ setInterval(() => { if (Math.random() < 0.35) tanqueEspia(); }, 6000);
 let ultMexe = Date.now();
 function tanqueMexidinha() {
   if (cfg.mexidinhas === false || (window.bebe && (bebe.ativo || bebe.babaOn)) || !tqOk || !tqUlt || tqUlt.m || tqUlt.p || pet.dormindo || movendo || dirigindo()) return;
-  if ((window.visao && visao.seguindo) || (window.autonomia && (autonomia.jogo || autonomia.modo)) || (window.atividade && atividade.nome) || (window.mapa && (mapa.navegando || mapa.passeando))) return;
+  if ((window.visao && visao.seguindo) || (window.autonomia && (autonomia.jogo || autonomia.modo)) || (window.atividade && atividade.nome) || esperandoAcao || (window.mapa && (mapa.navegando || mapa.passeando || mapa.mapeando))) return;
   if (window.mapa && mapa.imu && (mapa.imu.pego || mapa.imu.postura)) return;   // no colo ou deitado: nao
   if (Date.now() - ultMexe < 45000 || Date.now() - ultConversa < 15000) return;
   const sacode = Math.random() < 0.25, chave = sacode ? 'mov:sacudida' : 'mov:tremidinha';
@@ -303,6 +306,7 @@ function grausDaFala(t) {
   if (/meia volta/.test(t)) return 180;
   if (/\b(uma|1) volta( inteira| completa)?\b/.test(t)) return 360;
   const m = t.match(/(\d{1,3})\s*(graus|grau|°)/); if (m) return +m[1];
+  const m2 = t.match(/\b(gira|gire|girar|vira|vire|virar|roda|rode)\b\D{0,20}?(\d{1,3})\b/); if (m2) return +m2[2];
   const nomes = Object.keys(NUM_PT).sort((a, b) => b.length - a.length);
   for (const n of nomes) if (new RegExp('\\b' + n + ' (graus|grau)\\b').test(t)) return NUM_PT[n];
   return 0;
@@ -402,7 +406,8 @@ pet.salva = () => localStorage.setItem('pet', JSON.stringify({ fome: pet.fome, e
 // fome = barriga cheia (100 = satisfeito); energia; alegria
 pet.passa = () => {
   const min = Math.min(600, (Date.now() - pet.t) / 60000); pet.t = Date.now();
-  pet.fome = lim(pet.fome - min / 2.5);
+  const tqB = (() => { try { return tqUlt; } catch (e) { return null; } })();
+  pet.fome = tqB && tqB.bat > 0 ? lim(tqB.bat) : Math.max(60, lim(pet.fome - min / 2.5));   // 1.27: a fome e a bateria do tanque (sem bateria medida, nao pede comida)
   pet.energia = lim(pet.dormindo ? pet.energia + min * 4 : pet.energia - min / 3);
   pet.alegria = lim(pet.alegria - min / 2);
   if (pet.dormindo && pet.energia >= 100) { pet.acorda(); balao('Dormi bem! ☀️'); }
@@ -819,7 +824,7 @@ function aoTexto(s) {
     case 'llm': olhosConversa('emocao', m.emotion, m.text); break;
     case 'tts':
       if (m.state === 'start') { falaAcabou = false; vaiPara('falando'); olhosConversa('falando'); }
-      else if (m.state === 'sentence_start' && m.text && olhosConversa('frase', m.text) !== 0) legenda($('sub').querySelector('.eu') ? $('sub').querySelector('.eu').textContent : '', m.text);
+      else if (m.state === 'sentence_start' && m.text && (anotaFalada(m.text), olhosConversa('frase', m.text) !== 0)) legenda($('sub').querySelector('.eu') ? $('sub').querySelector('.eu').textContent : '', m.text);
       else if (m.state === 'stop') { falaAcabou = true; if (!audioSaida.tocando()) aoTerminarFala(); vozTerminou(); }
       break;
     case 'mcp': mcp(m.payload); break;
@@ -865,7 +870,7 @@ const FERRAMENTAS = [
     description: 'Jokenpô com a mão na frente do sensor do tanque (conta 3, 2, 1).',
     inputSchema: objeto({}), run: () => jokenpo() },
   { name: 'self.tanque.estado',
-    description: 'Distância à frente, bateria, modo e se o PARAR está ligado.',
+    description: 'Distância, bateria, modo, PARAR e sua calibração (velocidades, giro, limites).',
     inputSchema: objeto({}), run: () => estadoTanque() },
   { name: 'self.olhos.controlar',
     description: 'Seus olhos na tela, combinando com o que fala. Campos opcionais.',
@@ -1007,6 +1012,18 @@ async function mcp(p) {
     const MEXE = { 'self.tanque.andar': 'ia', 'self.tanque.modo': 'ia', 'self.tanque.manobra': 'ia', 'self.tanque.seguir_pessoa': 'seguir', 'self.tanque.mapa': 'ia', 'self.tanque.parar': 'parar' };
     if (MEXE[nm] === 'parar') pararTudo('XiaoZhi', true, { semFala: true });
     else if (MEXE[nm] && !(nm === 'self.tanque.mapa' && ar.acao !== 'ir_livre')) { comecaAtividade('ia:' + nm.slice(5)); assumeMovimento(MEXE[nm]); }
+    // acoes que mexem o corpo ou comecam uma brincadeira: a IA fala primeiro o que vai fazer e a acao so comeca quando a fala termina
+    const DEPOIS = /^self\.tanque\.(andar|manobra|modo)$/.test(nm) || (nm === 'self.tanque.seguir_pessoa' && ar.ligar) || (nm === 'self.tanque.mapa' && /^(ir|passear|mapear|ir_livre)$/.test(ar.acao || ''))
+      || (nm === 'self.app' && ar.ligar !== false && /^(ppt|estatua|esconde|pega|musica|danca|palmas|vigia|explorar|tabuada|perguntas)$/.test(ar.acao || '')) || (nm === 'self.musica' && ar.acao === 'dancar');
+    if (DEPOIS && cfg.falaAntes !== false) {
+      const meu = ++gerFala, caps0 = prm._meta && prm._meta['io.modelcontextprotocol/clientCapabilities'];
+      regF.r = 'combinado';
+      responde(id, extra({ content: [{ type: 'text', text: 'Combinado. Diga agora, numa frase curta, o que você vai fazer; eu começo assim que você terminar de falar.' }], isError: false }));
+      esperandoAcao++; await quandoCalar(10000, 4000); esperandoAcao--;
+      if (meu !== gerFala) { log('ferramenta cancelada antes de começar:', nm); return; }
+      try { const r = await f.run(ar, { vision: caps0 && caps0.extensions && caps0.extensions['me.xiaozhi/vision'] }); log('ferramenta depois da fala:', nm, String(r).slice(0, 120)); } catch (e) { log('ferramenta falhou', String(e.message || e)); }
+      return;
+    }
     try {
       const caps = prm._meta && prm._meta['io.modelcontextprotocol/clientCapabilities'];
       const r = await f.run(prm.arguments || {}, { vision: caps && caps.extensions && caps.extensions['me.xiaozhi/vision'] });
@@ -1100,6 +1117,8 @@ async function modo(nome) {
 async function manobra(nome) {
   const v = MANOBRAS[nome]; if (v === undefined) throw new Error('manobra inválida');
   gerMov++; if (window.visao) visao.para();
+  const graus = { volta_360: 360, meia_volta_direita: 180, meia_volta_esquerda: -180 }[nome];
+  if (graus && window.mapa && mapa.imuOk && mapa.imuOk()) return giraGraus(graus);   // com o giroscopio: giro medido e conferido
   confere(await tankGet('/man?v=' + v));
   mantemVivo();
   return 'fazendo ' + nome.replace(/_/g, ' ');
@@ -1137,6 +1156,7 @@ async function estadoTanque() {
     j.bp >= 0 ? 'bateria ' + j.bp + '%' + (j.bb2 === 2 ? ' (muito fraca!)' : j.bb2 === 1 ? ' (fraca)' : '') : '',
     'modo ' + nomeModo,
     j.p ? 'botão PARAR ligado' : '',
+    window.calibra ? calibra.resumo() : '',
   ].filter(Boolean).join('; ');
 }
 
@@ -1189,8 +1209,19 @@ let ultPuxa = 0;
 // das proximas vezes toca na hora, sem precisar do servidor. Sem a voz do XiaoZhi, so aparece o balao.
 let vozLocalAte = 0;
 const filaVoz = []; let vozPedindo = null, vozPedidoEm = 0;
+// o que o proprio robo falou (para nao obedecer a propria voz quando o microfone ouve ele mesmo)
+const faladas = [];
+const normFala = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+function anotaFalada(t) { const n = normFala(t); if (n) { faladas.push({ n, em: Date.now() }); while (faladas.length > 12) faladas.shift(); } }
+function ecoDeMim(t) {
+  const n = normFala(t); if (n.length < 3) return false;
+  const palavras = n.split(' ').length;   // palavra solta ('dança', 'para') so e eco se o robo disse exatamente isso
+  return faladas.some(f => { const ha = Date.now() - f.em; return (palavras < 2 ? ha < 4000 && f.n === n : ha < 15000 && (f.n.includes(n) || (n.length > 8 && n.includes(f.n)))); });
+}
+window.ecoDeMim = ecoDeMim;
 function falaX(texto, o = {}) {
   texto = String(texto || '').trim(); if (!texto) return false;
+  anotaFalada(texto);
   if (o.balao !== false) balao(texto, o.ms || 2600);
   if (NV.vozTem && NV.vozTem(texto)) {
     const ms = NV.vozToca(texto);
@@ -1210,6 +1241,41 @@ function proximaVoz() {
   NV.vozPede(t);
   msg({ type: 'listen', state: 'detect', text: '(Fale exatamente esta frase, sem mudar nem acrescentar nada: "' + t + '")' });
 }
+// ---- FALA ANTES, FAZ DEPOIS: anuncia (voz guardada toca na hora) e so comeca a acao quando a fala termina.
+// "para" (voz, L2, tela, colo) cancela o que estava esperando a fala acabar.
+let gerFala = 0, esperandoAcao = 0;
+const ultFrase = {};
+function variada(k, lista) {   // sorteia sem repetir a ultima vez
+  const l = lista.filter(x => x !== ultFrase[k]), f = sorteia(l.length ? l : lista); ultFrase[k] = f; return f;
+}
+function falando() { return estado === 'falando' || Date.now() < vozLocalAte || !!(vozPedindo && Date.now() - vozPedidoEm < 8000) || audioSaida.tocando(); }
+function quandoCalar(max, comeco) {   // espera a fala comecar (ate 'comeco' ms) e acabar (ate 'max' ms)
+  return new Promise(res => {
+    const ini = Date.now(); let ouviu = falando();
+    const t = setInterval(() => {
+      const f = falando(), ag = Date.now() - ini; if (f) ouviu = true;
+      if ((ouviu && !f) || (!ouviu && ag > comeco) || ag > max) { clearInterval(t); setTimeout(res, 150); }
+    }, 100);
+  });
+}
+async function falaEFaz(frase, acao, o = {}) {
+  const meu = ++gerFala; esperandoAcao++;
+  try { await falaEFaz2(meu, frase, acao, o); } finally { esperandoAcao--; }
+}
+async function falaEFaz2(meu, frase, acao, o) {
+  if (o.olhar) olhaPara(o.olhar, -0.2, 3000);
+  let guardada = false;
+  if (frase) {
+    guardada = !!(NV.vozTem && NV.vozTem(frase));
+    if (falaX(frase, { balao: o.balao !== false })) await quandoCalar(o.max || 7000, guardada ? 500 : 3500);
+    else { balao(frase, 2500); await espera(700); }   // sem voz (desconectado): mostra a frase e ja faz
+  }
+  if (meu !== gerFala) { log('ação cancelada antes de começar:', frase); return; }
+  try { acao && acao(); } catch (e) { log('ação falhou:', String(e.message || e)); }
+}
+window.falaEFaz = falaEFaz; window.variada = variada; window.quandoCalar = quandoCalar;
+// o XiaoZhi tambem ouviu a frase: quando o app ja cuidou do comando, a resposta dele e cortada (senao fala duas vezes e fora de hora)
+function calaRespostaIA() { if (cfg.localCala === false || !ws.aberto) return; try { msg({ type: 'abort', reason: 'wake_word_detected' }); } catch (e) { } }
 function vozTerminou() { if (vozPedindo) { vozPedindo = null; setTimeout(proximaVoz, 400); } }
 window.falaX = falaX;
 window.FRASES_JOGOS = window.FRASES_JOGOS || [];
@@ -1272,6 +1338,7 @@ function calaJa() {   // corta a fala na hora (XiaoZhi, voz guardada e fila)
 // parada de emergencia (L2 do controle, "para", ferramenta parar): corta tudo na hora
 // o: { semFala: nao corta a fala (a propria IA pediu), bebe: tambem sai do modo bebe (L2) }
 function pararTudo(motivo, semNota, o = {}) {
+  gerFala++;   // o que estava esperando a fala acabar nao comeca mais
   if (window.aprende) { aprende.paraDanca(); if (!semNota) aprende.nota(-1, 'parar ' + (motivo || '')); }   // parar no meio da danca = reprovou
   const eraIA = ATV.llm;
   encerraAtividade('parada: ' + (motivo || ''));
@@ -1289,9 +1356,35 @@ window.pararTudo = pararTudo;
 let andandoT = 0;
 function anda(x, y, ms) {   // segura o joystick por um tempo (a placa para sozinha se parar de receber)
   assumeMovimento('voz'); const fim = Date.now() + ms;
+  // o amiguinho escolhe a velocidade: com espaco livre vai como pediram; perto de coisas vai mais devagar (a placa tambem freia sozinha)
+  const d = tqUlt && tqUlt.s && tqUlt.d > 0 ? tqUlt.d : 400;
+  if (y > 0) y = Math.round(y * (d < 60 ? 0.45 : d < 120 ? 0.7 : 1));
   const vai = () => { if (Date.now() > fim) { clearInterval(andandoT); tankGet('/j?x=0&y=0').catch(() => {}); return; } tankGet('/j?x=' + x + '&y=' + y).catch(() => {}); };
   vai(); andandoT = setInterval(vai, 150);
 }
+window.FRASES_JOGOS = (window.FRASES_JOGOS || []).concat(['Não preciso! O giroscópio já mede meus giros.', 'Vou dar uma volta inteira!', 'Vou dar meia volta!']);
+const FALAS = {   // varias formas de anunciar a mesma coisa (nao repete a ultima)
+  seguir: ['Tá bom! Vou seguir isso!', 'Deixa comigo, vou atrás disso!', 'Vou seguir, olha só!'],
+  segueVoce: ['Vou atrás de você!', 'Pode ir que eu vou junto!', 'Tô te seguindo!'],
+  vem: ['Tô indo!', 'Já vou!', 'Indo aí!'],
+  sacode: ['Olha eu me sacudindo!', 'Lá vai a sacudida!', 'Sacode, sacode!'],
+  olhar: ['Deixa eu dar uma olhada!', 'Vou olhar em volta!', 'Hum, deixa eu ver o que tem aqui!'],
+  estatua: ['Vamos brincar de estátua!', 'Oba, estátua! Prepara!'],
+  devagar: ['Vou bem devagarinho!', 'Andando devagar!', 'Devagar e sempre!'],
+  rapido: ['Segura que eu vou rápido!', 'Andando rápido!', 'Lá vou eu, rapidinho!'],
+  giro: ['Uhuu, vou girar!', 'Lá vou eu girando!', 'Vou dar uma volta!'],
+  mapear: ['Vou mapear a casa sozinho! Pode deixar eu andar.', 'Vou explorar e fazer o mapa da casa!'],
+  passear: ['Vou passear!', 'Vou dar uma voltinha pela casa!'],
+  re: ['Vou voltar um pouquinho!', 'Dando ré!', 'Voltando!'],
+  frente: ['Vou pra frente!', 'Andando!', 'Lá vou eu!'],
+  direita: ['Vou virar pra direita!', 'Virando pra direita!'],
+  esquerda: ['Vou virar pra esquerda!', 'Virando pra esquerda!'],
+  danca: ['Vou dançar, olha só!', 'Bora dançar!', 'Olha minha dancinha!'],
+  indo: ['Tô indo!', 'Vamos lá!', 'Já vou pra lá!'],
+};
+window.FRASES_JOGOS = (window.FRASES_JOGOS || []).concat(...Object.values(FALAS));
+const fala = k => variada(k, FALAS[k]);
+const temImu = () => !!(window.mapa && mapa.imuOk && mapa.imuOk());
 const MUSICA = '(m[uú]sica|can[cç][aã]o|musiquinha|som)';
 const CMD_MUSICA = [
   [new RegExp('\\b(pausa|pause|pausar|para|pare|desliga|tira)( a| o)? ' + MUSICA + '\\b'), () => musica.pausa(), 'musica:pausar'],
@@ -1305,29 +1398,29 @@ const CMD_MUSICA = [
 const CMD_VOZ = [
   ...CMD_MUSICA.map(([re, f, k]) => [re, t => { if (window.musica) f(t); }, k]),
   [/^\s*(para|pare)[\s,.!]*$|\b(pare|chega|stop|para tudo|para agora|para com isso|fica parad[oa]|parado)\b|^\s*(para|pare)\b(?!\s+(a\s+|o\s+)?(frente|tr[aá]s|direita|esquerda|o lado|c[aá]|l[aá]|mim|voc[eê]|que))/, () => { pararTudo('voz'); falaX('Parei!', { balao: false }); }, 'parar'],
-  [/\b(segue|siga|seguir|persegue)\b.*\b(esse|este|essa|esta|isso|isto|objeto|brinquedo)\b/, () => { if (!window.visao) return; assumeMovimento('seguir'); visao.segueEste().then(r => { atualizaBotoesCam(); log(r); }); reage('curioso', 1500, false); falaX('Tá bom! Vou seguir isso!', { balao: false }); }, 'tanque'],
-  [/^\s*(segue|siga|seguir|segue a[ií]|pode seguir|come[cç]a a seguir)[\s,.!]*$/, () => { if (!window.visao) return; assumeMovimento('seguir'); const gente = visao.rostos.length || (Date.now() - (visao.ultObjetos || 0) < 2000 && (visao.corpos || []).length); (gente ? visao.segue() : visao.segueEste()).then(() => atualizaBotoesCam()); reage('curioso', 1500, false); falaX(gente ? 'Vou atrás de você!' : 'Tá bom! Vou seguir isso!', { balao: false }); }, 'tanque'],
-  [/\b(me segue|me siga|segue eu|siga-me|me acompanha)\b/, () => { if (!window.visao) return; assumeMovimento('seguir'); visao.segue().then(atualizaBotoesCam); reage('feliz', 1500, false); falaX('Vou atrás de você!', { balao: false }); }, 'tanque'],
-  [/\bvem (aqui|cá|ca)(?=$|[\s,.!?])|\bvenha\b/, () => { assumeMovimento('seguir'); if (window.visao) { visao.segue().then(() => setTimeout(() => visao.seguindo && !visao.segueObj && visao.para(), 15000)); atualizaBotoesCam && atualizaBotoesCam(); } else anda(0, 50, 1500); falaX('Tô indo!', { balao: false }); }, 'tanque'],
-  [/\b(sacode|sacuda|sacudir|se sacode|chacoalha|sacudidinha|sacudida)\b/, () => { assumeMovimento('voz'); tankGet('/sacode?n=10&f=80&ms=85').catch(() => {}); reage('rindo', 2000, false); falaX('Olha eu me sacudindo!', { balao: false }); }, 'tanque'],
-  [/\b(gira|gire|girar|vira|vire|virar|roda|rode)\b.*(\d{1,3}\s*(graus|grau|°)|[a-zçê ]+ (graus|grau)\b|meia volta|uma volta)/, t => { assumeMovimento('voz'); const g = grausDaFala(t) || 90; giraGraus(/esquerda/.test(t) ? -g : g).then(r => log(r)); falaX('Girando ' + g + ' graus!', { balao: false }); }, 'tanque'],
-  [/\b(olha|olhe|olhar|d[aá] uma olhada) (ao redor|em volta|à volta|a volta|pros lados|para os lados|tudo)\b/, () => { olhaAoRedor(); falaX('Deixa eu dar uma olhada!', { balao: false }); }, 'app:olhar'],
-  [/\b(est[aá]tua)\b/, () => { if (window.estatua) estatua.joga().then(r => log(r)); }, 'app:estatua'],
-  [/\b(anda|ande|andar|vai|v[aá]|vamos)\b.*\b(bem devagar|devagarinho|devagar|lento|r[aá]pido|depressa|correndo)\b/, t => { const dev = /devagar|lento/.test(t), v = /bem devagar|devagarinho/.test(t) ? 25 : dev ? 35 : 85; tankGet('/vel?v=' + v).then(r => { if (r && r.vel) mudaVelocidade(null, r.vel); }).catch(() => {}); anda(0, 60, 2500); falaX(dev ? 'Andando devagar!' : 'Andando rápido!', { balao: false }); }, 'tanque'],
+  [/\b(segue|siga|seguir|persegue)\b.*\b(esse|este|essa|esta|isso|isto|objeto|brinquedo)\b/, () => { if (!window.visao) return; assumeMovimento('seguir'); reage('curioso', 1500, false); falaEFaz(fala('seguir'), () => visao.segueEste().then(r => { atualizaBotoesCam(); log(r); })); }, 'tanque'],
+  [/^\s*(segue|siga|seguir|segue a[ií]|pode seguir|come[cç]a a seguir)[\s,.!]*$/, () => { if (!window.visao) return; assumeMovimento('seguir'); const gente = visao.rostos.length || (Date.now() - (visao.ultObjetos || 0) < 2000 && (visao.corpos || []).length); reage('curioso', 1500, false); falaEFaz(fala(gente ? 'segueVoce' : 'seguir'), () => (gente ? visao.segue() : visao.segueEste()).then(() => atualizaBotoesCam())); }, 'tanque'],
+  [/\b(me segue|me siga|segue eu|siga-me|me acompanha)\b/, () => { if (!window.visao) return; assumeMovimento('seguir'); reage('feliz', 1500, false); falaEFaz(fala('segueVoce'), () => visao.segue().then(atualizaBotoesCam)); }, 'tanque'],
+  [/\bvem (aqui|cá|ca)(?=$|[\s,.!?])|\bvenha\b/, () => { assumeMovimento('seguir'); falaEFaz(fala('vem'), () => { if (window.visao) { visao.segue().then(() => setTimeout(() => visao.seguindo && !visao.segueObj && visao.para(), 15000)); atualizaBotoesCam && atualizaBotoesCam(); } else anda(0, 50, 1500); }); }, 'tanque'],
+  [/\b(sacode|sacuda|sacudir|se sacode|chacoalha|sacudidinha|sacudida)\b/, () => { assumeMovimento('voz'); reage('rindo', 2000, false); falaEFaz(fala('sacode'), () => tankGet('/sacode?n=10&f=80&ms=85').catch(() => {})); }, 'tanque'],
+  [/\b(gira|gire|girar|vira|vire|virar|roda|rode)\b.*(\d{1,3}|[a-zçê ]+ (graus|grau)\b|meia volta|uma volta)|\b(d[aá]|dar|faz|fa[cç]a) (uma |meia )volta\b/, t => { assumeMovimento('voz'); const g = grausDaFala(t) || 90, esq = /esquerda/.test(t); falaEFaz(g >= 300 ? 'Vou dar uma volta inteira!' : g === 180 ? 'Vou dar meia volta!' : 'Vou girar ' + g + ' graus!', () => giraGraus(esq ? -g : g).then(r => log(r)), { olhar: esq ? -1 : 1 }); }, 'tanque'],
+  [/\b(olha|olhe|olhar|d[aá] uma olhada) (ao redor|em volta|à volta|a volta|pros lados|para os lados|tudo)\b/, () => falaEFaz(fala('olhar'), () => olhaAoRedor()), 'app:olhar'],
+  [/\b(est[aá]tua)\b/, () => { if (window.estatua) falaEFaz(fala('estatua'), () => estatua.joga().then(r => log(r))); }, 'app:estatua'],
+  [/\b(anda|ande|andar|vai|v[aá]|vamos)\b.*\b(bem devagar|devagarinho|devagar|lento|r[aá]pido|depressa|correndo)\b/, t => { const dev = /devagar|lento/.test(t), v = /bem devagar|devagarinho/.test(t) ? 25 : dev ? 35 : 85; tankGet('/vel?v=' + v).then(r => { if (r && r.vel) mudaVelocidade(null, r.vel); }).catch(() => {}); falaEFaz(fala(dev ? 'devagar' : 'rapido'), () => anda(0, 100, 2500)); }, 'tanque'],
   [/\bvelocidade normal\b/, () => { tankGet('/vel?v=55').then(r => { if (r && r.vel) mudaVelocidade(null, r.vel); }).catch(() => {}); }, 'vel'],
-  [/\b(gira|girar|roda|rodar|dá uma volta|da uma volta)\b/, () => { assumeMovimento('voz'); tankGet('/man?v=2').catch(() => {}); falaX('Uhuu, girando!', { balao: false }); }, 'tanque'],
+  [/\b(gira|girar|roda|rodar|dá uma volta|da uma volta)\b/, () => { assumeMovimento('voz'); falaEFaz(fala('giro'), () => giraGraus(360)); }, 'tanque'],
   [/\baqui (é|e|fica) (o |a |os |as )?([\wà-úç ]{2,25})$/, t => { if (!window.mapa) return; const n = t.match(/\baqui (é|e|fica) (o |a |os |as )?([\wà-úç ]{2,25})$/)[3].trim(); falaX('Tá bom! Deixa eu olhar em volta.', { balao: false }); mapa.ensina(n).then(r => { log(r); balao('📍 ' + r, 4000); }); }, 'app:mapa'],
-  [/\b(vai|volta|vamos|leva|ir|anda) (para|pra|pro|até|ate)( o| a| os| as)? (?!frente|tr[aá]s|direita|esquerda|l[aá]\b|c[aá]\b)([\wà-úç ]{2,25})$/, t => { if (!window.mapa) return; const n = t.match(/\b(vai|volta|vamos|leva|ir|anda) (para|pra|pro|até|ate)( o| a| os| as)? ([\wà-úç ]{2,25})$/)[4].trim(); if (!mapa.acha(n)) { falaX('Eu ainda não conheço esse lugar.', { balao: false }); balao(mapa.resumo(), 6000); return; } falaX('Tô indo!', { balao: false }); mapa.vaiPara(n).then(r => { log(r); balao(r, 5000); if (/^cheguei/.test(r)) falaX('Cheguei!', { balao: false }); }); }, 'app:mapa'],
+  [/\b(vai|volta|vamos|leva|ir|anda) (para|pra|pro|até|ate)( o| a| os| as)? (?!frente|tr[aá]s|direita|esquerda|l[aá]\b|c[aá]\b)([\wà-úç ]{2,25})$/, t => { if (!window.mapa) return; const n = t.match(/\b(vai|volta|vamos|leva|ir|anda) (para|pra|pro|até|ate)( o| a| os| as)? ([\wà-úç ]{2,25})$/)[4].trim(); if (!mapa.acha(n)) { falaX('Eu ainda não conheço esse lugar.', { balao: false }); balao(mapa.resumo(), 6000); return; } falaEFaz(fala('indo'), () => mapa.vaiPara(n).then(r => { log(r); balao(r, 5000); if (/^cheguei/.test(r)) falaX('Cheguei!', { balao: false }); })); }, 'app:mapa'],
   [/\bonde (você está|voce esta|tu está|tu ta|estamos|você tá|vc ta)\b|\bque lugar é esse\b/, () => { if (!window.mapa) return; mapa.ondeEstou(true).then(r => { const t = r ? 'Estou ' + (/a$/.test(r.nome) ? 'na ' : 'no ') + r.nome + '!' : 'Não sei onde estou.'; balao(t, 4000); falaX(t, { balao: false }); }); }, 'app:mapa'],
-  [/\b(passear|passeia|vai passear|explora|explorar)\b/, () => { if (window.mapa) { falaX('Vou passear!', { balao: false }); mapa.passeia(true); } }, 'tanque'],
+  [/\b(passear|passeia|vai passear|explora|explorar)\b/, () => { if (window.mapa) falaEFaz(fala('passear'), () => mapa.passeia(true)); }, 'tanque'],
   [/\besquece o mapa\b/, () => { if (window.mapa) balao(mapa.esquece(), 3000); }, 'app:mapa'],
-  [/\b(mapeia|mapear|mapeie|mapeando|faz o mapa|fazer o mapa|faça o mapa)\b/, () => { if (!window.mapa) return; falaX('Vou mapear a casa sozinho! Pode deixar eu andar.', { balao: false }); mapa.mapeia().then(r => { log(r); balao('🗺️ ' + r, 8000); if (/^terminei/.test(r)) falaX('Terminei de mapear!', { balao: false }); }); }, 'app:mapa'],
-  [/\b(volta|voltar|pra trás|para trás|ré|re)(?=$|[\s,.!?])/, () => { anda(0, -45, 1300); falaX('Voltando!', { balao: false }); }, 'tanque'],
-  [/\b(vai pra frente|para frente|pra frente|anda)\b/, () => { anda(0, 50, 1500); falaX('Andando!', { balao: false }); }, 'tanque'],
-  [/\b(vira|virar) (pra|para a|para) direita\b/, () => { anda(55, 0, 700); falaX('Virando pra direita!', { balao: false }); }, 'tanque'],
-  [/\b(vira|virar) (pra|para a|para) esquerda\b/, () => { anda(-55, 0, 700); falaX('Virando pra esquerda!', { balao: false }); }, 'tanque'],
-  [/\b(dança|dancinha|dancar|dançar)\b/, t => { if (window.musica && musica.tocando) { musica.danca(); return; } if (window.aprende) aprende.danca(/\b(nova|diferente|outra)\b/.test(t)); }, 'app:danca'],
-  [/\b(calibra|calibrar|aprende a virar|aprenda a virar|treina o giro)\b/, () => { if (!window.visao) return; falaX('Vou aprender a virar. Um minutinho!', { balao: false }); visao.calibraGiro().then(r => { log(r); balao(r, 6000); falaX(/aprendi/.test(r) ? 'Pronto! Aprendi a virar!' : 'Não consegui virar.', { balao: false }); }); }, 'tanque'],
+  [/\b(mapeia|mapear|mapeie|mapeando|faz o mapa|fazer o mapa|faça o mapa)\b/, () => { if (!window.mapa) return; falaEFaz(fala('mapear'), () => mapa.mapeia().then(r => { log(r); balao('🗺️ ' + r, 8000); if (/^terminei/.test(r)) falaX('Terminei de mapear!', { balao: false }); })); }, 'app:mapa'],
+  [/\b(volta|voltar|pra trás|para trás|ré|re)(?=$|[\s,.!?])/, () => falaEFaz(fala('re'), () => anda(0, -45, 1300)), 'tanque'],
+  [/\b(vai pra frente|para frente|pra frente|anda)\b/, () => falaEFaz(fala('frente'), () => anda(0, 100, 1500)), 'tanque'],
+  [/\b(vira|virar) (pra|para a|para) direita\b/, () => falaEFaz(fala('direita'), () => temImu() ? giraGraus(90) : anda(55, 0, 700), { olhar: 1 }), 'tanque'],
+  [/\b(vira|virar) (pra|para a|para) esquerda\b/, () => falaEFaz(fala('esquerda'), () => temImu() ? giraGraus(-90) : anda(-55, 0, 700), { olhar: -1 }), 'tanque'],
+  [/\b(dança|dancinha|dancar|dançar)\b/, t => { if (window.musica && musica.tocando) { falaEFaz(fala('danca'), () => musica.danca()); return; } if (window.aprende) falaEFaz(fala('danca'), () => aprende.danca(/\b(nova|diferente|outra)\b/.test(t))); }, 'app:danca'],
+  [/\b(calibra|calibrar|aprende a virar|aprenda a virar|treina o giro)\b/, () => { if (temImu()) { falaX('Não preciso! O giroscópio já mede meus giros.', { balao: true }); return; } if (!window.visao) return; falaX('Vou aprender a virar. Um minutinho!', { balao: false }); visao.calibraGiro().then(r => { log(r); balao(r, 6000); falaX(/aprendi/.test(r) ? 'Pronto! Aprendi a virar!' : 'Não consegui virar.', { balao: false }); }); }, 'tanque'],
   [/\b(mais r[aá]pido|acelera|corre mais)\b/, () => mudaVelocidade(+10), 'vel'],
   [/\b(mais devagar|devagar|desacelera)\b/, () => mudaVelocidade(-10), 'vel'],
   [/\b(n[ãa]o (gostei|curti|achei legal|foi legal|faz (mais )?isso)|feio|chato|ruim|horr[ií]vel)\b/, () => { if (window.aprende) { aprende.paraDanca(); aprende.nota(-1, 'voz'); } }, 'nota'],
@@ -1342,6 +1435,8 @@ let ultCmdVoz = { k: '', t: 0 }, chamadasF = [];   // o XiaoZhi tambem ouve a fr
 function comandoVoz(txt) {
   const t = String(txt || '').toLowerCase();
   if (!t || t.length > 60 || (window.bebe && bebe.ativo)) return false;    // frases longas sao conversa, nao comando
+  if (ecoDeMim(t)) { log('ignorei (era a minha própria voz):', t); return false; }                  // o microfone ouviu o proprio robo
+  if (window.musica && musica.tocando && !/^\s*(para|pare|chega|pausa|pr[oó]xima|continua|aumenta|abaixa|diminui|dan[cç]a)\b|m[uú]sica|volume/.test(t)) return false;   // com musica: a letra nao vira comando
   if (window.musica && musica.perguntando && musica.responde(t)) { log('resposta da música:', t); return true; }   // "quer que eu dance?"
   if (window.tuya && tuya.pendente) {   // estava perguntando "qual aparelho?"
     const r = tuya.resolve(t);
@@ -1350,6 +1445,8 @@ function comandoVoz(txt) {
   for (const [re, f, k] of CMD_VOZ) if (re.test(t)) {
     if (k === 'casa' && !(window.tuya && tuya.configurado() && tuya.acha(t.replace(re, '$3')))) { if (window.tuya && tuya.configurado()) tuya.atualiza(); continue; }   // nao achou: talvez o nome mudou (atualiza para a IA achar)
     log('comando de voz:', t); ultCmdVoz = { k, t: Date.now() };
+    if (k === 'nota' && t.split(/\s+/).length > 3) continue;   // "legal", "não gostei" so valem como nota em frase curta (no meio da conversa nao)
+    if (k !== 'nota' && k !== 'parar') calaRespostaIA();
     if (k === 'tanque' || k === 'app:danca' || (k === 'app:mapa' && !/onde|esquece/.test(t))) comecaAtividade(k);
     f(t); return true;
   }
@@ -1392,13 +1489,14 @@ function puxaConversa(texto, forca) {   // forca 'pedido' = resultado de algo qu
   if (Date.now() - ultPuxa < (forca ? 15000 : 45000)) return false;
   if (Date.now() - ultConversa < 8000) return false;               // alguem acabou de falar: nao atrapalha
   ultPuxa = Date.now();
+  if (/c[aâ]mera|vendo|na sua frente|apareceu|aparecer/.test(texto)) texto = texto.replace(/\)$/, ' Isso é só deste momento: depois, para saber o que vê, use self.camera.o_que_vejo.)');   // a IA nao fala depois de coisa velha como se ainda estivesse ali
   log('puxando conversa:', texto);
   msg({ type: 'listen', state: 'detect', text: texto });
   return true;
 }
 window.puxaConversa = puxaConversa;
 // ---- coisas que a camera reconhece
-const ultObjeto = {};
+const ultObjeto = {}; let ultComentaVisao = 0;
 const LEGAIS = ['sports ball', 'cat', 'dog', 'teddy bear', 'cup', 'bottle', 'banana', 'apple', 'orange', 'cell phone', 'book', 'bird', 'cake', 'donut', 'pizza', 'scissors', 'toothbrush', 'umbrella', 'backpack', 'kite', 'remote', 'clock', 'carrot', 'sandwich', 'wine glass', 'bowl', 'spoon'];
 const EMOJI = { 'sports ball': '⚽', cat: '🐱', dog: '🐶', 'teddy bear': '🧸', cup: '🥤', bottle: '🍼', banana: '🍌', apple: '🍎', orange: '🍊', 'cell phone': '📱', book: '📚', bird: '🐦', cake: '🎂', donut: '🍩', pizza: '🍕', umbrella: '☂️', clock: '⏰', carrot: '🥕' };
 function aoVerObjetos(v) {
@@ -1410,10 +1508,13 @@ function aoVerObjetos(v) {
   o.visto = (ultObjeto[k] && agora - ultObjeto[k].fim < 4000) ? ultObjeto[k].desde : agora;
   const antes = ultObjeto[k];
   ultObjeto[k] = { desde: o.visto, fim: agora, avisou: antes ? antes.avisou : 0, curioso: antes && agora - antes.fim < 4000 ? antes.curioso : 0 };
-  if (agora - o.visto < 1200) return;                                 // tem que ficar um pouquinho na frente
+  if (agora - o.visto < 2500) return;                                 // tem que ficar um pouco na frente
   if (!ultObjeto[k].curioso) { ultObjeto[k].curioso = 1; window.ficaCurioso && ficaCurioso(4000); }   // coisa nova na frente: fica curioso e olha em volta
-  if (agora - ultObjeto[k].avisou < 5 * 60000) return;                 // ja comentou disso faz pouco
+  if (agora - ultObjeto[k].avisou < 10 * 60000) return;                // ja comentou disso faz pouco
   ultObjeto[k].avisou = agora;
+  olhaPara(-(o.x - 0.5) * 2.2, (o.y - 0.45) * 1.8, 2000);             // ve e olha (como gente), mas so as vezes comenta
+  if (agora - ultComentaVisao < 3 * 60000 || Math.random() < 0.5) return;
+  ultComentaVisao = agora;
   ultConversa = Math.max(ultConversa, 0);
   reage(['cat', 'dog', 'teddy bear', 'bird'].includes(k) ? 'amor' : 'surpresa', 1800);
   olhaPara(-(o.x - 0.5) * 2.2, (o.y - 0.45) * 1.8, 2500);
@@ -1451,8 +1552,9 @@ function aoReconhecer(v) {
     if (agora - ult > 10 * 60000) {                                     // nao via essa pessoa faz 10 min: cumprimenta
       const antes = visao.visita(p.nome), sabe = sabeDe(p.nome) + entregaRecados(p.nome);
       reage('feliz', 2500); som('oi'); balao('Oi, ' + p.nome + '! 👋'); window.diario && diario('viu ' + p.nome);
-      puxaConversa('(A pessoa chamada ' + p.nome + ' acabou de aparecer na sua frente. Você reconheceu o rosto.' + (antes ? ' A última vez que viu foi ' + quandoFoi(antes) + '.' : '') + (sabe ? ' ' + sabe : '') +
-        ' Cumprimente ' + p.nome + ' pelo nome, todo feliz, numa frase curta' + (sabe ? ', e comente algo que você lembra dela' : '') + '. Se ela contar algo importante sobre si, guarde com self.pessoas.memoria acao=lembrar.)', true);
+      const txt = '(A pessoa chamada ' + p.nome + ' acabou de aparecer na sua frente. Você reconheceu o rosto.' + (antes ? ' A última vez que viu foi ' + quandoFoi(antes) + '.' : '') + (sabe ? ' ' + sabe : '') +
+        ' Cumprimente ' + p.nome + ' pelo nome, todo feliz, numa frase curta' + (sabe ? ', e comente algo que você lembra dela' : '') + '. Se ela contar algo importante sobre si, guarde com self.pessoas.memoria acao=lembrar.)';
+      cumprimenta(p.nome, txt);
     }
   }
   const novo = v.pessoas.find(p => !p.nome && p.w > 0.12);
@@ -1463,6 +1565,20 @@ function aoReconhecer(v) {
     reage('curioso', 2500);
     puxaConversa('(Tem uma pessoa na sua frente que você ainda não conhece. Pergunte o nome dela de um jeito simpático. Quando ela disser, use a ferramenta self.pessoas.memoria com acao=aprender e o nome.)', true);
   }
+}
+// cumprimentar quem chegou: se a conversa estiver ocupada, tenta de novo por 30 s (e no fim diz "Oi, Nome!" sozinho)
+function cumprimenta(nome, txt) {
+  const ini = Date.now();
+  if (Date.now() - (window.cumprimentouEm || 0) < 90000) return;   // ja cumprimentou agora (bom dia/boa tarde): nao repete
+  window.cumprimentouEm = Date.now();
+  const tenta = () => {
+    const aqui = window.visao && Date.now() - (visao.ultPessoas || 0) < 4000 && (visao.pessoas || []).some(q => q.nome === nome);
+    if (!aqui) return;                                                  // ja foi embora: nao cumprimenta no vazio
+    if (puxaConversa(txt, 'pedido')) return;
+    if (Date.now() - ini > 30000 || !ws.aberto) { if (!falando()) falaX('Oi, ' + nome + '!', { balao: false }); return; }
+    setTimeout(tenta, 2000);
+  };
+  tenta();
 }
 // gestos que a camera ve (pose do corpo)
 function aoGesto(nome, lado) {

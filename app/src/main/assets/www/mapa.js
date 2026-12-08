@@ -101,6 +101,10 @@ M.batidaPerto = () => {
   return c.batidas.some(b => { const ox = b.x - M.x, oy = b.y - M.y, t = ox * dx + oy * dy, perp = Math.abs(ox * dy - oy * dx); return t > 0 && t < 35 && perp < 20; });
 };
 function mostraImu() {
+  try {   // chip na tela: giroscopio online?
+    const e0 = M.imu.estado, on = M.imuOk(), c = document.getElementById('cImu');
+    if (c) { c.style.display = cfg.imuUsa ? '' : 'none'; c.className = 'chip ' + (on ? 'ok' : e0 === 0 && Date.now() - M.imu.t > 3000 ? 'er' : e0 >= 2 ? '' : 'er'); c.lastElementChild.textContent = on ? 'Giroscópio' : e0 === 2 ? 'Giroscópio aprendendo' : 'Giroscópio fora'; }
+  } catch (e) { }
   const el = document.getElementById('imuSt'); if (!el) return;
   const e = M.imu.estado;
   el.textContent = !cfg.imuUsa ? 'Desligado: o tanque usa o celular e a câmera (como antes).'
@@ -108,6 +112,7 @@ function mostraImu() {
     : e === 2 ? 'Sensor achado. Deixe o tanque parado 3 s no chão e depois gire uma vez para ele aprender o lado.'
     : 'Funcionando: anda reto, gira medido, para se bater ou levantar. Inclinação ' + Math.round(M.imu.incl) + '°.';
 }
+setInterval(() => { try { mostraImu(); } catch (e) { } }, 2000);
 setTimeout(() => {
   const c = document.getElementById('iImu'); if (!c) return;
   c.checked = !!cfg.imuUsa;
@@ -394,6 +399,16 @@ window.mapaRaio = d => {   // uma leitura do sensor na direcao do rumo
 M.aoImu.push(ev => { if (ev === 'bateu' && M.ok) { const h = M.rumo() * Math.PI / 180; marca(M.x + 18 * Math.sin(h), M.y + 18 * Math.cos(h), 5); } });
 setInterval(() => { if (M.ok && obstaculoCamera()) { const h = M.rumo() * Math.PI / 180; marca(M.x + 28 * Math.sin(h), M.y + 28 * Math.cos(h), 1); } }, 1000);
 M.grade = () => grade;
+M.arredores = () => {   // o que tem em volta, pela grade (sensor + giroscopio): substitui o mapa antigo da bussola do celular
+  if (!M.ok) return '';
+  const nomes = ['frente', 'frente-direita', 'direita', 'atrás-direita', 'atrás', 'atrás-esquerda', 'esquerda', 'frente-esquerda'], l = [];
+  for (let k = 0; k < 8; k++) {
+    const h = (M.rumo() + k * 45) * Math.PI / 180, sx = Math.sin(h), sy = Math.cos(h); let d = 0, achou = 0, viu = 0;
+    for (d = 15; d <= 300; d += CEL / 2) { const cx = cel(M.x + d * sx), cy = cel(M.y + d * sy); if (conhecida(cx, cy)) viu = 1; if (ocup(cx, cy)) { achou = 1; break; } }
+    if (viu) l.push(nomes[k] + ': ' + (achou ? (d < 40 ? 'obstáculo a ' : 'algo a ') + Math.round(d) + ' cm' : 'livre'));
+  }
+  return l.length ? 'Em volta (pelo mapa): ' + l.join('; ') + '.' + (M.comodo() ? ' Estou ' + M.comodo() + '.' : '') : '';
+};
 
 async function leSonar() { const j = await tankGet('/rs').catch(() => null); if (j && j.s && j.d > 0) { M.sensor = { d: +j.d, s: 1, t: Date.now() }; return +j.d; } return -1; }
 // olha em volta (8 direcoes): sensor na grade e fotos-assinatura para o ponto

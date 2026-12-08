@@ -39,9 +39,10 @@ function rotina() {
   // primeira pessoa que ele ve em cada periodo: cumprimenta conforme a hora
   if (!pet.dormindo && vendoAlguem()) {
     const chave = hoje() + periodo(h);
-    if (A.cumprimentou !== chave && !A.jogo) {
+    if (A.cumprimentou !== chave && !A.jogo && Date.now() - (window.cumprimentouEm || 0) > 90000) {
       const extra = (h >= 11.5 && h < 13.5 ? ' Pergunte se já almoçou.' : h >= 6 && h < 9 ? ' Pergunte se dormiu bem.' : '') + (h >= 5 && h < 12 && A.previsaoTxt ? ' Conte a previsão do tempo: ' + A.previsaoTxt : '');
       const ok = puxaConversa('(É ' + periodo(h) + ', ' + horaTxt(h) + '. Você acabou de ver alguém pela primeira vez neste período. Dê ' + saudacao(h).replace(/[^\wÀ-ú ]/g, '').trim().toLowerCase() + ' de um jeito alegre.' + extra + ')', true);
+      if (ok) window.cumprimentouEm = Date.now();
       if (ok || !ws.aberto || estado === 'parado') { A.cumprimentou = chave; reage('feliz', 2200); balao(saudacao(h)); }   // se nao deu agora, tenta de novo daqui a pouco
     }
   }
@@ -79,10 +80,7 @@ function humor() {
     return;
   }
   // com fome: pede comida pra quem estiver olhando
-  if (pet.fome < 25 && vendoAlguem() && !conversando() && agora - ultAcao > 3 * 60000) {
-    ultAcao = agora; reage('triste', 1500);
-    puxaConversa('(Você está com fome. Peça comida para a criança de um jeito engraçado. Ela pode te dar comida tocando no botão de comida ou pedindo para você comer.)');
-  }
+  // (1.27: a 'fome' agora e a bateria de verdade; quem avisa de bateria fraca e o aviso da caminha)
 }
 // gira devagar olhando em volta, procurando um rosto
 async function procuraAlguem() {
@@ -402,6 +400,7 @@ setInterval(() => {   // guarda a distancia do sensor no setor para onde o tanqu
 }, 500);
 const NOMES_LADO = ['frente', 'frente-direita', 'direita', 'atrás-direita', 'atrás-direita', 'atrás', 'atrás', 'atrás-esquerda', 'atrás-esquerda', 'esquerda', 'frente-esquerda', 'frente-esquerda'];
 function descreveMapa() {
+  const novo = window.mapa && mapa.arredores && mapa.arredores(); if (novo) return novo;
   if (rumo == null) return 'não tenho bússola no celular, então não sei para que lado estou virado';
   const aqui = Math.round(rumo / 30) % 12, l = [];
   for (let k = 0; k < 12; k++) {
