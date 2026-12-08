@@ -1,7 +1,7 @@
 // COMANDOS: a lista unica do que o amiguinho sabe fazer. A IA do XiaoZhi chama pelo MCP;
 // algumas frases simples ("para!", "a arvore fica aqui", "cade a arvore?") tambem funcionam direto, sem esperar a IA.
 // Faz primeiro e fala depois ("Pronto, girei 90 graus"); uma acao nova cancela a anterior.
-import { VERSAO, log, simples, ouve, avisa, espera } from './nucleo.js';
+import { VERSAO, log, simples, ouve, avisa, espera, cfg, salvaCfg } from './nucleo.js';
 import { pede, agora } from './ponte.js';
 import { tanque } from './tanque.js';
 import * as tq from './tanque.js';
@@ -14,6 +14,7 @@ import { segue, alvoDoTexto } from './seguir.js';
 import { emocao, emocoes } from './rosto.js';
 import { musica } from './musica.js';
 import { tuya } from './tuya.js';
+import { cuida, ensina, distancia, tocaMusiquinha, paraMusiquinha } from './baba.js';
 
 const S = (props, req = []) => ({ type: 'object', properties: props, required: req });
 const num = d => ({ type: 'number', description: d }), txt = d => ({ type: 'string', description: d });
@@ -117,6 +118,16 @@ export const FERRAMENTAS = [
       if (!a.nome) return 'aparelhos: ' + (await tuya.lista()).map(d => d.nome + (d.online ? '' : ' (desligado da tomada)')).join(', ');
       return tuya.liga(a.nome, a.ligar !== false); },
     pronto: (a, r) => /^(liguei|desliguei)/.test(r) ? 'Pronto, ' + r + '.' : r },
+  { nome: 'self.baba.ligar', desc: 'Liga a babá eletrônica: fica de olho no bebê de longe, conversa com ela, toca musiquinhas e avisa no celular dos pais.',
+    params: S({ nome: txt('nome do bebê (opcional)') }), age: true, continua: true, comecou: () => 'Pronto, estou de olho em ' + (cfg.babaNome || 'neném') + '.', pronto: () => '',
+    faz: a => { if (a.nome) { cfg.babaNome = a.nome; salvaCfg(); } return acoes.comeca('babá', cuida); } },
+  { nome: 'self.baba.musiquinha', desc: 'Toca uma musiquinha infantil no celular (sem Spotify). Vazio = sorteia; "parar" = para.',
+    params: S({ nome: txt('nome, vazio ou parar') }),
+    pronto: () => '', faz: a => /^parar$/i.test(a.nome || '') ? (paraMusiquinha(), 'parei a musiquinha') : 'tocando ' + tocaMusiquinha(a.nome) },
+  { nome: 'self.baba.ensinar_palavra', desc: 'Repete uma palavra para o bebê aprender a falar (papai, mamãe, vovó...). Vazio = para.',
+    params: S({ palavra: txt('palavra') }), pronto: (a, r) => 'Pronto, ' + r + '.', faz: a => ensina(a.palavra) },
+  { nome: 'self.baba.distancia', desc: 'Distância mínima da babá até o bebê (cm).', params: S({ cm: num('cm') }, ['cm']),
+    pronto: (a, r) => 'Pronto, ' + r + '.', faz: a => distancia(a.cm) },
   { nome: 'self.audio.bluetooth', desc: 'Conecta o celular numa caixa de som Bluetooth já pareada, pelo nome ou apelido ("som da sala").',
     params: S({ nome: txt('nome ou apelido (vazio = a última)') }), pronto: (a, r) => /^conectei/.test(r) ? 'Pronto, ' + r + '!' : r,
     faz: a => musica.bluetooth(a.nome) },
@@ -177,7 +188,7 @@ export async function executa(nome, args = {}, ctx, { fala = '' } = {}) {
 
 // ------------------------------------------------------------------ MCP (o XiaoZhi chama as ferramentas por aqui)
 const MCP_NOVO = '2026-07-28', MCP_ANTIGO = '2024-11-05', INFO = { name: 'amiguinho', version: VERSAO };
-const SEM_AVISO = ' Chame direto, sem anunciar; fale só depois, com o resultado.';
+const SEM_AVISO = ' Faça antes de falar.';
 export function listaMcp() { return FERRAMENTAS.map(f => ({ name: f.nome, description: f.desc + (f.age || f.pronto ? SEM_AVISO : ''), inputSchema: f.params })); }
 export async function mcp(p) {
   if (!p || p.jsonrpc !== '2.0' || p.id === undefined || p.id === null) return null;   // notificacao: sem resposta
@@ -233,6 +244,10 @@ const RAPIDAS = [
   [/^(anda |vai )?(mais )?devagar(zinho)?$/, () => executa('self.tanque.velocidade', { pct: 35 }, null, { fala: 'eu' })],
   [/^(anda |vai )?(mais )?rapido$/, () => executa('self.tanque.velocidade', { pct: 90 }, null, { fala: 'eu' })],
   [/^(?:conecta|conecte|liga|ligue)(?: o| no| na)? (?:bluetooth|som|caixa de som|caixinha)(?: (?:d[aoe]|no|na) (.+))?$/, m => executa('self.audio.bluetooth', { nome: m[1] || '' }, null, { fala: 'eu' })],
+  [/^(?:liga |ativa |modo )?(?:a )?baba(?: eletronica)?$|^(?:cuida|cuide|olha|olhe|vigia) (?:d[ao] |a )?(?:bebe|nenem|neném|livia)$/, () => executa('self.baba.ligar', {}, null, { fala: 'eu' })],
+  [/^(?:toca|toque|canta|cante) (?:uma )?musiquinha(?: (.+))?$/, m => executa('self.baba.musiquinha', { nome: m[1] || '' }, null, { fala: 'eu' })],
+  [/^(?:para|pare) a musiquinha$/, () => executa('self.baba.musiquinha', { nome: 'parar' }, null, { fala: 'eu' })],
+  [/^ensina (?:ela |a [a-z]+ )?a falar (.+)$/, (m, t) => executa('self.baba.ensinar_palavra', { palavra: (/a falar (.+)$/.exec(t) || m)[1] }, null, { fala: 'eu' })],
   [/^velocidade normal$/, () => executa('self.tanque.velocidade', { pct: 60 }, null, { fala: 'eu' })],
   [/^(que|qual (e )?a) cor (e )?(essa|esse|isso|dessa|desse)$/, () => { const c = corDoMeio(); if (c) voz.diz('É ' + c + '!', { forca: true }); }],
 ];
@@ -254,7 +269,7 @@ export function fraseDireta(dito) {
   if ((m = CASA.exec(st)) && tuya.configurada() && tuya.achaJa(m[2])) {
     voz.corta(); executa('self.casa.aparelho', { nome: m[2], ligar: !/^(desliga|apaga)/.test(m[1]) }, null, { fala: 'eu' }); return true;
   }
-  for (const [re, fn] of RAPIDAS) { const r = re.exec(st); if (r) { voz.corta(); fn(r); return true; } }
+  for (const [re, fn] of RAPIDAS) { const r = re.exec(st); if (r) { voz.corta(); fn(r, t); return true; } }
   return false;
 }
 ouve('voz:ouviu', fraseDireta);

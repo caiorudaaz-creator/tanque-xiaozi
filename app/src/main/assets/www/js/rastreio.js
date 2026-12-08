@@ -70,9 +70,9 @@ R.aprende = function (video, cx, cy, w, h, nome) {
 // "segue esse objeto" sem o detector saber o que e: acha a mancha de cor que se destaca no meio da imagem
 // (cores que estao no centro e quase nao aparecem em volta) e usa o contorno dela como caixa do objeto.
 // Assim nao gruda no movel ou na parede que esta atras do objeto.
-R.aprendeCentro = function (video) {
+R.aprendeCentro = function (video, px = 0.5, py = 0.5) {   // px, py: onde tocaram na imagem (padrao: meio)
   leQuadro(video);
-  const CX = LW / 2, CY = LH / 2, cw = LW * 0.18, ch = LH * 0.22;
+  const CX = px * LW, CY = py * LH, cw = LW * 0.18, ch = LH * 0.22;
   const dentro = contagem(CX, CY, cw, ch), fora = contagem(CX, CY, cw * 3.2, ch * 3.2);
   let nd = 0, nf = 0; const anel = new Float32Array(NB);
   for (let i = 0; i < NB; i++) { anel[i] = Math.max(0, fora[i] - dentro[i]); nd += dentro[i]; nf += anel[i]; }
@@ -104,7 +104,7 @@ R.aprendeCentro = function (video) {
       if (n >= 12 && bw < 0.6 && bh < 0.7) caixa = { cx: (x0 + x1 + 1) / 2 / LW, cy: (y0 + y1 + 1) / 2 / LH, w: bw, h: bh };
     }
   }
-  if (!caixa) caixa = { cx: 0.5, cy: 0.5, w: 0.2, h: 0.24 };
+  if (!caixa) caixa = { cx: px, cy: py, w: 0.2, h: 0.24 };
   R.aprende(video, caixa.cx, caixa.cy, Math.max(0.06, caixa.w), Math.max(0.06, caixa.h), null);
   return caixa;
 };

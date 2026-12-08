@@ -74,6 +74,7 @@ const AGORA = [
   { ic: '🧭', nome: 'Explorar', sub: 'passeia e desenha o mapa', faz: () => faz('self.tanque.explorar') },
   { ic: '🔎', nome: 'Procurar pessoa', sub: 'gira procurando alguém', faz: () => faz('self.tanque.procurar_pessoa', {}) },
   { ic: '💃', nome: 'Dançar', sub: 'uma dancinha', faz: () => faz('self.tanque.manobra', { nome: 'danca' }) },
+  { ic: '👶', nome: 'Babá eletrônica', sub: () => 'cuida de ' + (cfg.babaNome || 'neném') + ' de longe', faz: () => faz('self.baba.ligar', {}) },
   { ic: '🗺️', nome: 'Mapa', sub: 'onde estão as coisas', painel: painelMapa },
   { ic: '🎮', nome: 'Controle', sub: 'dirigir com o dedo', painel: painelControle },
   { ic: '🎵', nome: 'Música', sub: 'Spotify e dança no ritmo', painel: painelMusica },
@@ -172,8 +173,20 @@ const CONFIG = [
   { ic: '🧠', nome: 'Memória', sub: () => memoria.pessoas().length + ' pessoas, ' + memoria.lugares().length + ' lugares', painel: painelMemoria },
   { ic: '🙂', nome: 'Jeito dele', sub: 'vontades, seguir, câmera', painel: painelJeito },
   { ic: '📶', nome: 'Wi-Fi do tanque', sub: () => tanque.online ? 'placa em ' + tanque.host : 'procurando a placa…', painel: painelWifi },
+  { ic: '📱', nome: 'Outro celular', sub: () => agora('webEndereco') || 'sem Wi-Fi', painel: painelOutro },
   { ic: '📋', nome: 'Registro', sub: 'versão ' + VERSAO, painel: painelRegistro },
 ];
+
+function painelOutro(p) {
+  const end = agora('webEndereco');
+  p.append(grupo('Babá e controle por outro celular ou PC',
+    h('p', { textContent: end ? 'No outro celular ou PC, ligado no mesmo Wi-Fi, abra:' : 'Este celular não está num Wi-Fi agora.' }),
+    end ? h('p', { className: 'cal-medida', textContent: end }) : null,
+    h('small', { textContent: 'Lá tem a câmera ao vivo, a babá eletrônica, as musiquinhas, ensinar a falar, falar pelo amiguinho, comandos e avisos com alarme.' }),
+    end ? linha(bt('Copiar endereço', () => agora('copia', { texto: end }))) : null),
+    grupo('Babá', h('small', { textContent: 'Distância mínima: ' + cfg.babaDist + ' cm. Muda pela página ou pela voz ("fica a 2 metros dela").' }),
+      troca('Chegar mais perto quando ela ficar longe', 'babaAproxima'), troca('Conversar com ela de vez em quando', 'babaConversa')));
+}
 
 function painelAmiguinho(p) {
   const st = h('p', { className: 'cal-medida' });

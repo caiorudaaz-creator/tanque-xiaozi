@@ -30,11 +30,16 @@ A lista de 87 itens que o Caior marcou (fica / sai / depois) é a base da versã
 - Spotify tocando por trás (com acesso às notificações) e volta rápida ao rosto; caixa de som Bluetooth pela voz com apelidos.
 - Bipe de "pode falar", ID do XiaoZhi para copiar/colar, não obedece a própria voz nem música.
 
-## 2.2 — na fila
-- Babá eletrônica: página no outro celular/PC com câmera ao vivo, marcar o alvo, distância mínima, 10 musiquinhas, botões papai/mamãe/vovó para ensinar a Lívia a falar; todos os comandos também pela página.
+## 2.2 — babá eletrônica e página no outro celular ✅ 08/12/2026
+- Página no outro celular/PC (mesmo Wi-Fi), servida pelo próprio app em http://IP-DO-CELULAR:8080 (o endereço aparece em Menu > Configurar > Outro celular): câmera ao vivo, tocar na imagem marca o alvo, babá, musiquinhas, ensinar a falar, falar pelo amiguinho, pedir algo como se falasse com ele, comandos, dirigir e avisos com alarme e foto.
+- Babá eletrônica ("liga a babá", "cuida da Lívia", menu ou página): mantém a distância mínima (padrão 120 cm, configurável), gira devagar para manter o bebê no meio, conversa com ela de vez em quando, faz mexidinhas, avisa quando perde de vista (30 s) ou quando ela se mexe muito.
+- 12 musiquinhas infantis de domínio público tocadas pelo próprio celular (sem internet): "toca uma musiquinha", "toca ciranda cirandinha".
+- Ensinar a falar: "ensina a falar papai" ou os botões papai, mamãe, vovó, vovô, titia, au-au (ou outra palavra) na página. Ele repete com variações ("Pa... pa... papai! Lívia, fala papai!") com a voz do XiaoZhi, sem parar de cuidar.
+
+## 2.3 — na fila
 - Placa: batidinha, sacudida, tontura, queda, de lado, cachorrinho. Falas guardadas com a voz do XiaoZhi.
 
-## 2.3 / 2.4 — na fila
+## 2.4 — na fila
 - Estátua, esconde-esconde, pega-pega, pedra/papel/tesoura com placar (X/quadrado/triângulo), 9 dancinhas que aprendem, previsão do tempo, recados, botões e apelidos da Tuya.
 - Modo bebê, mapear sozinho, cômodo pela imagem, controle por outro celular.
 - Depois: gestos, convidar para brincar, rotina de dormir/acordar.

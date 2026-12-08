@@ -38,6 +38,7 @@ final class Ponte {
     private final Redes redes;
     private final Musica musica;
     private final Bluetooth bt;
+    private final PaginaWeb web;
     private final Arquivos arquivos;
     private final SharedPreferences prefs;
     private final ExecutorService pool = Executors.newCachedThreadPool();
@@ -52,6 +53,10 @@ final class Ponte {
         redes = new Redes(app);
         musica = new Musica(app);
         bt = new Bluetooth(app);
+        web = new PaginaWeb(app, (id, nome, args) -> {
+            try { evento("web:cmd", new JSONObject().put("id", id).put("nome", nome).put("args", args).toString()); } catch (Exception ignorado) { }
+        });
+        web.inicia();
         arquivos = new Arquivos(app);
         prefs = app.getSharedPreferences("amiguinho", Context.MODE_PRIVATE);
         trazDoAppAntigo(app.getSharedPreferences("tanque", Context.MODE_PRIVATE));
@@ -65,6 +70,7 @@ final class Ponte {
         if (w != null) w.close(1000, "fim");
         Voz v = voz; if (v != null) v.fim();
         musica.paraRitmo();
+        web.para();
         try { tts.shutdown(); } catch (Exception ignorado) { }
         pool.shutdownNow();
     }
@@ -117,6 +123,12 @@ final class Ponte {
                             .setPrimaryClip(ClipData.newPlainText("Amiguinho", t)));
                     return "ok";
                 }
+                case "webEndereco": return PaginaWeb.endereco();
+                case "webAssistindo": return String.valueOf(web.assistindo.get());
+                case "webQuadro": web.quadro(Base64.decode(a.getString("jpeg"), Base64.NO_WRAP)); return "ok";
+                case "webEstado": web.estado(a.getString("json")); return "ok";
+                case "webResposta": web.resposta(a.getLong("id"), a.optString("texto")); return "ok";
+                case "webAviso": web.aviso(a.optString("texto"), a.has("jpeg") ? Base64.decode(a.getString("jpeg"), Base64.NO_WRAP) : null); return "ok";
                 case "btLista": return bt.lista();
                 case "btConecta": return bt.conecta(a.optString("nome"));
                 case "btTela": bt.abreTela(); return "ok";

@@ -197,6 +197,12 @@ voz.diz = function (texto, { forca = false } = {}) {
   }
   return agora('fala', { texto, tom: 1.25, vel: 1.0 }) === 'ok';
 };
+/** pedido escrito (pagina do outro celular): a IA trata como se tivessem falado */
+voz.pede = function (texto) {
+  if (!voz.conectado()) return false;
+  avisa('voz:ouviu', texto);
+  return manda({ type: 'listen', state: 'detect', text: texto });
+};
 /** conta algo para a IA responder do jeito dela (ex.: "apareceu o Pedro"). So se ninguem estiver conversando. */
 voz.comenta = function (situacao) {
   if (!voz.conectado() || voz.estado !== 'ouvindo') return false;

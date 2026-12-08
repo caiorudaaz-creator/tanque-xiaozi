@@ -1,7 +1,7 @@
 // NUCLEO: o que todos os modulos usam. Avisos entre modulos, ajustes do app, registro, guardar no celular.
 import { agora } from './ponte.js';
 
-export const VERSAO = '2.1.0';
+export const VERSAO = '2.2.0';
 export const espera = ms => new Promise(r => setTimeout(r, ms));
 export const limita = (v, a, b) => Math.min(b, Math.max(a, v));
 export const sorteia = l => l[Math.floor(Math.random() * l.length)];
@@ -46,6 +46,10 @@ export function guardado(chave, padrao) {
 
 // ------------------------------------------------------------------ ajustes do app
 const PADRAO = {
+  babaNome: 'Lívia',        // nome do bebe (a baba fala com ela pelo nome)
+  babaDist: 120,            // a baba nunca chega mais perto que isso (cm)
+  babaAproxima: true,       // se o bebe ficar muito longe, chega um pouco mais perto
+  babaConversa: true,       // fala com o bebe de vez em quando
   btApelidos: {},           // caixas de som Bluetooth: apelido -> nome do aparelho ("sala" -> "JBL Flip 5")
   btUltima: '',             // ultima caixa conectada ("conecta o bluetooth" sem nome)
   tanque: '',               // endereco da placa ('' = procurar sozinho)

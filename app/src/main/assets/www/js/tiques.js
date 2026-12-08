@@ -54,9 +54,12 @@ export async function tique(nome = escolhe()) {
     tq.rosto(rosto0);
     olha(0, 0, 300);
     // volta para o rumo de antes (se ninguem mandou parar no meio)
-    await espera(250);
-    const dif = ((((tanque.e.rumo || 0) - rumo0) % 360) + 540) % 360 - 180;
-    if (Math.abs(dif) > 3 && acoes.atividade.parouEm === parou0 && !acoes.ocupado()) await tq.gira(-dif);
+    for (let i = 0; i < 2; i++) {   // espera parar de deslizar e confere de novo
+      await espera(450);
+      const dif = ((((tanque.e.rumo || 0) - rumo0) % 360) + 540) % 360 - 180;
+      if (Math.abs(dif) <= 3 || acoes.atividade.parouEm !== parou0 || acoes.ocupado()) break;
+      await tq.gira(-dif);
+    }
     ultimo = { nome, fim: Date.now() };
     rodando = false;
   }

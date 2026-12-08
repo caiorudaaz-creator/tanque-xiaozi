@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Amiguinho: babá e controle</title>
+<style>
+:root { --fundo: #070b14; --cartao: #111a2c; --cartao2: #1a2640; --texto: #e8eef8; --leve: #8f9bb3; --azul: #38BDF8; --verde: #34D399; --verm: #F87171; --amarelo: #FBBF24; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+body { margin: 0; background: var(--fundo); color: var(--texto); font: 16px/1.45 system-ui, sans-serif; padding-bottom: 40px; }
+header { position: sticky; top: 0; z-index: 5; background: rgba(7,11,20,.94); padding: 10px 14px; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 14px; border-bottom: 1px solid #1b2540; }
+header b { font-size: 17px; margin-right: auto; }
+.ok { color: var(--verde); } .erro { color: var(--verm); } .atencao { color: var(--amarelo); }
+main { max-width: 760px; margin: auto; padding: 0 12px; }
+section { background: var(--cartao); border-radius: 18px; padding: 14px; margin-top: 12px; }
+h2 { font-size: 18px; margin: 0 0 10px; }
+.video { position: relative; border-radius: 14px; overflow: hidden; background: #000; min-height: 200px; }
+.video img { width: 100%; display: block; }
+.video .marca { position: absolute; width: 36px; height: 36px; margin: -18px 0 0 -18px; border: 3px solid var(--amarelo); border-radius: 50%; pointer-events: none; display: none; }
+.dica { color: var(--leve); font-size: 14px; margin: 8px 0 0; }
+.grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+button { font: inherit; font-size: 15px; min-height: 46px; border: 0; border-radius: 12px; padding: 8px 12px; background: var(--cartao2); color: var(--texto); }
+button:active { transform: scale(.97); }
+button.forte { background: var(--azul); color: #03131f; font-weight: 700; }
+button.verde { background: var(--verde); color: #04210f; font-weight: 700; }
+button.verm { background: var(--verm); color: #2b0707; font-weight: 700; }
+button.on { outline: 2px solid var(--amarelo); }
+.linha { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.linha > input[type=text] { flex: 1; min-width: 150px; }
+input[type=text] { font: inherit; font-size: 16px; padding: 10px 12px; border-radius: 12px; border: 1px solid #2a3858; background: #0b1324; color: var(--texto); min-height: 46px; }
+input[type=range] { flex: 1; accent-color: var(--azul); }
+label.troca { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+label.troca input { width: 22px; height: 22px; accent-color: var(--azul); }
+.dir { display: grid; grid-template-columns: repeat(3, 64px); grid-template-rows: repeat(3, 56px); gap: 6px; justify-content: center; }
+.dir button { font-size: 22px; }
+#alerta { display: none; position: fixed; left: 0; right: 0; top: 0; z-index: 9; background: #dc2626; color: #fff; padding: 14px; font-size: 19px; font-weight: 700; text-align: center; }
+.aviso { background: var(--cartao2); border-radius: 12px; padding: 10px; margin-top: 8px; }
+.aviso b { color: var(--amarelo); } .aviso img { width: 100%; border-radius: 8px; margin-top: 6px; }
+#resposta { min-height: 1.2em; color: var(--leve); font-size: 14px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div id="alerta" onclick="this.style.display='none'"></div>
+<header><b>Amiguinho</b><span id="stTanque">tanque…</span><span id="stVoz">amiguinho…</span><span id="stBaba"></span></header>
+<main>
+  <section>
+    <h2>Câmera ao vivo</h2>
+    <div class="video" id="caixaVideo"><img id="video" src="/video" alt="câmera do amiguinho"><div class="marca" id="marca"></div></div>
+    <p class="dica">Toque na imagem para marcar quem ele deve vigiar ou seguir.</p>
+    <div class="linha"><button onclick="cmd('desmarca')">Desmarcar</button><button onclick="cmd('self.tanque.seguir',{alvo:'isso'})">Seguir o marcado</button></div>
+  </section>
+
+  <section>
+    <h2>Babá eletrônica</h2>
+    <div class="linha"><button class="verde" onclick="cmd('self.baba.ligar',{nome:$('nome').value})">Ligar a babá</button><button class="verm" onclick="cmd('para')">Parar</button></div>
+    <div class="linha"><span>Nome do bebê</span><input type="text" id="nome" onchange="cmd('config',{k:'babaNome',v:this.value})"></div>
+    <div class="linha"><span>Distância mínima</span><input type="range" id="dist" min="50" max="300" step="10" oninput="$('distV').textContent=this.value+' cm'" onchange="cmd('self.baba.distancia',{cm:+this.value})"><b id="distV"></b></div>
+    <label class="troca"><input type="checkbox" id="aproxima" onchange="cmd('config',{k:'babaAproxima',v:this.checked})"> Chegar mais perto quando ela ficar longe</label>
+    <label class="troca"><input type="checkbox" id="conversa" onchange="cmd('config',{k:'babaConversa',v:this.checked})"> Conversar com ela de vez em quando</label>
+  </section>
+
+  <section>
+    <h2>Ensinar a falar</h2>
+    <div class="grade" id="palavras"></div>
+    <div class="linha"><input type="text" id="palavra" placeholder="outra palavra (ex.: au-au, água)"><button onclick="ensina($('palavra').value)">Ensinar</button><button onclick="ensina('')">Parar de ensinar</button></div>
+  </section>
+
+  <section>
+    <h2>Musiquinhas</h2>
+    <div class="grade" id="musicas"></div>
+    <div class="linha"><button class="verm" onclick="cmd('self.baba.musiquinha',{nome:'parar'})">Parar a musiquinha</button></div>
+  </section>
+
+  <section>
+    <h2>Falar pelo amiguinho</h2>
+    <div class="linha"><input type="text" id="fala" placeholder="ele fala exatamente isso"><button class="forte" onclick="cmd('fala',{texto:$('fala').value})">Falar</button></div>
+    <div class="linha"><input type="text" id="pedido" placeholder="pedir algo, como se falasse com ele"><button onclick="cmd('pedir',{texto:$('pedido').value})">Pedir</button></div>
+  </section>
+
+  <section>
+    <h2>Comandos</h2>
+    <div class="grade">
+      <button onclick="cmd('self.tanque.seguir',{alvo:'eu'})">Me seguir</button>
+      <button onclick="cmd('self.tanque.explorar')">Explorar</button>
+      <button onclick="cmd('self.tanque.procurar_pessoa',{})">Procurar pessoa</button>
+      <button onclick="cmd('self.tanque.manobra',{nome:'danca'})">Dançar</button>
+      <button onclick="cmd('self.tanque.girar',{graus:-90})">Virar à esquerda</button>
+      <button onclick="cmd('self.tanque.girar',{graus:90})">Virar à direita</button>
+      <button onclick="cmd('self.tanque.girar',{graus:360})">Dar uma volta</button>
+      <button onclick="cmd('self.tanque.cabeca',{para:'meio'})">Rosto no meio</button>
+    </div>
+    <h2 style="margin-top:14px">Dirigir</h2>
+    <div class="dir">
+      <span></span><button data-f="60" data-g="0">▲</button><span></span>
+      <button data-f="0" data-g="-50">◀</button><button class="verm" onclick="cmd('para')">■</button><button data-f="0" data-g="50">▶</button>
+      <span></span><button data-f="-50" data-g="0">▼</button><span></span>
+    </div>
+    <div class="linha" style="justify-content:center"><button onclick="rosto(+12)">Rosto ⬆</button><button onclick="rosto(-12)">Rosto ⬇</button></div>
+    <div id="resposta"></div>
+  </section>
+
+  <section>
+    <h2>Avisos</h2>
+    <div class="linha"><button onclick="som()">Testar alarme</button></div>
+    <div id="avisos"><p class="dica">Deixe esta página aberta: quando a babá mandar um aviso, toca um alarme.</p></div>
+  </section>
+</main>
+<script>
+{
+const $ = id => document.getElementById(id);
+window.$ = $;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+async function cmd(nome, args = {}) {
+  $('resposta').textContent = '…';
+  try {
+    const r = await fetch('/cmd?nome=' + encodeURIComponent(nome) + '&args=' + encodeURIComponent(JSON.stringify(args)));
+    const j = await r.json(); $('resposta').textContent = j.texto; return j.texto;
+  } catch (e) { $('resposta').textContent = 'o celular do amiguinho não respondeu'; return ''; }
+}
+window.cmd = cmd;
+window.ensina = p => cmd('self.baba.ensinar_palavra', { palavra: p });
+let rostoPos = 50;
+window.rosto = d => { rostoPos = Math.max(0, Math.min(100, rostoPos + d)); cmd('rosto', { pos: rostoPos }); };
+
+// palavras e musiquinhas
+$('palavras').innerHTML = ['papai', 'mamãe', 'vovó', 'vovô', 'titia', 'au-au'].map(p => `<button onclick="ensina('${p}')">${p}</button>`).join('');
+cmd('musicas').then(t => { try { $('musicas').innerHTML = JSON.parse(t).map(m => `<button data-m="${esc(m.nome)}">${esc(m.nome)}</button>`).join(''); } catch (e) { } });
+$('musicas').addEventListener('click', e => { const b = e.target.closest('button'); if (b) cmd('self.baba.musiquinha', { nome: b.dataset.m }); });
+
+// tocar na imagem marca o alvo
+$('video').addEventListener('click', e => {
+  const r = $('video').getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+  const m = $('marca'); m.style.left = (x * 100) + '%'; m.style.top = (y * 100) + '%'; m.style.display = 'block';
+  cmd('alvo', { x, y });
+});
+$('video').addEventListener('error', () => setTimeout(() => { $('video').src = '/video?' + Date.now(); }, 2000));
+
+// dirigir: segura o botao
+let tDir = 0;
+for (const b of document.querySelectorAll('.dir button[data-f]')) {
+  const vai = e => { e.preventDefault(); clearInterval(tDir); const f = +b.dataset.f, g = +b.dataset.g; cmd('dirige', { f, g }); tDir = setInterval(() => cmd('dirige', { f, g }), 300); };
+  const solta = () => { if (!tDir) return; clearInterval(tDir); tDir = 0; cmd('dirige', { f: 0, g: 0 }); };
+  b.addEventListener('pointerdown', vai); b.addEventListener('pointerup', solta); b.addEventListener('pointerleave', solta);
+}
+
+// estado
+let primeiro = true;
+async function estado() {
+  try {
+    const s = await (await fetch('/st')).json();
+    $('stTanque').textContent = s.tanque ? 'tanque ✓ ' + s.bat + '%' : 'tanque desconectado'; $('stTanque').className = s.tanque ? 'ok' : 'erro';
+    $('stVoz').textContent = 'amiguinho: ' + s.voz; $('stVoz').className = s.voz === 'desligado' ? 'erro' : 'ok';
+    $('stBaba').textContent = s.baba ? (s.vendo ? 'babá: vendo ' + s.babaNome : 'babá: procurando ' + s.babaNome) : (s.atividade ? 'fazendo: ' + s.atividade : '');
+    $('stBaba').className = s.baba && !s.vendo ? 'atencao' : 'ok';
+    for (const b of document.querySelectorAll('#palavras button')) b.classList.toggle('on', b.textContent === s.ensinando);
+    for (const b of document.querySelectorAll('#musicas button')) b.classList.toggle('on', b.dataset.m === s.musica);
+    if (primeiro) { primeiro = false; $('nome').value = s.babaNome || ''; $('dist').value = s.babaDist; $('distV').textContent = s.babaDist + ' cm'; $('aproxima').checked = s.babaAproxima; $('conversa').checked = s.babaConversa; }
+    if (!s.marcado) $('marca').style.display = 'none';
+  } catch (e) { $('stTanque').textContent = 'sem conexão com o celular do amiguinho'; $('stTanque').className = 'erro'; }
+}
+estado(); setInterval(estado, 1000);
+
+// avisos com alarme
+let ult = -1, ac;
+window.som = function () {
+  try { ac = ac || new AudioContext(); for (let i = 0; i < 3; i++) { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 880; g.gain.value = .3; o.connect(g); g.connect(ac.destination); o.start(ac.currentTime + i * .4); o.stop(ac.currentTime + i * .4 + .25); } } catch (e) { }
+  navigator.vibrate && navigator.vibrate([300, 150, 300]);
+};
+async function avisos() {
+  try {
+    const l = await (await fetch('/avisos')).json();
+    if (!l.length) { if (ult < 0) ult = 0; return; }
+    const n = l[0].id;
+    if (ult >= 0 && n > ult) { som(); $('alerta').textContent = '⚠️ ' + l[0].texto; $('alerta').style.display = 'block'; }
+    ult = n;
+    $('avisos').innerHTML = l.map(a => `<div class="aviso"><b>${esc(a.hora)}</b> ${esc(a.texto)}${a.foto ? `<img src="/foto?id=${+a.id}" alt="">` : ''}</div>`).join('');
+  } catch (e) { }
+}
+avisos(); setInterval(avisos, 3000);
+}
+</script>
+</body>
+</html>

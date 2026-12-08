@@ -275,6 +275,28 @@ await espera(10000);
 s7 = await S('/sim/estado'); e7 = await S('/estado'); d7 = Math.hypot(pessoa.x - s7.x, pessoa.y - s7.y) - 15; a7 = dif(Math.atan2(pessoa.x - s7.x, pessoa.y - s7.y) * 180 / Math.PI, s7.h);
 T('seguir a bola: vira para ela, chega perto e abaixa o rosto', Math.abs(a7) < 20 && d7 < 90 && e7.rosto < 50, `${a7.toFixed(0)}°, ${d7.toFixed(0)} cm, rosto ${e7.rosto}`);
 manda({ type: 'stt', text: 'para' }); await espera(500);
+// 8) baba eletronica: fica longe (distancia minima), ensina a falar e toca musiquinha
+manda({ type: 'stt', text: 'Para!' }); await espera(800);
+{
+  modo = 'pessoa';
+  const s0 = await S('/sim/estado'), r = s0.h * Math.PI / 180;
+  pessoa = { x: s0.x + Math.sin(r) * 80, y: s0.y + Math.cos(r) * 80 }; await S(`/sim/pessoa?x=${pessoa.x}&y=${pessoa.y}`);
+  await espera(400);
+  await A(() => { amiguinho.acoes.atividade.parouEm = 0; });
+  manda({ type: 'stt', text: 'Liga a babá' }); await espera(9000);
+  const sB = await S('/sim/estado'), dB = Math.hypot(pessoa.x - sB.x, pessoa.y - sB.y) - 15;
+  T('babá: liga pela voz', (await A(() => amiguinho.acoes.atividade.nome)) === 'babá', await A(() => amiguinho.acoes.atividade.nome));
+  T('babá: se afasta até a distância mínima (120 cm)', dB > 100, dB.toFixed(0) + ' cm');
+  const antesE = xz.recebidos.length;
+  manda({ type: 'stt', text: 'Ensina a falar papai' }); await espera(7000);
+  const ens = xz.recebidos.slice(antesE).filter(o => o.type === 'listen' && o.state === 'detect').map(o => o.text).join(' | ');
+  T('babá: ensina a falar papai', /papai/i.test(ens) && /Lívia/.test(ens), ens.slice(0, 140));
+  manda({ type: 'stt', text: 'Toca uma musiquinha' }); await espera(800);
+  T('babá: toca musiquinha (sem Spotify)', !!(await A(() => amiguinho.musiquinha())), await A(() => amiguinho.musiquinha()));
+  T('babá: continua cuidando enquanto toca', (await A(() => amiguinho.acoes.atividade.nome)) === 'babá', '');
+  manda({ type: 'stt', text: 'Para!' }); await espera(800);
+  T('babá: "para" encerra', (await A(() => amiguinho.acoes.atividade.nome)) === '' && !(await A(() => amiguinho.musiquinha())), '');
+}
 segue = false; await camera; await S('/sim/pessoa?x=-1'); await A(() => amiguinho.injeta({}, 1e9));
 
 // 8) memoria permanente: guarda, recarrega o app, lembra; copia de seguranca

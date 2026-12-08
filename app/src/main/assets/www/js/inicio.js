@@ -13,6 +13,8 @@ import * as menu from './menu.js';
 import './mapa.js';
 import './vontades.js';
 import { tique } from './tiques.js';
+import './web.js';
+import { musiquinhaTocando } from './musiquinhas.js';
 
 const $ = id => document.getElementById(id);
 log('Amiguinho', VERSAO);
@@ -60,4 +62,4 @@ aoEvento('voltar', () => menu.volta());
 ligaCamera();
 voz.liga();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (voz.estado === 'desligado') voz.liga(); } });
-window.amiguinho = { voz, tanque, acoes, memoria, cfg, visao, injeta, tique };   // para testes e depuracao
+window.amiguinho = { voz, tanque, acoes, memoria, cfg, visao, injeta, tique, musiquinha: musiquinhaTocando };   // para testes e depuracao

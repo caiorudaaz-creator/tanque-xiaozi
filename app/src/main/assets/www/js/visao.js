@@ -46,6 +46,15 @@ export function rotuloDe(texto) {
 let alvoRotulo = '';
 export function travaAlvo(rotulo) { alvoRotulo = rotulo || ''; R.esquece(); visao.cena.alvo = null; }
 export function travaCentro() { alvoRotulo = ''; if (video && video.readyState >= 2 && Date.now() >= simuladaAte) { R.aprendeCentro(video); return true; } return false; }
+/** marca o alvo tocando na imagem (pagina do outro celular): x, y na imagem crua (como na foto) */
+export function travaPonto(x, y) {
+  if (!video || video.readyState < 2) return false;
+  alvoRotulo = '';
+  const vx = espelha(x), caixa = visao.cena.objetos.filter(o => o.rotulo === 'person' && Math.abs(o.x - vx) < o.w / 2 && Math.abs(o.y - y) < o.h / 2).sort((a, b) => a.w - b.w)[0];
+  if (caixa) R.aprende(video, espelha(caixa.x), caixa.y, caixa.w, caixa.h, 'person');
+  else R.aprendeCentro(video, x, y);
+  return true;
+}
 export function soltaAlvo() { alvoRotulo = ''; R.esquece(); visao.cena.alvo = null; }
 
 const espelha = x => cfg.camEspelho ? 1 - x : x;
