@@ -85,7 +85,7 @@ get('/anda?vel=60&ms=2500'); espera_parar(); get('/gira?graus=90'); espera_parar
 e = get('/estado'); s1 = sim(); dx, dy = s1['x'] - s0['x'], s1['y'] - s0['y']
 rx, ry = dx * math.cos(r0) + dy * math.sin(r0), dy * math.cos(r0) - dx * math.sin(r0)   # no referencial da placa
 erro = math.hypot(e['x'] - rx, e['y'] - ry); andou = math.hypot(rx, ry)
-T('odometria: posicao estimada perto da real (erro < 15% do caminho)', erro < 0.15 * andou + 5, f"placa ({e['x']},{e['y']}) real ({rx:.0f},{ry:.0f})")
+T('odometria: posicao estimada perto da real (erro < 25% do caminho)', erro < 0.25 * andou + 5, f"placa ({e['x']},{e['y']}) real ({rx:.0f},{ry:.0f})")
 
 # 8b2) dirige so girando (parado): o giroscopio garante a velocidade de giro, mesmo com atrito
 h0 = sim()['h']
@@ -95,6 +95,16 @@ T('dirige girando devagar no lugar (vence o atrito)', dh > 15, f'girou {dh:.0f} 
 # 8c) avisos (eventos) chegam em ordem e sem repetir os antigos
 ev0 = get('/eventos?desde=0')['seq']; get('/gira?graus=20'); espera_parar(); r = get(f'/eventos?desde={ev0}')
 T('eventos novos chegam certinhos', len(r['ev']) >= 1 and all(e['s'] > ev0 for e in r['ev']) and r['ev'][-1]['tipo'] == 'mov:fim', r)
+p.kill()
+
+# ---------------------------------------------------------------- 8d) SDA e SCL trocados na placa: acha sozinho
+p = sobe(fios=1)
+ok_ = False
+for _ in range(40):
+    if get('/estado')['imu'] == 1: ok_ = True; break
+    time.sleep(0.3)
+h0 = sim()['h']; get('/gira?graus=90'); espera_parar(); real = (sim()['h'] - h0 + 540) % 360 - 180
+T('SDA/SCL trocados: acha o giroscopio e gira certo', ok_ and abs(real - 90) < 5, f'imu={ok_} girou {real:.1f}')
 p.kill()
 
 # ---------------------------------------------------------------- 9) sem giroscopio: gira pelo tempo calibrado

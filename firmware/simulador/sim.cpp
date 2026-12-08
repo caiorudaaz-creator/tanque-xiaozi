@@ -51,7 +51,7 @@ struct Mundo {
   // tanque: x,y em cm, h em graus (0 = +y, cresce para a direita)
   float x = 200, y = 80, h = 0, vE = 0, vD = 0, vAnt = 0, aFrente = 0;
   float vmax = 55, fminE = 30, fminD = 36, largura = 15, raio = 12;
-  bool imu = true; int montagem = 1;   // 0 normal, 1 de cabeca para baixo, 2 de lado
+  bool imu = true, fiosTrocados = false; int montagem = 1;   // 0 normal, 1 de cabeca para baixo, 2 de lado
   float vies[3] = {1.2f, -0.8f, 0.6f};
   bool invEsq = false, invDir = false, troca = false, levantado = false;
   uint32_t batidaAte = 0; float gz = 0;
@@ -123,9 +123,9 @@ static void giraMontagem(const float* c, float* s) {   // corpo -> sensor
   else { s[0] = c[0]; s[1] = c[1]; s[2] = c[2]; }
 }
 void TwoWire::write(uint8_t v) { if (escrevendoReg) { reg = v; escrevendoReg = false; } }
-uint8_t TwoWire::endTransmission(bool) { return (M.imu && end == 0x68) ? 0 : 2; }
+uint8_t TwoWire::endTransmission(bool) { return (M.imu && ender == 0x68 && trocado == M.fiosTrocados) ? 0 : 2; }
 uint8_t TwoWire::requestFrom(int a, int q) {
-  lidos = 0; tem = 0; if (!M.imu || a != 0x68) return 0;
+  lidos = 0; tem = 0; if (!M.imu || a != 0x68 || trocado != M.fiosTrocados) return 0;
   if (reg == 0x75) { buf[0] = 0x68; tem = 1; return 1; }
   if (reg == 0x3B && q == 14) {
     // corpo: x direita, y frente, z cima. Gravidade (o acelerometro le +1 g para cima) + tranco
@@ -185,6 +185,7 @@ void rotasSim() {
   server.on("/sim/levanta", []() { M.levantado = argF("v", 1) > 0; responde("{\"ok\":1}"); });
   server.on("/sim/config", []() {
     if (server.hasArg("imu")) M.imu = argF("imu", 1) > 0;
+    if (server.hasArg("fios")) M.fiosTrocados = argF("fios", 0) > 0;
     if (server.hasArg("montagem")) M.montagem = (int)argF("montagem", 0);
     if (server.hasArg("invEsq")) M.invEsq = argF("invEsq", 0) > 0;
     if (server.hasArg("invDir")) M.invDir = argF("invDir", 0) > 0;

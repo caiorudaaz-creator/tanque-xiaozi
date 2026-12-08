@@ -35,8 +35,15 @@ bool imuLe(uint8_t r, uint8_t* b, uint8_t n) {
   return true;
 }
 
-void imuProcura() {
-  imu.achado = false; imu.pronto = false;
+// liga o I2C; fios = 0: SDA 21 / SCL 22 (pinos.h); fios = 1: trocados (SDA 22 / SCL 21)
+static uint8_t fiosI2C = 0;
+static void i2cLiga(uint8_t fios) {
+  Wire.end();
+  if (fios) Wire.begin(PINO_SCL, PINO_SDA, 400000); else Wire.begin(PINO_SDA, PINO_SCL, 400000);
+  Wire.setTimeOut(5);
+  fiosI2C = fios;
+}
+static bool imuAchaEndereco() {
   for (uint8_t e : {0x68, 0x69}) {
     imu.end = e; uint8_t w = 0;
     if (!imuLe(0x75, &w, 1) || w == 0x00 || w == 0xFF) continue;   // WHO_AM_I (clones respondem outros valores)
@@ -46,15 +53,26 @@ void imuProcura() {
     imuEscreve(0x1B, 0x08);        // giro +-500 graus/s
     imuEscreve(0x1C, 0x08);        // aceleracao +-4 g
     imu.achado = true; imu.nZero = 0; imu.falhas = 0;
-    evento("info", "giroscopio achado (0x%02X)", e);
-    return;
+    return true;
   }
-  evento("info", "giroscopio nao encontrado (SDA D%d, SCL D%d)", PINO_SDA, PINO_SCL);
+  return false;
+}
+// procura o giroscopio nos dois enderecos e com SDA/SCL nas duas ordens (fios trocados funcionam igual)
+void imuProcura() {
+  imu.achado = false; imu.pronto = false;
+  for (uint8_t t = 0; t < 2; t++) {
+    uint8_t fios = t ? !fiosI2C : fiosI2C;
+    if (t || !fiosI2C) i2cLiga(fios);
+    if (imuAchaEndereco()) {
+      evento("info", "giroscopio achado (0x%02X, SDA D%d, SCL D%d)", imu.end, fios ? PINO_SCL : PINO_SDA, fios ? PINO_SDA : PINO_SCL);
+      return;
+    }
+  }
+  evento("info", "giroscopio nao encontrado (tentei SDA/SCL em D%d e D%d)", PINO_SDA, PINO_SCL);
 }
 
 void imuInicia() {
-  Wire.begin(PINO_SDA, PINO_SCL, 400000);
-  Wire.setTimeOut(5);
+  i2cLiga(0);
   if (aj.imuLiga) imuProcura();
 }
 
