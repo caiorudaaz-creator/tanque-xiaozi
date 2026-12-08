@@ -1252,8 +1252,8 @@ void imuInteracoes(uint32_t agora, const float* gv, float salto, float g, bool m
   // olhos de "nivel de bolha": no colo ou inclinado, os olhos rolam para o lado que esta mais baixo
   if (imuPego || imuPostura) olha(clampf(-imuCl * 1.6f, -1, 1), clampf(-imuCf * 1.6f, -1, 1), 150);
   // ---- sacudido: muita aceleracao trocando de lado em pouco tempo ----
-  imuSacode = imuSacode * 0.97f + salto;
-  if (imuSacode > 9 && (motoresParados || imuPego) && agora - imuSacodeEm > 4000) { imuSacodeEm = agora; imuEvento("sacudido", "Me sacudiram!", agora); imuEmo(BRAVO, 5000); }
+  imuSacode = motoresParados ? imuSacode * 0.97f + salto : 0;   // os proprios movimentos nao contam
+  if (imuSacode > 9 && (assentado || imuPego) && agora - imuSacodeEm > 4000) { imuSacodeEm = agora; imuEvento("sacudido", "Me sacudiram!", agora); imuEmo(BRAVO, 5000); }
   // ---- queda livre e tranco ----
   if (g < 0.35f) { if (!imuQuedaIni) imuQuedaIni = agora; else if (agora - imuQuedaIni > 60 && agora - imuQuedaEm > 3000) { imuQuedaEm = agora; paraJa(); movPara(); imuEvento("queda", "Estou caindo!", agora); imuEmo(ASSUSTADO, 4000); } }
   else imuQuedaIni = 0;
@@ -1369,6 +1369,18 @@ void giraGraus(float graus, uint32_t agora) {
   imuGiroPedido = graus; imuGiroYawIni = imuYaw; imuGiroTent = 0; imuGiroConfere = 0;
   movGira(graus, agora);
   if (imuGiroMede) imuGiroConfere = 1;            // marca: conferir quando terminar
+}
+// sacudida de cachorrinho: giros rapidos esquerda/direita (n meias-sacudidas de ms cada, forca f%)
+uint8_t sacodeN = 0, sacodePct = 70; uint16_t sacodeMs = 90; int8_t sacodeLado = 1; uint32_t sacodePausaAte = 0;
+void sacode(uint8_t n, uint8_t pct, uint16_t ms) { sacodeN = n; sacodePct = pct; sacodeMs = ms; sacodeLado = random(2) ? 1 : -1; sacodePausaAte = 0; imuGiroConfere = 0; }
+void rodaSacode(uint32_t agora) {
+  if (!sacodeN || diretoAtivo) return;
+  if (parado || modo != MANUAL) { sacodeN = 0; return; }
+  if (!sacodePausaAte) { sacodePausaAte = agora + 25; return; }    // pausinha entre um lado e o outro
+  if ((int32_t)(agora - sacodePausaAte) < 0) return;
+  sacodePausaAte = 0;
+  imuGiroMede = false; diretoAtivo = true; diretoFrente = 0; diretoGiro = sacodeLado; diretoPct = sacodePct; movAte = agora + sacodeMs;
+  sacodeLado = -sacodeLado; sacodeN--;
 }
 void conferirGiro(uint32_t agora) {
   if (!imuGiroConfere || diretoAtivo) return;
@@ -1881,6 +1893,7 @@ void atualizaMotores(float dt, uint32_t agora) {
   if ((int32_t)(agora - avisoAte) >= 0) aviso = "";
   if (cal.tipo) { rodaCal(agora); return; }
   conferirGiro(agora);
+  rodaSacode(agora);
 
   static bool vivoAntes = true, obstAtivo = false, turboAntes = false;
   float frente = 0, giro = 0;
@@ -2392,7 +2405,7 @@ void rotaJoy() {
   if (mexeu || fabsf(headX) > 0.1f || fabsf(headY) > 0.1f) ultAtividade = millis();
   if (mexeu && cal.tipo) calPara("mexeu no joystick");
   if (mexeu && retoAte) retoAte = 0;
-  if (mexeu) imuGiroConfere = 0;
+  if (mexeu) { imuGiroConfere = 0; sacodeN = 0; }
   if (mexeu && modo != MANUAL) { modo = MANUAL; movPara(); subTxt = ""; evento("Modo: Manual (joystick)"); }
   ultComando = millis();
   server.send(200, "application/json", estado());
@@ -2889,6 +2902,12 @@ void setup() {
     else if (server.hasArg("d")) mudaVel((int)padVel + server.arg("d").toInt());
     char b[24]; snprintf(b, sizeof(b), "{\"vel\":%d}", padVel); server.send(200, "application/json", b);
   });
+  server.on("/sacode", []() {   // sacudida de cachorrinho: n = meias-sacudidas (2..16), f = forca % (40..100), ms = cada lado (50..200)
+    nCmd++; ultComando = millis();
+    if (parado) avisa("Solte o PARAR antes");
+    else { if (modo != MANUAL) paraModo("sacudida"); sacode(constrain(server.hasArg("n") ? server.arg("n").toInt() : 8, 2, 16), constrain(server.hasArg("f") ? server.arg("f").toInt() : 75, 40, 100), constrain(server.hasArg("ms") ? server.arg("ms").toInt() : 85, 50, 200)); }
+    server.send(200, "application/json", "{\"ok\":1}");
+  });
   server.on("/gira", []() {   // g = graus (+ = lado do giro positivo da placa); com o giroscopio e exato
     nCmd++; ultComando = millis();
     if (parado) avisa("Solte o PARAR antes");
@@ -2923,7 +2942,7 @@ void setup() {
   });
   server.on("/voz", []() {   // comandos de voz do celular da cabeca: so coisas que nao saem andando
     String c = server.arg("c"); ultAtividade = millis();
-    if (c == "para") { jkEst = 0; if (modo != MANUAL) paraModo("Voz: para"); movPara(); evento("Voz: para"); }
+    if (c == "para") { jkEst = 0; imuGiroConfere = 0; sacodeN = 0; if (modo != MANUAL) paraModo("Voz: para"); movPara(); evento("Voz: para"); }
     else if (c == "jokenpo" && !jkEst && !parado) jokenpoInicia(0);
     else if (c == "lanterna") { aj.ledModo = aj.ledModo == 2 ? 0 : 2; marcaMudou(); }
     else if (c == "bateria") batMostraAte = millis() + 4000;

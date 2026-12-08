@@ -44,21 +44,62 @@ M.doTanque = j => {   // chamado a cada leitura do /rs
   const I = M.imu, antes = M.rumo(), eraOk = M.imuOk();
   if ((j.im > 0) !== !!cfg.imuUsa && Date.now() - I.pedido > 5000) { I.pedido = Date.now(); tankGet('/imu?liga=' + (cfg.imuUsa ? 1 : 0)).catch(() => {}); }
   if (j.im === 3) { if (I.iy != null) I.rumo += (j.iy - I.iy) * (cfg.giroInv ? -1 : 1); I.iy = j.iy; } else I.iy = null;   // lado logico do app
-  I.estado = j.im; I.t = Date.now(); I.incl = j.ii || 0;
+  I.estado = j.im; I.t = Date.now(); I.incl = j.ii || 0; I.postura = j.ip || 0; I.pego = !!j.ih;
+  if (j.e !== undefined) { if (j.e === 5) I.dormindo = true; else if (!(j.ie && /^toque/.test(j.ie) && j.is !== I.es)) I.dormindo = false; }
   if (eraOk !== M.imuOk()) { M.acertaRumo(antes); log('mapa: rumo pelo ' + (M.imuOk() ? 'giroscópio do tanque' : 'celular')); }
   if (I.es != null && j.is !== I.es && j.ie) avisoImu(j.ie);
   I.es = j.is;
   mostraImu();
 };
 M.bateuEm = 0;
+const FALA_IMU = {   // falas curtas (ele e calmo: cada uma no maximo a cada 15 s)
+  pego: ['Opa! Colo!', 'Oba, colinho!', 'Ei, me pegou!'], emPe: ['Ufa, de pé de novo!'],
+  deLadoEsq: ['Ei, estou deitado do lado esquerdo! Me desvira?'], deLadoDir: ['Ei, estou deitado do lado direito! Me desvira?'],
+  narizBaixo: ['Estou de nariz para baixo!'], narizCima: ['Estou olhando para o teto!'], cabecaBaixo: ['Socorro, estou de cabeça para baixo!'],
+  sacudido: ['Ei! Para de me sacudir, fiquei bravo!', 'Não me sacode! Hunf!'], toque: ['Oi!', 'Oi! Tô aqui!'], toque2: ['Oi, oi!', 'Hihi, oi!'],
+  tonto: ['Uau, fiquei tonto!', 'Tudo está girando!'], queda: ['Aaai! Estou caindo!'], tranco: ['Opa! Que susto!'], subida: ['Ufa, que subida!'],
+  inclinado: ['Está muito inclinado, parei.'], travou: ['Acho que travei.'], levantado: ['Ei, me põe no chão!']
+};
+const EMO_IMU = { pego: 'amor', emPe: 'feliz', deLadoEsq: 'assustado', deLadoDir: 'assustado', narizBaixo: 'assustado', narizCima: 'surpresa', cabecaBaixo: 'assustado',
+  sacudido: 'bravo', toque: 'feliz', toque2: 'rindo', tonto: 'tonto', queda: 'assustado', tranco: 'assustado', subida: 'cansado', inclinado: 'assustado', travou: 'triste', levantado: 'assustado', bateu: 'assustado' };
+const ultFalaImu = {};
+M.aoImu = [];   // outros modulos (jogo da estatua) ouvem os eventos
 function avisoImu(ev) {
-  const diz = t => window.falaX ? falaX(t) : window.balao && balao(t);
-  if (ev === 'bateu') { M.bateuEm = Date.now(); window.reage && reage('assustado', 1500, false); diz('Ops, bati!'); }
-  else if (ev === 'levantado') { window.pararTudo && pararTudo('levantado', true, { semFala: true }); window.reage && reage('assustado', 2500, false); diz('Ei, me põe no chão!'); }
-  else if (ev === 'inclinado') { M.bateuEm = Date.now(); diz('Está muito inclinado, parei.'); }
-  else if (ev === 'travou') { M.bateuEm = Date.now(); diz('Acho que travei.'); }
+  const agora = Date.now(), diz = t => window.falaX ? falaX(t) : window.balao && balao(t);
+  const baba = window.bebe && bebe.babaOn;   // na baba fica quieto (a crianca pode estar dormindo)
+  for (const f of M.aoImu) try { f(ev); } catch (e) { }
+  if (EMO_IMU[ev] && window.reage) reage(EMO_IMU[ev], ev === 'sacudido' ? 4000 : 2500, false);
+  if (ev === 'bateu') { batidaDeVerdade(); return; }
+  if (ev === 'pego' || ev === 'levantado' || ev === 'queda' || /^deLado|^nariz|cabeca/.test(ev)) { M.bateuEm = agora; window.pararTudo && ATV_mexendo() && pararTudo(ev, true, { semFala: true }); }
+  if (ev === 'inclinado' || ev === 'travou') M.bateuEm = agora;
+  if (ev === 'solto') return;
+  let frases = FALA_IMU[ev]; if (!frases) return;
+  if ((ev === 'toque' || ev === 'toque2') && M.imu.dormindo) frases = ['Ah, acordei! Oi!'];
+  if (baba && !/queda|cabeca/.test(ev)) return;
+  const espera = /^toque/.test(ev) ? 3000 : 15000;
+  if (agora - (ultFalaImu[ev] || 0) < espera) return;
+  ultFalaImu[ev] = agora; diz(frases[Math.floor(Math.random() * frases.length)]);
   window.diario && diario('giroscópio: ' + ev);
 }
+function ATV_mexendo() { return !!(window.atividade && window.atividade.nome) || M.navegando || M.passeando || (window.visao && visao.seguindo); }
+// batida de verdade: "ai!", da uma rezinha e marca o lugar no mapa (depois evita passar ali)
+function batidaDeVerdade() {
+  M.bateuEm = Date.now();
+  if (window.falaX) falaX(['Ai!', 'Ai, bati!', 'Ui!'][Math.floor(Math.random() * 3)]);
+  const fim = Date.now() + 600, re = () => { if (Date.now() > fim) { tankGet('/j?x=0&y=0').catch(() => {}); return; } tankGet('/j?x=0&y=-35').catch(() => {}); setTimeout(re, 150); };
+  setTimeout(re, 250);
+  const h = M.rumo() * Math.PI / 180, c = M.casa();
+  c.batidas = (c.batidas || []).filter(b => Date.now() - b.t < 30 * 86400000).slice(-60);
+  c.batidas.push({ x: Math.round(M.x + 20 * Math.sin(h)), y: Math.round(M.y + 20 * Math.cos(h)), t: Date.now(), lugar: M.lugar || '' });
+  M.salva && M.salva();
+  log('mapa: bati em algo; marquei no mapa (' + c.batidas.length + ' batidas)');
+}
+// tem batida marcada logo a frente? (o mapa trata como obstaculo)
+M.batidaPerto = () => {
+  const c = M.casa(); if (!c.batidas || !c.batidas.length || !M.ok) return false;
+  const h = M.rumo() * Math.PI / 180, dx = Math.sin(h), dy = Math.cos(h);
+  return c.batidas.some(b => { const ox = b.x - M.x, oy = b.y - M.y, t = ox * dx + oy * dy, perp = Math.abs(ox * dy - oy * dx); return t > 0 && t < 35 && perp < 20; });
+};
 function mostraImu() {
   const el = document.getElementById('imuSt'); if (!el) return;
   const e = M.imu.estado;
@@ -94,7 +135,7 @@ function obstaculoCamera() {
 }
 const sensorOk = () => M.sensor.s && M.sensor.d > 0 && Date.now() - M.sensor.t < 1500;
 M.distFrente = () => sensorOk() ? M.sensor.d : 400;
-M.perto = () => (sensorOk() && M.sensor.d < (cfg.navPerto || 30)) || obstaculoCamera() || Date.now() - M.bateuEm < 2500;   // giroscopio: bateu/travou = obstaculo
+M.perto = () => (sensorOk() && M.sensor.d < (cfg.navPerto || 30)) || obstaculoCamera() || Date.now() - M.bateuEm < 2500 || M.batidaPerto();   // giroscopio: bateu/travou = obstaculo; batidas marcadas no mapa
 // filtro de desvio: chamado pelo tankGet para todo /j automatico (devolve o caminho ajustado)
 M.filtra = caminho => {
   if (cfg.desvio === false || /&m=1/.test(caminho)) return caminho;
@@ -128,7 +169,7 @@ setInterval(() => {
 const CHAVE = 'mapaCasa';
 let casa; try { casa = JSON.parse(localStorage.getItem(CHAVE) || 'null'); } catch (e) { casa = null; }
 if (!casa || !casa.lugares) casa = { lugares: [], caminhos: [] };
-const salva = () => { try { localStorage.setItem(CHAVE, JSON.stringify(casa)); } catch (e) { log('mapa: não coube na memória'); } };
+const salva = M.salva = () => { try { localStorage.setItem(CHAVE, JSON.stringify(casa)); } catch (e) { log('mapa: não coube na memória'); } };
 const q8 = v => { const a = new Int8Array(v.length); for (let i = 0; i < v.length; i++) a[i] = lim(Math.round(v[i] * 400), -127, 127); return btoa(String.fromCharCode(...new Uint8Array(a.buffer))); };
 const dq = s => { const b = atob(s), a = new Int8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = (b.charCodeAt(i) << 24) >> 24; const f = new Float32Array(a.length); let n = 0; for (let i = 0; i < a.length; i++) { f[i] = a[i]; n += a[i] * a[i]; } n = Math.sqrt(n) || 1; for (let i = 0; i < a.length; i++) f[i] /= n; return f; };
 const cacheV = new Map(); const vetor = vw => { if (!cacheV.has(vw.e)) cacheV.set(vw.e, dq(vw.e)); return cacheV.get(vw.e); };
