@@ -169,7 +169,7 @@ body.bebe #balao,body.bebe #sCtl,body.bebe #micInd{display:none!important}
   <label><input type="checkbox" id="iCab" style="width:auto"> Mexer a cabeça (cima/baixo) para manter o rosto no meio</label>
   <label><input type="checkbox" id="iInv" style="width:auto"> Inverter esquerda/direita da câmera (marque se ele virar para o lado errado)</label>
   <label><input type="checkbox" id="iGiroInv" style="width:auto"> Inverter o giro das esteiras ao seguir (só se, seguindo, ele girar para longe de você)</label>
-  <label><input type="checkbox" id="iImu" style="width:auto"> Giroscópio MPU-6050 no tanque (fios: VCC 3,3V, GND, SDA no D13, SCL no D32; nunca no D12; precisa da placa v5.1)</label>
+  <label><input type="checkbox" id="iImu" style="width:auto"> Giroscópio MPU-6050 no tanque (soldado em cima do ESP32: VCC-VIN, GND-GND, SCL-D13, SDA-D12; ou por fios SDA D13 e SCL D32. A placa v5.1 acha sozinha)</label>
   <div id="imuSt" class="wfst"></div>
   <div class="row"><button class="pr" id="cfgOk">Salvar</button><button id="cfgTeste">Testar tanque</button></div>
   <h2 style="margin-top:18px">Wi-Fi do tanque 📶</h2>

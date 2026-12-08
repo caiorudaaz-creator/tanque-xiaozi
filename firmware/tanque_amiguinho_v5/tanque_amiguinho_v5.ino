@@ -1111,17 +1111,21 @@ cv.addEventListener('dblclick',()=>{document.getElementById('ini').style.display
 )HTML";
 
 // ---------------- giroscopio MPU-6050 / GY-521 (OPCIONAL) ----------------
-// Fios (padrao): VCC -> 3,3V, GND -> GND, SDA -> D13, SCL -> D32. Liga em Ajustes do app (ou http://tanque/imu?liga=1).
-// Outros pinos: http://tanque/imu?sda=21&scl=22 (fica gravado). NUNCA use o D12: com o resistor do modulo ele liga em alto
-// e o ESP32 nao da partida (pino que escolhe a tensao da memoria). D34..D39 so leem (nao servem para I2C).
+// Com fios: VCC -> 5V, GND -> GND, SDA -> D13, SCL -> D32. Liga em Ajustes do app (ou http://tanque/imu?liga=1).
+// Soldado em cima do ESP32 na sequencia VIN-GND-D13-D12 (VCC-GND-SCL-SDA): SCL no D13 e SDA no D12. O programa acha sozinho.
+// ATENCAO D12: e o pino que escolhe a tensao da memoria ao ligar. O resistor (pull-up) do SDA do GY-521 deixa ele em alto
+// e o ESP32 NAO DA PARTIDA. Antes, tire o resistor do SDA do modulo OU grave o eFuse uma vez:
+//   espefuse.py --port COMx set_flash_voltage 3.3V   (definitivo; ESP32-WROOM-32 usa memoria de 3,3 V)
+// Outros pinos: http://tanque/imu?sda=21&scl=22 (fica gravado). D34..D39 so leem (nao servem para I2C).
 // SCL no D32 desliga a medicao de bateria (que usa o D32).
 // Desligado (padrao) o tanque funciona exatamente como antes: nem o I2C e iniciado.
 // Ligado e achado: anda reto de verdade, giros medidos em graus, para se bater, travar, for levantado ou inclinar demais,
 // e manda o rumo para o app (mapa e seguir).
 #include <Wire.h>
 uint8_t imuSda = 13, imuScl = 32;
-bool imuPinoOk(int p) { return p == 13 || p == 32 || p == 21 || p == 22 || p == 18 || p == 4 || p == 5 || p == 15; }   // so os livres e seguros (nunca 12 nem 2)
+bool imuPinoOk(int p) { return p == 13 || p == 12 || p == 32 || p == 21 || p == 22 || p == 18 || p == 4 || p == 5 || p == 15; }   // so os livres (D12: ver aviso acima)
 bool wireIniciado = false;
+void imuGuarda();
 bool imuLiga = false, imuOk = false, imuSinalOk = false, imuRefOk = false;
 int8_t imuSinal = 1; uint8_t imuEnd = 0x68;
 float imuGz = 0, imuYaw = 0, imuBias = 0, imuIncl = 0, imuG = 1;
@@ -1149,9 +1153,10 @@ bool imuLe(uint8_t r, uint8_t* b, uint8_t n) {
   for (uint8_t i = 0; i < n; i++) b[i] = Wire.read();
   return true;
 }
-void imuInicia() {
-  if (!wireIniciado) { Wire.begin(imuSda, imuScl, 400000); Wire.setTimeOut(5); wireIniciado = true; }
-  imuOk = false;
+bool imuTentaPinos(uint8_t sda, uint8_t scl) {
+  if (wireIniciado) { Wire.end(); wireIniciado = false; }
+  uint32_t hz = (sda == 12 || scl == 12) ? 100000 : 400000;       // D12 (sem o resistor do modulo) vai mais devagar
+  Wire.begin(sda, scl, hz); Wire.setTimeOut(5); wireIniciado = true;
   for (uint8_t e : {0x68, 0x69}) {
     imuEnd = e; uint8_t w = 0;
     if (!imuLe(0x75, &w, 1) || w == 0x00 || w == 0xFF) continue;   // WHO_AM_I (0x68 no original; clones respondem 0x70/0x72/0x98)
@@ -1162,10 +1167,21 @@ void imuInicia() {
     imuEscreve(0x1C, 0x08);                                         // acelerometro +-4 g
     imuOk = true; imuFalhas = 0; imuBiasN = 0; imuRefN = 0; imuUs = micros();
     imuRefSoma[0] = imuRefSoma[1] = imuRefSoma[2] = 0;
-    evento("Giroscopio MPU-6050 achado (0x%02X, id 0x%02X)", e, w);
-    return;
+    bool mudou = sda != imuSda || scl != imuScl; imuSda = sda; imuScl = scl; if (mudou) imuGuarda();
+    evento("Giroscopio MPU-6050 achado: SDA D%d, SCL D%d (0x%02X, id 0x%02X)", sda, scl, e, w);
+    return true;
   }
-  evento("Giroscopio ligado nos Ajustes mas nao achei o sensor (SDA D%d, SCL D%d)", imuSda, imuScl);
+  return false;
+}
+// procura o sensor: primeiro nos pinos gravados, depois nos jeitos de montar que combinamos
+//   soldado em cima do ESP32 na sequencia VIN-GND-D13-D12 (VCC-GND-SCL-SDA do GY-521): SCL D13, SDA D12
+//   com fios: SDA D13, SCL D32  |  padrao do ESP32: SDA D21, SCL D22
+void imuInicia() {
+  imuOk = false;
+  const uint8_t pares[][2] = {{imuSda, imuScl}, {12, 13}, {13, 32}, {21, 22}, {13, 12}};
+  for (auto& pr : pares) { if (imuPinoOk(pr[0]) && imuPinoOk(pr[1]) && pr[0] != pr[1] && imuTentaPinos(pr[0], pr[1])) return; }
+  if (wireIniciado) { Wire.end(); wireIniciado = false; }
+  evento("Giroscopio ligado nos Ajustes mas nao achei o sensor (tentei D12/D13, D13/D32 e D21/D22)");
 }
 void imuCarrega() {
   Preferences p; p.begin("imu", true);
@@ -2773,8 +2789,8 @@ void setup() {
     if (server.hasArg("liga")) { bool l = server.arg("liga") == "1"; if (l != imuLiga) { imuLiga = l; imuGuarda(); evento(l ? "Giroscopio ligado nos Ajustes" : "Giroscopio desligado nos Ajustes"); if (l) { imuProcura = 0; } else { imuOk = false; imuInclinado = imuLevantado = false; imuPausaAte = 0; } } }
     if (server.hasArg("sda") || server.hasArg("scl")) {   // troca os pinos (o D12 e recusado: impede a placa de ligar)
       int a = server.hasArg("sda") ? server.arg("sda").toInt() : imuSda, c = server.hasArg("scl") ? server.arg("scl").toInt() : imuScl;
-      if (imuPinoOk(a) && imuPinoOk(c) && a != c) { imuSda = a; imuScl = c; imuGuarda(); if (wireIniciado) { Wire.end(); wireIniciado = false; } imuOk = false; imuProcura = 0; evento("Giroscopio: pinos SDA D%d, SCL D%d", a, c); }
-      else avisa("Pinos do giroscopio invalidos (D12 nunca)");
+      if (imuPinoOk(a) && imuPinoOk(c) && a != c) { imuSda = a; imuScl = c; imuGuarda(); imuOk = false; imuProcura = 0; evento("Giroscopio: pinos SDA D%d, SCL D%d", a, c); }
+      else avisa("Pinos do giroscopio invalidos");
     }
     if (server.hasArg("zera")) { imuRefOk = false; imuRefN = 0; imuRefSoma[0] = imuRefSoma[1] = imuRefSoma[2] = 0; imuYaw = 0; }
     if (server.hasArg("sinal")) { imuSinalOk = false; imuSinalAcc = 0; imuGuarda(); }
