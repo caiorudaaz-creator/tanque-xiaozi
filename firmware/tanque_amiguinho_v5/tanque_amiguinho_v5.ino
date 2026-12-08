@@ -1111,13 +1111,17 @@ cv.addEventListener('dblclick',()=>{document.getElementById('ini').style.display
 )HTML";
 
 // ---------------- giroscopio MPU-6050 / GY-521 (OPCIONAL) ----------------
-// Fios: VCC -> 3,3V, GND -> GND, SDA -> pino 21, SCL -> pino 22. Liga em Ajustes do app (ou http://tanque/imu?liga=1).
+// Fios (padrao): VCC -> 3,3V, GND -> GND, SDA -> D13, SCL -> D32. Liga em Ajustes do app (ou http://tanque/imu?liga=1).
+// Outros pinos: http://tanque/imu?sda=21&scl=22 (fica gravado). NUNCA use o D12: com o resistor do modulo ele liga em alto
+// e o ESP32 nao da partida (pino que escolhe a tensao da memoria). D34..D39 so leem (nao servem para I2C).
+// SCL no D32 desliga a medicao de bateria (que usa o D32).
 // Desligado (padrao) o tanque funciona exatamente como antes: nem o I2C e iniciado.
 // Ligado e achado: anda reto de verdade, giros medidos em graus, para se bater, travar, for levantado ou inclinar demais,
 // e manda o rumo para o app (mapa e seguir).
 #include <Wire.h>
-#define PINO_IMU_SDA 21
-#define PINO_IMU_SCL 22
+uint8_t imuSda = 13, imuScl = 32;
+bool imuPinoOk(int p) { return p == 13 || p == 32 || p == 21 || p == 22 || p == 18 || p == 4 || p == 5 || p == 15; }   // so os livres e seguros (nunca 12 nem 2)
+bool wireIniciado = false;
 bool imuLiga = false, imuOk = false, imuSinalOk = false, imuRefOk = false;
 int8_t imuSinal = 1; uint8_t imuEnd = 0x68;
 float imuGz = 0, imuYaw = 0, imuBias = 0, imuIncl = 0, imuG = 1;
@@ -1131,6 +1135,7 @@ float imuBateG = 1.6f, imuInclMax = 30;      // limites (mudam por /imu?bate=160
 bool imuRetoTrava = false; float imuRetoYaw = 0;
 bool imuGiroMede = false; float imuGiroAlvo = 0, imuGiroYaw0 = 0;
 uint32_t imuTravIni = 0;
+bool imuNoPinoBateria() { return imuLiga && (imuSda == PINO_BATERIA || imuScl == PINO_BATERIA); }
 bool imuUsa() { return imuLiga && imuOk && imuSinalOk && imuRefOk && imuBiasN >= 100; }
 
 void imuEvento(const char* e, const char* txt, uint32_t agora) {
@@ -1145,8 +1150,7 @@ bool imuLe(uint8_t r, uint8_t* b, uint8_t n) {
   return true;
 }
 void imuInicia() {
-  static bool wireIniciado = false;
-  if (!wireIniciado) { Wire.begin(PINO_IMU_SDA, PINO_IMU_SCL, 400000); Wire.setTimeOut(5); wireIniciado = true; }
+  if (!wireIniciado) { Wire.begin(imuSda, imuScl, 400000); Wire.setTimeOut(5); wireIniciado = true; }
   imuOk = false;
   for (uint8_t e : {0x68, 0x69}) {
     imuEnd = e; uint8_t w = 0;
@@ -1161,17 +1165,20 @@ void imuInicia() {
     evento("Giroscopio MPU-6050 achado (0x%02X, id 0x%02X)", e, w);
     return;
   }
-  evento("Giroscopio ligado nos Ajustes mas nao achei o sensor (SDA %d, SCL %d)", PINO_IMU_SDA, PINO_IMU_SCL);
+  evento("Giroscopio ligado nos Ajustes mas nao achei o sensor (SDA D%d, SCL D%d)", imuSda, imuScl);
 }
 void imuCarrega() {
   Preferences p; p.begin("imu", true);
   imuLiga = p.getBool("liga", false); imuSinal = p.getChar("sinal", 0); imuSinalOk = imuSinal != 0; if (!imuSinalOk) imuSinal = 1;
   imuBateG = p.getUShort("bate", 160) / 100.0f; imuInclMax = p.getUChar("incl", 30);
+  imuSda = p.getUChar("sda", 13); imuScl = p.getUChar("scl", 32);
+  if (!imuPinoOk(imuSda) || !imuPinoOk(imuScl) || imuSda == imuScl) { imuSda = 13; imuScl = 32; }
   p.end();
 }
 void imuGuarda() {
   Preferences p; p.begin("imu", false);
   p.putBool("liga", imuLiga); p.putChar("sinal", imuSinalOk ? imuSinal : 0); p.putUShort("bate", (uint16_t)lroundf(imuBateG * 100)); p.putUChar("incl", (uint8_t)imuInclMax);
+  p.putUChar("sda", imuSda); p.putUChar("scl", imuScl);
   p.end();
 }
 
@@ -1244,7 +1251,7 @@ float imuCorrigeReto(float frente, float giro) {
 String imuJson() {
   char b[260];
   snprintf(b, sizeof(b), "{\"liga\":%d,\"ok\":%d,\"sinal\":%d,\"pronto\":%d,\"yaw\":%.1f,\"gz\":%.1f,\"incl\":%.1f,\"g\":%.2f,\"bias\":%.2f,\"ref\":%d,\"ev\":\"%s\",\"es\":%lu,\"bate\":%.2f,\"inclMax\":%.0f,\"sda\":%d,\"scl\":%d}",
-           imuLiga, imuOk, imuSinalOk ? imuSinal : 0, imuUsa(), imuYaw, imuGz, imuIncl, imuG, imuBias, imuRefOk, imuEv, (unsigned long)imuEvSeq, imuBateG, imuInclMax, PINO_IMU_SDA, PINO_IMU_SCL);
+           imuLiga, imuOk, imuSinalOk ? imuSinal : 0, imuUsa(), imuYaw, imuGz, imuIncl, imuG, imuBias, imuRefOk, imuEv, (unsigned long)imuEvSeq, imuBateG, imuInclMax, imuSda, imuScl);
   return String(b);
 }
 
@@ -2200,7 +2207,7 @@ void atualizaLeds(uint32_t agora) {
 uint32_t batUlt = 0, batAbaixoDesde = 0;
 float batMv = 0;
 void atualizaBateria(uint32_t agora) {
-  if (!aj.batLiga) { batPct = -1; batBaixa = batCritica = false; return; }
+  if (!aj.batLiga || imuNoPinoBateria()) { batPct = -1; batBaixa = batCritica = false; return; }   // D32 com o giroscopio: sem bateria
   if (agora - batUlt < 250) return;
   batUlt = agora;
   float mv = analogReadMilliVolts(PINO_BATERIA);
@@ -2762,8 +2769,13 @@ void setup() {
     else if (server.hasArg("d")) mudaVel((int)padVel + server.arg("d").toInt());
     char b[24]; snprintf(b, sizeof(b), "{\"vel\":%d}", padVel); server.send(200, "application/json", b);
   });
-  server.on("/imu", []() {   // giroscopio: liga=0/1, zera=1 (novo chao e rumo 0), sinal=0 (reaprende o lado), bate=160 (centesimos de g), incl=30 (graus)
+  server.on("/imu", []() {   // giroscopio: liga=0/1, sda=13&scl=32 (pinos), zera=1 (novo chao e rumo 0), sinal=0 (reaprende o lado), bate=160 (centesimos de g), incl=30 (graus)
     if (server.hasArg("liga")) { bool l = server.arg("liga") == "1"; if (l != imuLiga) { imuLiga = l; imuGuarda(); evento(l ? "Giroscopio ligado nos Ajustes" : "Giroscopio desligado nos Ajustes"); if (l) { imuProcura = 0; } else { imuOk = false; imuInclinado = imuLevantado = false; imuPausaAte = 0; } } }
+    if (server.hasArg("sda") || server.hasArg("scl")) {   // troca os pinos (o D12 e recusado: impede a placa de ligar)
+      int a = server.hasArg("sda") ? server.arg("sda").toInt() : imuSda, c = server.hasArg("scl") ? server.arg("scl").toInt() : imuScl;
+      if (imuPinoOk(a) && imuPinoOk(c) && a != c) { imuSda = a; imuScl = c; imuGuarda(); if (wireIniciado) { Wire.end(); wireIniciado = false; } imuOk = false; imuProcura = 0; evento("Giroscopio: pinos SDA D%d, SCL D%d", a, c); }
+      else avisa("Pinos do giroscopio invalidos (D12 nunca)");
+    }
     if (server.hasArg("zera")) { imuRefOk = false; imuRefN = 0; imuRefSoma[0] = imuRefSoma[1] = imuRefSoma[2] = 0; imuYaw = 0; }
     if (server.hasArg("sinal")) { imuSinalOk = false; imuSinalAcc = 0; imuGuarda(); }
     if (server.hasArg("bate")) { imuBateG = constrain(server.arg("bate").toInt(), 80, 400) / 100.0f; imuGuarda(); }

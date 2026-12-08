@@ -63,7 +63,7 @@ function mostraImu() {
   const el = document.getElementById('imuSt'); if (!el) return;
   const e = M.imu.estado;
   el.textContent = !cfg.imuUsa ? 'Desligado: o tanque usa o celular e a câmera (como antes).'
-    : e === 0 ? 'Pedindo para a placa ligar o sensor…' : e === 1 ? 'Ligado, mas a placa não achou o sensor (confira os fios no 21 e 22). Funciona sem ele.'
+    : e === 0 ? 'Pedindo para a placa ligar o sensor…' : e === 1 ? 'Ligado, mas a placa não achou o sensor (confira os fios: SDA no D13, SCL no D32). Funciona sem ele.'
     : e === 2 ? 'Sensor achado. Deixe o tanque parado 3 s no chão e depois gire uma vez para ele aprender o lado.'
     : 'Funcionando: anda reto, gira medido, para se bater ou levantar. Inclinação ' + Math.round(M.imu.incl) + '°.';
 }

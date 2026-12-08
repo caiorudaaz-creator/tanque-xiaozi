@@ -103,7 +103,7 @@ Legenda: ✅ feito · 🚧 fazendo · ⏳ na fila
   - Interruptor de vários botões (ex.: "Sala" com 3 botões): cada botão vira um aparelho com o nome que ele tem no Smart Life ("liga o lustre"). Sem nome, vale "sala 1", "sala dois", "botão 3 da sala". "Liga/desliga tudo da sala" (ou só "a sala") mexe nos três.
 
 - Giroscópio MPU-6050 no tanque (opcional) ✅ 1.24.0 + placa v5.1
-  - Fios: VCC 3,3V, GND, SDA no pino 21 e SCL no 22. Liga e desliga em Ajustes (desligado por padrão). Sem o sensor ou desligado, tudo funciona como antes.
+  - Fios: VCC 5V (o GY-521 tem regulador), GND, SDA no D13 e SCL no D32 (mapa mapa_placa_soldada_mpu6050_d13_d32.png). D12 não pode (a placa não liga) e o D14 é o TRIG. Outros pinos: /imu?sda=..&scl=.. Liga e desliga em Ajustes (desligado por padrão). Sem o sensor ou desligado, tudo funciona como antes.
   - A placa: anda reto de verdade (segura o rumo), "vira 90°" para nos graus medidos, para as esteiras se bater, travar girando, for levantado ou inclinar mais de 30° (aí só deixa voltar de ré). Aprende sozinha o lado do giro e o "chão" (sensor pode estar torto).
   - O app: com o sensor funcionando, o rumo do mapa e da busca do seguir vem dele (bem mais preciso que o celular); batida e travada contam como obstáculo no mapa; avisa "Ei, me põe no chão!" quando levantam.
   - Mapa: ao ver o cômodo de destino (às vezes já da porta), entra mais um pouco antes de dizer que chegou.
