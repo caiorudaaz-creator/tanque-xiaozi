@@ -1111,7 +1111,7 @@ cv.addEventListener('dblclick',()=>{document.getElementById('ini').style.display
 )HTML";
 
 // ---------------- giroscopio MPU-6050 / GY-521 (OPCIONAL) ----------------
-// Com fios: VCC -> 5V, GND -> GND, SDA -> D13, SCL -> D32. Liga em Ajustes do app (ou http://tanque/imu?liga=1).
+// PADRAO: VCC -> 5V (R2), GND -> R1, SDA -> D21 (R3), SCL -> D22 (S3), como no mapa_placa_soldada_mpu6050.png. Liga em Ajustes do app (ou http://tanque/imu?liga=1).
 // Soldado em cima do ESP32 na sequencia VIN-GND-D13-D12 (VCC-GND-SCL-SDA): SCL no D13 e SDA no D12. O programa acha sozinho.
 // ATENCAO D12: e o pino que escolhe a tensao da memoria ao ligar. O resistor (pull-up) do SDA do GY-521 deixa ele em alto
 // e o ESP32 NAO DA PARTIDA. Antes, tire o resistor do SDA do modulo OU grave o eFuse uma vez:
@@ -1122,7 +1122,7 @@ cv.addEventListener('dblclick',()=>{document.getElementById('ini').style.display
 // Ligado e achado: anda reto de verdade, giros medidos em graus, para se bater, travar, for levantado ou inclinar demais,
 // e manda o rumo para o app (mapa e seguir).
 #include <Wire.h>
-uint8_t imuSda = 13, imuScl = 32;
+uint8_t imuSda = 21, imuScl = 22;
 bool imuPinoOk(int p) { return p == 13 || p == 12 || p == 32 || p == 21 || p == 22 || p == 18 || p == 4 || p == 5 || p == 15; }   // so os livres (D12: ver aviso acima)
 bool wireIniciado = false;
 void imuGuarda();
@@ -1175,20 +1175,20 @@ bool imuTentaPinos(uint8_t sda, uint8_t scl) {
 }
 // procura o sensor: primeiro nos pinos gravados, depois nos jeitos de montar que combinamos
 //   soldado em cima do ESP32 na sequencia VIN-GND-D13-D12 (VCC-GND-SCL-SDA do GY-521): SCL D13, SDA D12
-//   com fios: SDA D13, SCL D32  |  padrao do ESP32: SDA D21, SCL D22
+//   padrao (mapa da placa soldada): SDA D21, SCL D22  |  com fios: SDA D13, SCL D32
 void imuInicia() {
   imuOk = false;
-  const uint8_t pares[][2] = {{imuSda, imuScl}, {12, 13}, {13, 32}, {21, 22}, {13, 12}};
+  const uint8_t pares[][2] = {{imuSda, imuScl}, {21, 22}, {13, 32}, {12, 13}, {13, 12}};
   for (auto& pr : pares) { if (imuPinoOk(pr[0]) && imuPinoOk(pr[1]) && pr[0] != pr[1] && imuTentaPinos(pr[0], pr[1])) return; }
   if (wireIniciado) { Wire.end(); wireIniciado = false; }
-  evento("Giroscopio ligado nos Ajustes mas nao achei o sensor (tentei D12/D13, D13/D32 e D21/D22)");
+  evento("Giroscopio ligado nos Ajustes mas nao achei o sensor (tentei D21/D22, D13/D32 e D12/D13)");
 }
 void imuCarrega() {
   Preferences p; p.begin("imu", true);
   imuLiga = p.getBool("liga", false); imuSinal = p.getChar("sinal", 0); imuSinalOk = imuSinal != 0; if (!imuSinalOk) imuSinal = 1;
   imuBateG = p.getUShort("bate", 160) / 100.0f; imuInclMax = p.getUChar("incl", 30);
-  imuSda = p.getUChar("sda", 13); imuScl = p.getUChar("scl", 32);
-  if (!imuPinoOk(imuSda) || !imuPinoOk(imuScl) || imuSda == imuScl) { imuSda = 13; imuScl = 32; }
+  imuSda = p.getUChar("sda", 21); imuScl = p.getUChar("scl", 22);
+  if (!imuPinoOk(imuSda) || !imuPinoOk(imuScl) || imuSda == imuScl) { imuSda = 21; imuScl = 22; }
   p.end();
 }
 void imuGuarda() {
