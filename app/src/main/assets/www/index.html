@@ -8,13 +8,8 @@
 </head>
 <body>
   <canvas id="olhos"></canvas>
-  <div id="topo">
-    <span class="chip" id="chipTanque">tanque…</span>
-    <span class="chip" id="chipVoz">amiguinho…</span>
-    <span class="chip oculto" id="chipAtividade"></span>
-    <button id="abreMenu" aria-label="Menu">☰</button>
-  </div>
-  <div id="legenda"><div id="ouvi"></div><div id="disse"></div></div>
+  <div id="mic" class="erro"></div>
+  <button id="abreMenu" aria-label="Menu">☰</button>
   <button id="parar" class="oculto">PARAR</button>
   <div id="ativacao" class="oculto">
     <div class="cartao">
@@ -30,6 +25,7 @@
       <h1 id="tituloMenu">Menu</h1>
       <nav id="abas"><button data-aba="agora" class="ativa">Fazer agora</button><button data-aba="config">Configurar</button></nav>
     </header>
+    <div id="estadoMenu"></div>
     <main id="conteudo"></main>
   </div>
   <script type="module" src="js/inicio.js"></script>

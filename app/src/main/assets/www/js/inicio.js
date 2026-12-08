@@ -1,9 +1,9 @@
-// INICIO: liga tudo e cuida da tela principal (olhos, legenda, avisos, botao parar).
-import { cfg, ouve, log, VERSAO } from './nucleo.js';
+// INICIO: liga tudo e cuida da tela principal (so os olhos, ponto do microfone, botao parar, ativacao).
+import { cfg, ouve, avisa, log, VERSAO } from './nucleo.js';
 import { aoEvento } from './ponte.js';
 import { tanque, inicia as iniciaTanque } from './tanque.js';
 import { voz } from './voz.js';
-import { saida } from './audio.js';
+import { saida, bipe } from './audio.js';
 import * as rosto from './rosto.js';
 import { liga as ligaCamera, visao, injeta } from './visao.js';
 import { mcp, executa } from './comandos.js';
@@ -12,41 +12,43 @@ import { memoria } from './memoria.js';
 import * as menu from './menu.js';
 import './mapa.js';
 import './vontades.js';
+import { tique } from './tiques.js';
 
 const $ = id => document.getElementById(id);
 log('Amiguinho', VERSAO);
 voz.mcp = mcp;
 memoria.recuperaSeVazia();
 rosto.inicia($('olhos'));
-rosto.rosto.falando = () => voz.falando() ? Math.max(0.05, voz.nivel()) : 0;
+rosto.rosto.nivel = () => voz.falando() ? Math.max(0.05, voz.nivel()) : 0;
 menu.inicia();
 iniciaTanque();
 
-// tela principal
-const chip = (id, texto, tipo) => { const c = $(id); c.textContent = texto; c.className = 'chip ' + (tipo || ''); };
-ouve('tanque:online', on => chip('chipTanque', on ? 'tanque ✓' : 'tanque desconectado', on ? 'ok' : 'erro'));
-ouve('tanque:estado', e => { if (e.bat > 0) chip('chipTanque', 'tanque · ' + e.bat + '%', e.bat < 20 ? 'atencao' : 'ok'); });
-const NOMES_VOZ = { desligado: 'amiguinho desconectado', conectando: 'conectando…', ativar: 'ativar amiguinho', ouvindo: 'ouvindo', pensando: 'pensando…', falando: 'falando', pausa: 'toque para falar' };
+// tela principal: so os olhos. Um pontinho discreto mostra o microfone/estado; o resto fica no menu.
+const PONTO = { desligado: 'erro', conectando: 'atencao', ativar: 'atencao', ouvindo: 'ouvindo', pensando: 'pensando', falando: 'falando', pausa: 'pausa' };
+let estadoAntes = '';
 ouve('voz:estado', e => {
-  chip('chipVoz', NOMES_VOZ[e] || e, e === 'desligado' ? 'erro' : e === 'ativar' || e === 'conectando' ? 'atencao' : 'ok');
+  if (e === 'ouvindo' && cfg.bipe && ['falando', 'pausa', 'pensando'].includes(estadoAntes)) bipe();
+  estadoAntes = e;
+  $('mic').className = PONTO[e] || '';
   $('ativacao').classList.toggle('oculto', e !== 'ativar');
   $('codigo').textContent = voz.codigo;
   if (e === 'pensando') rosto.emocao('pensando', 2500, { semLed: true });
 });
-ouve('atividade', nome => { $('parar').classList.toggle('oculto', !nome); chip('chipAtividade', nome, ''); $('chipAtividade').classList.toggle('oculto', !nome); });
-let tLegenda = 0;
-const legenda = (ouvi, disse) => { if (ouvi !== null) $('ouvi').textContent = ouvi; if (disse !== null) $('disse').textContent = disse; clearTimeout(tLegenda); tLegenda = setTimeout(() => { $('ouvi').textContent = $('disse').textContent = ''; }, 8000); };
-ouve('voz:ouviu', t => legenda(t, ''));
-ouve('voz:frase', t => legenda(null, t));
+// os olhos vao na frente: virando, olham para o lado da curva; de re, olham para baixo
+ouve('tanque:curva', c => rosto.olha(c.x * 0.85, c.y, 1800));
+ouve('atividade', nome => $('parar').classList.toggle('oculto', !nome));
 $('parar').onclick = () => { acoes.para('botão'); };
 
 // controle de PS3 (pela placa): botoes que precisam do app
 const PS3 = {
   'ps3:parar': () => acoes.para('controle'), 'ps3:para': () => acoes.para('controle'),
   'ps3:ouvir': () => voz.toque(), 'ps3:fala': () => voz.toque(),
-  'ps3:aprova': () => rosto.emocao('feliz', 3000), 'ps3:reprova': () => rosto.emocao('triste', 3000),
+  'ps3:aprova': () => { rosto.emocao('feliz', 3000); avisa('nota', 1); }, 'ps3:reprova': () => { rosto.emocao('triste', 3000); avisa('nota', -1); },
   'ps3:careta': () => rosto.emocao(['bravo', 'surpresa', 'rindo', 'amor'][Math.floor(Math.random() * 4)], 2500),
-  'ps3:tonto': () => { rosto.emocao('assustado', 3000); voz.diz('Ai, que tontura!'); },
+  'ps3:tonto': () => { rosto.emocao('tonto', 3000); voz.diz('Ai, que tontura!'); },
+  'ps3:conectou': () => { rosto.emocao('feliz', 2500); voz.diz('Controle conectado!', { forca: true }); },
+  'ps3:saiu': () => voz.diz('O controle desconectou.', { forca: true }),
+  'ps3:bravo': () => { rosto.emocao('bravo', 3000); voz.diz('Ei! Para de me sacudir!'); },
   'ps3:segue': () => executa('self.tanque.seguir', { alvo: 'eu' }),
   'ps3:jokenpo': () => voz.comenta('Vamos jogar pedra, papel e tesoura: conte "pedra, papel, tesoura!" e diga o que você escolheu.'),
 };
@@ -58,4 +60,4 @@ aoEvento('voltar', () => menu.volta());
 ligaCamera();
 voz.liga();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (voz.estado === 'desligado') voz.liga(); } });
-window.amiguinho = { voz, tanque, acoes, memoria, cfg, visao, injeta };   // para testes e depuracao
+window.amiguinho = { voz, tanque, acoes, memoria, cfg, visao, injeta, tique };   // para testes e depuracao

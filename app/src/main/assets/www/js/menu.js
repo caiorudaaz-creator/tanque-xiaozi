@@ -11,6 +11,7 @@ import { mapa, desenha as desenhaMapa } from './mapa.js';
 import { musica } from './musica.js';
 import { tuya } from './tuya.js';
 import * as calibracao from './calibracao.js';
+import { tique } from './tiques.js';
 
 const $ = id => document.getElementById(id);
 const h = (tag, props = {}, ...filhos) => { const e = Object.assign(document.createElement(tag), props); for (const f of filhos) if (f != null) e.append(f); return e; };
@@ -31,8 +32,18 @@ let aba = 'agora', fechaPainel = null, timers = [];
 const limpaTimers = () => { timers.forEach(clearInterval); timers = []; };
 const repete = (fn, ms) => { fn(); timers.push(setInterval(fn, ms)); };
 
-export function abre() { $('menu').classList.remove('oculto'); mostraAba(aba); }
-export function fecha() { limpaTimers(); calibracao.cancela(); $('menu').classList.add('oculto'); }
+let tEstado = 0;
+const NOMES_VOZ = { desligado: 'desconectado', conectando: 'conectando…', ativar: 'precisa ativar', ouvindo: 'ouvindo', pensando: 'pensando…', falando: 'falando', pausa: 'em pausa' };
+function estadoTopo() {
+  const e = tanque.e, ok = (sim, t) => h('span', { className: sim ? 'ok' : 'erro', textContent: t });
+  $('estadoMenu').replaceChildren(
+    ok(tanque.online, tanque.online ? 'Tanque ✓' + (e.bat > 0 ? ' · ' + e.bat + '%' : '') : 'Tanque desconectado'),
+    ok(voz.conectado(), 'XiaoZhi: ' + (NOMES_VOZ[voz.estado] || voz.estado)),
+    ok(tanque.online && e.imu, tanque.online && e.imu ? 'Giroscópio ✓' : 'Giroscópio desligado'),
+    ok(true, 'v' + VERSAO));
+}
+export function abre() { $('menu').classList.remove('oculto'); mostraAba(aba); estadoTopo(); clearInterval(tEstado); tEstado = setInterval(estadoTopo, 1000); }
+export function fecha() { clearInterval(tEstado); limpaTimers(); calibracao.cancela(); $('menu').classList.add('oculto'); }
 export const aberto = () => !$('menu').classList.contains('oculto');
 /** botao voltar do Android */
 export function volta() { if (!aberto()) return; if (fechaPainel) mostraAba(aba); else fecha(); }
@@ -119,7 +130,28 @@ function painelMusica(p) {
     grupo('Controles', linha(bt('⏮', () => musica.controla('anterior')), bt('⏸', () => musica.controla('pausa')), bt('▶', () => musica.controla('continua')), bt('⏭', () => musica.controla('proxima')),
       bt('🔉', () => musica.controla('menos')), bt('🔊', () => musica.controla('mais')))),
     grupo('Dança', linha(h('span', { textContent: 'O tanque dança no ritmo da música que está tocando.' }),
-      bt('Dançar', () => { musica.danca(true); fecha(); }, 'forte'), bt('Parar', () => musica.danca(false)))));
+      bt('Dançar', () => { musica.danca(true); fecha(); }, 'forte'), bt('Parar', () => musica.danca(false)))),
+    grupo('Tocar sem sair do rosto', h('small', { textContent: musica.porTras() ? 'Liberado ✓: com o Spotify aberto em segundo plano, ele toca por trás.' : 'Libere o "acesso às notificações" para o Amiguinho; assim, com o Spotify aberto em segundo plano, ele toca sem mostrar a tela do Spotify.' }),
+      bt('Liberar acesso', () => musica.pedePorTras())),
+    painelBluetooth());
+}
+function painelBluetooth() {
+  const g = grupo('Caixa de som Bluetooth'), lista = h('div', {});
+  const atualiza = () => {
+    let l; try { l = JSON.parse(agora('btLista') || '{}'); } catch (e) { l = {}; }
+    if (!l.pode) { lista.replaceChildren(h('small', { textContent: 'Toque em Conectar uma vez para dar a permissão de dispositivos próximos.' })); return; }
+    if (!l.ligado) { lista.replaceChildren(h('small', { textContent: 'O Bluetooth do celular está desligado.' })); return; }
+    const apelidoDe = n => Object.keys(cfg.btApelidos).find(k => cfg.btApelidos[k] === n) || '';
+    lista.replaceChildren(h('small', { textContent: 'Diga "conecta o som da sala". O apelido é o que você vai falar.' }), ...(l.pareados || []).map(d => {
+      const ap = h('input', { type: 'text', value: apelidoDe(d.nome), placeholder: 'apelido (ex.: sala)' });
+      ap.onchange = () => { for (const k of Object.keys(cfg.btApelidos)) if (cfg.btApelidos[k] === d.nome) delete cfg.btApelidos[k]; if (ap.value.trim()) cfg.btApelidos[ap.value.trim()] = d.nome; salvaCfg(); };
+      return h('div', { className: 'item' }, h('span', { textContent: d.nome + (d.conectado ? ' ✓' : '') }), ap, bt('Conectar', () => { aviso.textContent = musica.bluetooth(d.nome); atualiza(); }));
+    }));
+  };
+  const aviso = h('small', {});
+  g.append(lista, aviso, linha(bt('Parear novo (configurações)', () => agora('btTela'))));
+  atualiza();
+  return g;
 }
 
 function painelCasa(p) {
@@ -148,10 +180,28 @@ function painelAmiguinho(p) {
   repete(() => { st.textContent = voz.estado + (voz.erro ? ' — ' + voz.erro : ''); }, 500);
   const ota = h('input', { type: 'text', value: cfg.ota });
   p.append(grupo('Conexão', st, linha(bt('Conectar', () => voz.liga(), 'forte'), bt('Desconectar', () => voz.desliga()))),
-    grupo('Conversa', troca('Continuar ouvindo depois de responder', 'conversaSempre'), troca('Voz tocada pelo Android (mais lisa)', 'vozNativa'), troca('Cancelar eco do microfone', 'eco')),
+    grupo('Conversa', troca('Continuar ouvindo depois de responder', 'conversaSempre'), troca('Voz tocada pelo Android (mais lisa)', 'vozNativa'), troca('Cancelar eco do microfone', 'eco'), troca('Bipe de "pode falar"', 'bipe')),
     grupo('Servidor (avançado)', linha(ota, bt('Salvar', () => { cfg.ota = ota.value.trim(); salvaCfg(); voz.desliga(); voz.liga(); }))),
-    grupo('Identidade', h('small', { textContent: 'ID deste celular: ' + JSON.parse(agora('ids') || '{}').mac }),
-      bt('Gerar ID novo (precisa ativar de novo)', () => { agora('novoId'); agora('guarda', { k: 'conexao', v: '{}' }); localStorage.removeItem('conexao'); location.reload(); }, 'perigo')));
+    grupo('Identidade', ...painelId()));
+}
+function painelId() {
+  const ids = () => JSON.parse(agora('ids') || '{}');
+  const mostra = h('p', { className: 'cal-medida', style: 'white-space:pre-line' }), aviso = h('small', {});
+  const atual = () => { const i = ids(); mostra.textContent = 'ID: ' + i.mac + '\nCliente: ' + i.uuid; };
+  atual();
+  const cola = h('input', { type: 'text', placeholder: 'Colar ID guardado (ID e cliente)' });
+  return [mostra,
+    linha(bt('Copiar ID', () => { const i = ids(); agora('copia', { texto: i.mac + ' ' + i.uuid }); aviso.textContent = 'Copiado. Guarde num lugar seguro.'; })),
+    cola,
+    linha(bt('Usar este ID', () => {
+      const [mac, uuid] = cola.value.trim().split(/\s+/);
+      if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(mac || '') || !uuid || uuid.length < 8) { aviso.textContent = 'Cole o ID e o cliente juntos, do jeito que o Copiar ID guardou.'; return; }
+      agora('usaId', { mac: mac.toLowerCase(), uuid: uuid || '' }); agora('guarda', { k: 'conexao', v: '{}' }); localStorage.removeItem('conexao'); location.reload();
+    }), bt('Gerar ID novo', () => {
+      if (aviso.dataset.confirma !== '1') { aviso.dataset.confirma = '1'; aviso.textContent = 'Tem certeza? Vai precisar ativar de novo no xiaozhi.me. Toque de novo para confirmar.'; return; }
+      agora('novoId'); agora('guarda', { k: 'conexao', v: '{}' }); localStorage.removeItem('conexao'); location.reload();
+    }, 'perigo')),
+    aviso];
 }
 
 function painelTuya(p) {
@@ -185,7 +235,8 @@ function painelMemoria(p) {
 }
 
 function painelJeito(p) {
-  p.append(grupo('Sozinho', troca('Faz coisas sozinho quando está à toa', 'vontades'), troca('Comenta o que vê de vez em quando', 'falaSozinho')),
+  p.append(grupo('Sozinho', troca('Faz coisas sozinho quando está à toa', 'vontades'), troca('Comenta o que vê de vez em quando', 'falaSozinho'), troca('Mexidinhas de vez em quando (tiques)', 'tiques'),
+      linha(bt('Ver um tique agora', () => { fecha(); setTimeout(() => tique(), 600); }))),
     grupo('Seguir', deslizante('Distância da pessoa', 'distSeguir', 30, 150, ' cm'), deslizante('Velocidade', 'velSeguir', 30, 100, '%')),
     grupo('Câmera', troca('A imagem vem espelhada (se ele vira para o lado errado ao seguir)', 'camEspelho')));
 }

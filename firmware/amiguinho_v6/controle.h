@@ -5,6 +5,7 @@
 // Botoes: analogico direito anda | esquerdo sobe/desce o rosto | R1/R2 velocidade | L2 para tudo | L1 ouvir
 //         O para | setas esq/dir reprova/aprova | cima dancinha | baixo zigue-zague | L3 gira 360 | R3 rosto no meio
 //         START passeia sozinho | X fala | SELECT jokenpo | quadrado modo bebe | triangulo careta | PS segue voce
+//         girar o analogico sem parar = tonto | vai e volta rapido = bravo | sacudir o controle = assustado
 // Os botoes que sao do app viram eventos em /eventos ("ps3:ouvir", "ps3:parar"...).
 // ============================================================================
 #pragma once
@@ -66,6 +67,22 @@ void aoQuadro(const uint8_t* q, uint32_t agora) {
   if (!con) return;
   // analogicos: so mandam quando estao fora do centro (o app tambem pode dirigir)
   float x = zona(pad.rx), y = -zona(pad.ry), cab = -zona(pad.ly);
+  // reacoes (como na placa v5): girar sem parar > 3 s = tonto; vai e volta 4 vezes em 2 s = bravo
+  static uint32_t giraDesde = 0, pausaAte = 0, ultReacao = 0, trocas[6] = {0}; static uint8_t ti = 0; static int8_t ultSinal = 0;
+  if (fabsf(x) > 0.6f && fabsf(y) < 0.35f) { if (!giraDesde) giraDesde = agora; } else giraDesde = 0;
+  int8_t sn = y > 0.5f ? 1 : y < -0.5f ? -1 : 0;
+  if (sn && sn != ultSinal) { if (ultSinal) { trocas[ti] = agora; ti = (ti + 1) % 6; } ultSinal = sn; }
+  int nTrocas = 0; for (uint32_t t : trocas) if (t && agora - t < 2000) nTrocas++;
+  if (agora - ultReacao > 6000) {
+    bool tonto = giraDesde && agora - giraDesde > 3000, bravo = nTrocas >= 4;
+    if (tonto || bravo) {
+      ultReacao = agora; pausaAte = agora + (tonto ? 2500 : 3000); giraDesde = 0; memset(trocas, 0, sizeof(trocas));
+      movPara(tonto ? "tonto" : "bravo");
+      luzEmocao(desenhoAcha(tonto ? "assustado" : "bravo"), 3000); padVibra(tonto ? 60 : 100, 600);
+      evento(tonto ? "ps3:tonto" : "ps3:bravo", tonto ? "girou demais: tonto" : "vai e volta: bravo");
+    }
+  }
+  if ((int32_t)(agora - pausaAte) < 0) x = y = 0;   // tonto/bravo: ignora o analogico um pouquinho
   if (x || y) { movDirige(y, x); pad.usouEm = agora; }
   else if (agora - pad.usouEm < 150 && mov.acao == DIRIGE) movDirige(0, 0);
   if (cab) rostoPara(rostoPos() + cab * 4);

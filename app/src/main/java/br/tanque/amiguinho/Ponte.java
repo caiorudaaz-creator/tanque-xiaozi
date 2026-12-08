@@ -37,6 +37,7 @@ final class Ponte {
     private final MainActivity app;
     private final Redes redes;
     private final Musica musica;
+    private final Bluetooth bt;
     private final Arquivos arquivos;
     private final SharedPreferences prefs;
     private final ExecutorService pool = Executors.newCachedThreadPool();
@@ -50,6 +51,7 @@ final class Ponte {
         this.app = app;
         redes = new Redes(app);
         musica = new Musica(app);
+        bt = new Bluetooth(app);
         arquivos = new Arquivos(app);
         prefs = app.getSharedPreferences("amiguinho", Context.MODE_PRIVATE);
         trazDoAppAntigo(app.getSharedPreferences("tanque", Context.MODE_PRIVATE));
@@ -115,6 +117,9 @@ final class Ponte {
                             .setPrimaryClip(ClipData.newPlainText("Amiguinho", t)));
                     return "ok";
                 }
+                case "btLista": return bt.lista();
+                case "btConecta": return bt.conecta(a.optString("nome"));
+                case "btTela": bt.abreTela(); return "ok";
                 case "versao": return app.versao();
                 default: return "";
             }
@@ -270,6 +275,8 @@ final class Ponte {
             case "tem": return musica.temSpotify() ? "sim" : "nao";
             case "toca": musica.toca(busca); return "ok";
             case "tocando": return musica.tocando() ? "sim" : "nao";
+            case "porTras": return musica.podePorTras() ? "sim" : "nao";
+            case "pedePorTras": musica.pedePorTras(); return "ok";
             case "ritmo": return musica.ouveRitmo(f -> evento("batida", Musica.fmt(f))) ? "ok" : "";
             case "semRitmo": musica.paraRitmo(); return "ok";
             default: musica.controla(acao); return "ok";

@@ -11,6 +11,7 @@ export const mic = {
     const fluxo = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: cfg.eco, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
     if (cfg.eco) agora('altoFalante');
     let ctx; try { ctx = new AudioContext({ sampleRate: 16000 }); } catch (e) { ctx = new AudioContext(); }
+    this.ctx = ctx;
     await ctx.audioWorklet.addModule('js/mic16k.js');
     const no = new AudioWorkletNode(ctx, 'mic16k'), mudo = ctx.createGain();
     mudo.gain.value = 0;
@@ -36,6 +37,16 @@ export const mic = {
 };
 
 // ------------------------------------------------------------------ voz que sai
+/** bipe curtinho de "pode falar" (no mesmo audio do microfone, que ja esta ligado) */
+export function bipe() {
+  const ctx = mic.ctx; if (!ctx) return;
+  try {
+    const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime;
+    o.frequency.setValueAtTime(880, t); o.frequency.linearRampToValueAtTime(1320, t + 0.09);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.18, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.13);
+    o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 0.15);
+  } catch (e) { }
+}
 export const saida = {
   nativa: false, ctx: null, dec: null, ts: 0, prox: 0, fontes: new Set(), pendentes: 0, an: null, buf: null, taxa: 24000,
   inicia(taxa) {
@@ -79,7 +90,12 @@ export const saida = {
     this.fontes.clear(); this.prox = 0; this.pendentes = 0;
     if (this.dec) try { this.dec.reset(); this.dec.configure({ codec: 'opus', sampleRate: this.taxa, numberOfChannels: 1 }); } catch (e) { }
   },
-  estado() {
+  estado() {   // guardado por 80 ms: a ponte sincrona e cara e o rosto/vontades perguntam muito
+    const t = performance.now();
+    if (this._est && t - this._tEst < 80) return this._est;
+    this._tEst = t; return (this._est = this._estado());
+  },
+  _estado() {
     if (this.nativa) { try { return JSON.parse(agora('vozEstado')); } catch (e) { return { tocando: false, nivel: 0 }; } }
     let nivel = 0;
     if (this.an && this.fontes.size) { this.an.getFloatTimeDomainData(this.buf); for (const v of this.buf) nivel = Math.max(nivel, Math.abs(v)); }

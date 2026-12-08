@@ -2,7 +2,12 @@ package br.tanque.amiguinho;
 
 import android.app.Activity;
 import android.app.SearchManager;
+import android.content.ComponentName;
 import android.content.Intent;
+import android.media.session.MediaController;
+import android.media.session.MediaSessionManager;
+import android.os.Bundle;
+import android.provider.Settings;
 import android.media.AudioManager;
 import android.media.audiofx.Visualizer;
 import android.net.Uri;
@@ -15,7 +20,9 @@ import android.view.KeyEvent;
 import java.util.Locale;
 
 /**
- * Spotify sem login: abre a busca e toca (MEDIA_PLAY_FROM_SEARCH); o resto vai por teclas de midia.
+ * Spotify sem login. Com o "acesso as notificacoes" liberado e o Spotify aberto em segundo plano, manda tocar
+ * por tras (sessao de midia do Spotify), sem sair do rosto do robo. Senao abre a busca (MEDIA_PLAY_FROM_SEARCH)
+ * e volta para o rosto assim que a musica comeca. O resto vai por teclas de midia.
  * Tambem ouve o som do celular e avisa cada batida dos graves (para o tanque dancar no ritmo).
  */
 final class Musica {
@@ -40,27 +47,68 @@ final class Musica {
 
     boolean tocando() { return am.isMusicActive(); }
 
+    /** o usuario ja liberou o acesso as notificacoes (para tocar por tras)? */
+    boolean podePorTras() {
+        String l = Settings.Secure.getString(a.getContentResolver(), "enabled_notification_listeners");
+        return l != null && l.contains(a.getPackageName());
+    }
+
+    void pedePorTras() {
+        try { a.startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignorado) { }
+    }
+
+    private MediaController controleSpotify() {
+        if (!podePorTras()) return null;
+        try {
+            MediaSessionManager m = (MediaSessionManager) a.getSystemService(Activity.MEDIA_SESSION_SERVICE);
+            for (MediaController c : m.getActiveSessions(new ComponentName(a, Avisos.class)))
+                if (SPOTIFY.equals(c.getPackageName())) return c;
+        } catch (Exception ignorado) { }
+        return null;
+    }
+
     void toca(String busca) {
         ui.post(() -> {
-            try {
-                Intent i = new Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH);
-                i.setPackage(SPOTIFY);
-                i.putExtra(SearchManager.QUERY, busca);
-                i.putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*");
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                a.startActivity(i);
-            } catch (Exception e) {
+            MediaController c = controleSpotify();
+            if (c != null) {
                 try {
-                    Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("spotify:search:" + Uri.encode(busca)));
-                    i.setPackage(SPOTIFY);
-                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    a.startActivity(i);
-                } catch (Exception ignorado) { return; }
+                    c.getTransportControls().playFromSearch(busca, new Bundle());
+                    final long ate = System.currentTimeMillis() + 4000;
+                    // confere: se o Spotify nao comecou por tras, abre do jeito normal
+                    ui.postDelayed(new Runnable() { public void run() {
+                        if (am.isMusicActive()) return;
+                        if (System.currentTimeMillis() < ate) ui.postDelayed(this, 300); else abreSpotify(busca);
+                    } }, 500);
+                    return;
+                } catch (Exception ignorado) { }
             }
-            // o Spotify abre por cima: volta para o rosto do robo; se nao comecou a tocar, aperta play
-            ui.postDelayed(this::voltaProApp, 2500);
-            ui.postDelayed(() -> { if (!am.isMusicActive()) tecla(KeyEvent.KEYCODE_MEDIA_PLAY); voltaProApp(); }, 5000);
+            abreSpotify(busca);
         });
+    }
+
+    private void abreSpotify(String busca) {
+        try {
+            Intent i = new Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH);
+            i.setPackage(SPOTIFY);
+            i.putExtra(SearchManager.QUERY, busca);
+            i.putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*");
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+            a.startActivity(i);
+        } catch (Exception e) {
+            try {
+                Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("spotify:search:" + Uri.encode(busca)));
+                i.setPackage(SPOTIFY);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+                a.startActivity(i);
+            } catch (Exception ignorado) { return; }
+        }
+        // o Spotify abre por cima: volta para o rosto assim que a musica comecar (ou em 5 s, apertando play)
+        final long ate = System.currentTimeMillis() + 5000;
+        ui.postDelayed(new Runnable() { public void run() {
+            if (am.isMusicActive()) { voltaProApp(); return; }
+            if (System.currentTimeMillis() < ate) { ui.postDelayed(this, 200); return; }
+            tecla(KeyEvent.KEYCODE_MEDIA_PLAY); voltaProApp();
+        } }, 400);
     }
 
     void tecla(int codigo) {
@@ -108,8 +156,9 @@ final class Musica {
     void voltaProApp() {
         try {
             Intent i = new Intent(a, MainActivity.class);
-            i.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_NEW_TASK);
+            i.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
             a.startActivity(i);
+            a.overridePendingTransition(0, 0);
         } catch (Exception ignorado) { }
     }
 

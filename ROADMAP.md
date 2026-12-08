@@ -18,12 +18,27 @@ Pedido do Caior: código novo, coerente, sem sobreposições, nos dois (placa e 
 | Spotify (tocar, controles, dançar no ritmo) e casa Tuya | ✅ | (precisa do celular e da conta de verdade) |
 | Menu em tela cheia: Fazer agora / Configurar | ✅ | fotos do teste |
 
-## 2.1 — na fila
-- Modo bebê, babá eletrônica, vigia da casa, ajudante de lições (tabuada, ler lição).
-- Brincadeiras: estátua, esconde-esconde, pedra/papel/tesoura com placar.
-- Recados e lembretes, rotina da casa (bom dia, hora de dormir).
-- Gestos pela câmera (acenar, apontar).
-- Controle do tanque por outro celular/PC na mesma rede.
+## 2.1 — escolhas do Caior, parte 1 ✅ 08/12/2026 (placa v6.4)
+A lista de 87 itens que o Caior marcou (fica / sai / depois) é a base da versão definitiva.
+- Olhos quadrados do app 1.x, sem boca, cor por emoção, com o brilho do 2.0. Tela só com os olhos e um pontinho do microfone; estado no topo do menu.
+- Mais fluido: tela a ~30 qps com resolução limitada, estado da voz guardado (sem perguntar ao Android a cada quadro), câmera mais leve.
+- Faz primeiro e fala depois: "gira 90 graus" → gira → "Pronto, girei 90 graus para a direita". Vale para a IA (a ferramenta só responde no fim) e para as frases diretas (o app corta o anúncio da IA e fala o pronto).
+- Frases diretas: me segue, segue a bola/isso, vira para a direita/esquerda, meia volta, dá uma volta, pra frente, de ré, mais devagar/rápido, velocidade normal, que cor é essa, liga/desliga aparelho, conecta o som da sala, salve na memória que…, para.
+- Seguir objetos com o rastreador de cores do app 1.x (todo quadro) + detector confirmando; "segue isso" pega o que está no meio. Seguir pessoa estima para que lado ela saiu e procura lá primeiro; "Achei!".
+- 11 tiques esporádicos (1 a 3 min) que sempre voltam para o rumo e a altura do rosto de antes; reprovar faz aparecer menos.
+- Controle PS3 (placa 6.4): girar sem parar = tonto, vai e volta = bravo; fala quando o controle conecta/desconecta.
+- Spotify tocando por trás (com acesso às notificações) e volta rápida ao rosto; caixa de som Bluetooth pela voz com apelidos.
+- Bipe de "pode falar", ID do XiaoZhi para copiar/colar, não obedece a própria voz nem música.
+
+## 2.2 — na fila
+- Babá eletrônica: página no outro celular/PC com câmera ao vivo, marcar o alvo, distância mínima, 10 musiquinhas, botões papai/mamãe/vovó para ensinar a Lívia a falar; todos os comandos também pela página.
+- Placa: batidinha, sacudida, tontura, queda, de lado, cachorrinho. Falas guardadas com a voz do XiaoZhi.
+
+## 2.3 / 2.4 — na fila
+- Estátua, esconde-esconde, pega-pega, pedra/papel/tesoura com placar (X/quadrado/triângulo), 9 dancinhas que aprendem, previsão do tempo, recados, botões e apelidos da Tuya.
+- Modo bebê, mapear sozinho, cômodo pela imagem, controle por outro celular.
+- Depois: gestos, convidar para brincar, rotina de dormir/acordar.
+- Saíram: dança com palmas, vigia, tabuada/ler lição, fotógrafo/diário, giro conferido pela câmera.
 
 ---
 

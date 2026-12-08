@@ -1,6 +1,6 @@
 // MUSICA: Spotify no celular (sem login no app: abre a busca e toca). Com musica tocando, o tanque danca na batida.
 import { agora, aoEvento } from './ponte.js';
-import { log, avisa } from './nucleo.js';
+import { log, avisa, cfg, salvaCfg, simples } from './nucleo.js';
 import * as tq from './tanque.js';
 import { emocao } from './rosto.js';
 
@@ -24,6 +24,24 @@ export const musica = {
     return 'ok';
   },
   get dancando() { return dancando; },
+  porTras: () => agora('spotify', { acao: 'porTras' }) === 'sim',
+  pedePorTras: () => agora('spotify', { acao: 'pedePorTras' }),
+  /** caixa de som Bluetooth pelo nome ou apelido ("sala"); sem nome, a ultima usada */
+  bluetooth(nome) {
+    let l; try { l = JSON.parse(agora('btLista') || '{}'); } catch (e) { l = {}; }
+    if (l.existe === false) return 'este celular não tem Bluetooth';
+    const n = simples(nome || '').replace(/^(o |a |do |da |no |na )+/, '').replace(/^(som|caixa|caixinha)( de som)?( d[aoe])? ?/, '');
+    const apelido = Object.keys(cfg.btApelidos).find(k => simples(k) === n || (n && (n.includes(simples(k)) || simples(k).includes(n))));
+    const alvo = apelido ? cfg.btApelidos[apelido] : n || cfg.btUltima || ((l.pareados || []).length === 1 ? l.pareados[0].nome : '');
+    if (!alvo) return 'qual caixa de som? Pareados: ' + ((l.pareados || []).map(d => d.nome).join(', ') || 'nenhum');
+    const r = agora('btConecta', { nome: alvo });
+    if (r === 'conectado') { cfg.btUltima = alvo; salvaCfg(); return 'conectei ' + (apelido ? 'o som ' + (/^(sala|cozinha|quarto|varanda|escritorio)/.test(simples(apelido)) ? 'da ' : 'de ') + apelido : alvo); }
+    if (r === 'abri') return 'abri a tela do Bluetooth: toque em ' + alvo + ' (este Android não deixa eu conectar sozinho)';
+    if (r === 'sem permissao') return 'preciso da permissão de dispositivos próximos: aceite no aviso e peça de novo';
+    if (r === 'desligado') return 'o Bluetooth está desligado: abri a tela para ligar';
+    if (r === 'nao achei') return 'não achei ' + alvo + ' nos pareados. Pareie uma vez nas configurações do Bluetooth';
+    return 'não consegui conectar';
+  },
 };
 // cada batida forte: um passinho para um lado (alternando), os olhos acompanham
 aoEvento('batida', f => {

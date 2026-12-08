@@ -124,7 +124,8 @@ aoEvento('ws:texto', async t => {
       break;
     case 'llm': if (m.emotion) avisa('voz:emocao', m.emotion); break;
     case 'tts':
-      if (m.state === 'start') { falaTerminou = false; saida.aceita(true); vai('falando'); }
+      if (cortando && !dizendo) { if (m.state === 'stop') cortando = false; else saida.aceita(false); break; }
+      if (m.state === 'start') { falaTerminou = false; dizendo = false; saida.aceita(true); vai('falando'); }
       else if (m.state === 'sentence_start' && m.text) { lembraDito(m.text); avisa('voz:frase', m.text); }
       else if (m.state === 'stop') falaTerminou = true;
       break;
@@ -153,6 +154,14 @@ voz.toque = function () {
   if (voz.estado === 'falando') { manda({ type: 'abort' }); saida.cala(); saida.aceita(false); ouvir(); }
   else if (voz.estado === 'pausa') ouvir();
 };
+/** o app cuidou do pedido sozinho: corta a resposta da IA (ela ia anunciar antes de fazer) */
+let cortando = false, dizendo = false;
+voz.corta = function () {
+  if (!voz.conectado()) return;
+  cortando = true; manda({ type: 'abort' }); saida.cala(); saida.aceita(false);
+  setTimeout(() => { cortando = false; }, 6000);
+  ouvir();
+};
 voz.conectado = () => ['ouvindo', 'pensando', 'falando', 'pausa'].includes(voz.estado);
 voz.falando = () => voz.estado === 'falando' || saida.estado().tocando;
 voz.nivel = () => saida.estado().nivel || 0;
@@ -165,9 +174,21 @@ voz.calada = async function (limiteMs = 15000) {
 
 // ------------------------------------------------------------------ falar por conta propria
 function lembraDito(texto) { recentes.set(simples(texto), Date.now()); }
+/** o microfone ouviu o proprio robo? (frase parecida com algo que ele falou nos ultimos 10 s) */
+voz.ecoDaPropria = function (ouvido) {
+  const o = simples(ouvido).replace(/[^a-z0-9 ]/g, '');
+  if (o.length < 4) return false;
+  for (const [dito, t] of recentes) {
+    if (Date.now() - t > 10000) continue;
+    const d = dito.replace(/[^a-z0-9 ]/g, '');
+    if (d.includes(o) || o.includes(d)) return true;
+  }
+  return false;
+};
 function disseHaPouco(texto, ms) { const t = recentes.get(simples(texto)); return t && Date.now() - t < ms; }
 /** fala exatamente esta frase (com a voz do XiaoZhi; sem conexao, com a voz do celular). Nao repete a mesma frase em 60 s. */
 voz.diz = function (texto, { forca = false } = {}) {
+  dizendo = true; cortando = false;
   if (!texto || (!forca && disseHaPouco(texto, 60000))) return false;
   lembraDito(texto);
   avisa('voz:frase', texto);

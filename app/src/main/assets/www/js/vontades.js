@@ -27,7 +27,6 @@ function falaSozinho(situacao, frase) {
 }
 
 ouve('voz:ouviu', () => { v.ultConversa = Date.now(); v.tedio = 0; });
-ouve('voz:estado', e => { rosto.ouvindo = e === 'ouvindo'; });
 
 // quem chegou
 ouve('visao:reconheceu', nome => {

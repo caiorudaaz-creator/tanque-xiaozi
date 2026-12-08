@@ -1,11 +1,12 @@
 // VISAO: a camera da frente do celular, sempre ligada. Tudo e analisado no proprio celular:
 // rostos (MediaPipe), coisas (MediaPipe, 80 tipos), corpo (MediaPipe Pose, so quando precisa) e quem e quem (face-api).
 // Coordenadas sempre do ponto de vista do robo: x 0 = esquerda dele, 1 = direita; y 0 = em cima.
+import { R } from './rastreio.js';
 import { FaceDetector, ObjectDetector, PoseLandmarker, FilesetResolver } from '../mp/vision_bundle.mjs';
-import { cfg, log, avisa, espera } from './nucleo.js';
+import { cfg, log, avisa, espera, simples } from './nucleo.js';
 import { memoria } from './memoria.js';
 
-export const visao = { ligada: false, cena: { t: 0, rostos: [], objetos: [], pose: null }, querPose: 0 };
+export const visao = { ligada: false, cena: { t: 0, rostos: [], objetos: [], pose: null, alvo: null }, querPose: 0, querCoisa: 0 };
 let video, detRosto, detCoisas, detPose, faceapi = null, quadro = 0, ultReconhece = 0, simuladaAte = 0;
 
 /** cena vinda de fora (testes no tanque virtual): a camera de verdade fica em segundo plano por ms */
@@ -28,6 +29,24 @@ const NOMES = { person: 'pessoa', bicycle: 'bicicleta', car: 'carro', motorcycle
   scissors: 'tesoura', 'teddy bear': 'ursinho', 'hair drier': 'secador', toothbrush: 'escova de dentes' };
 export const nomeDaCoisa = rotulo => NOMES[rotulo] || rotulo;
 export const coisasConhecidas = () => Object.values(NOMES);
+// jeitos de falar que o detector entende (bolinha = bola...)
+const APELIDOS = { bolinha: 'sports ball', 'bola de futebol': 'sports ball', bola: 'sports ball', gatinho: 'cat', gata: 'cat', cao: 'dog', cachorrinho: 'dog', cachorra: 'dog',
+  cadela: 'dog', cadelinha: 'dog', ursinho: 'teddy bear', urso: 'teddy bear', pelucia: 'teddy bear', 'bicho de pelucia': 'teddy bear', telefone: 'cell phone',
+  carrinho: 'car', controle: 'remote', passaro: 'bird', garrafinha: 'bottle', copinho: 'cup', caneca: 'cup', tv: 'tv', televisao: 'tv', computador: 'laptop',
+  vasinho: 'potted plant', plantinha: 'potted plant', livrinho: 'book', mochilinha: 'backpack' };
+/** o rotulo do detector para o que foi dito ("a bolinha" -> sports ball), ou '' se a camera nao conhece */
+export function rotuloDe(texto) {
+  const t = simples(texto).replace(/^(a |o |os |as |minha |meu |aquela |aquele |essa |esse )+/, '').replace(/\s+(azul|vermelh[oa]|verde|amarel[oa]|branc[oa]|pret[oa]|rosa|grande|pequen[oa])$/, '');
+  if (APELIDOS[t]) return APELIDOS[t];
+  for (const k in NOMES) if (simples(NOMES[k]) === t || k === t) return k;
+  for (const k in NOMES) { const n = simples(NOMES[k]); if (t.length > 2 && (n.startsWith(t) || t.startsWith(n))) return k; }
+  return '';
+}
+// alvo travado para seguir: o rastreador de cores acompanha em todo quadro; o detector confirma
+let alvoRotulo = '';
+export function travaAlvo(rotulo) { alvoRotulo = rotulo || ''; R.esquece(); visao.cena.alvo = null; }
+export function travaCentro() { alvoRotulo = ''; if (video && video.readyState >= 2 && Date.now() >= simuladaAte) { R.aprendeCentro(video); return true; } return false; }
+export function soltaAlvo() { alvoRotulo = ''; R.esquece(); visao.cena.alvo = null; }
 
 const espelha = x => cfg.camEspelho ? 1 - x : x;
 
@@ -72,11 +91,11 @@ async function carregaReconhecimento() {
 async function laco() {
   let ultimo = -1;
   while (visao.ligada) {
-    await espera(110);   // ~8 quadros/s: sobra celular para o resto
+    await espera(visao.querPose > 0 ? 110 : 160);   // ~6 quadros/s parado, ~8 seguindo: sobra celular para os olhos e a voz
     if (Date.now() < simuladaAte) continue;
     if (video.readyState < 2 || video.currentTime === ultimo) continue;
     ultimo = video.currentTime;
-    const t = performance.now(), W = video.videoWidth, H = video.videoHeight, c = visao.cena, novo = { t: Date.now(), rostos: c.rostos, objetos: c.objetos, pose: c.pose };
+    const t = performance.now(), W = video.videoWidth, H = video.videoHeight, c = visao.cena, novo = { t: Date.now(), rostos: c.rostos, objetos: c.objetos, pose: c.pose, alvo: null };
     quadro++;
     try {
       const r = detRosto.detectForVideo(video, t);
@@ -87,16 +106,23 @@ async function laco() {
       // quem e: mantem o nome do rosto que estava quase no mesmo lugar
       for (const f of novo.rostos) { const ant = c.rostos.find(o => Math.abs(o.x - f.x) < 0.1 && Math.abs(o.y - f.y) < 0.1); if (ant) f.nome = ant.nome; }
     } catch (e) { }
-    if (quadro % 3 === 0) {
+    if (visao.querCoisa > 0 || quadro % 6 === 0) {   // coisas: ~1 vez por segundo; seguindo uma coisa, todo quadro
       try {
         const o = detCoisas.detectForVideo(video, t + 0.5);
         novo.objetos = (o.detections || []).map(d => {
           const b = d.boundingBox, cat = d.categories[0];
           return { rotulo: cat.categoryName, nome: nomeDaCoisa(cat.categoryName), score: cat.score, x: espelha((b.originX + b.width / 2) / W), y: (b.originY + b.height / 2) / H, w: b.width / W, h: b.height / H };
         });
+        if (visao.querCoisa > 0 && alvoRotulo) {   // confirma o alvo (ou trava nele na primeira vez que aparece)
+          const cx = o2 => espelha(o2.x);   // volta para a imagem crua (espelhar duas vezes desfaz)
+          const caixas = novo.objetos.filter(o2 => o2.rotulo === alvoRotulo).map(o2 => ({ cx: cx(o2), cy: o2.y, w: o2.w, h: o2.h }));
+          if (caixas.length && !R.ativo) { const m = caixas.sort((a, b) => b.w - a.w)[0]; R.aprende(video, m.cx, m.cy, m.w, m.h, alvoRotulo); }
+          else if (caixas.length) R.confirma(caixas);
+        }
       } catch (e) { }
     }
-    if (detPose && (visao.querPose > 0 || quadro % 8 === 0)) {
+    if (R.ativo) { R.passo(video); if (R.ok) novo.alvo = { x: espelha(R.x), y: R.y, w: R.w, h: R.h }; }
+    if (detPose && (visao.querPose > 0 ? quadro % 2 === 0 : quadro % 30 === 0)) {   // corpo: so quando precisa
       try {
         const p = detPose.detectForVideo(video, t + 1);
         const l = p.landmarks && p.landmarks[0];
@@ -105,7 +131,7 @@ async function laco() {
     }
     visao.cena = novo;
     avisa('visao:cena', novo);
-    if (faceapi && novo.rostos.length && Date.now() - ultReconhece > 1500) { ultReconhece = Date.now(); reconhece(novo.rostos[0]); }
+    if (faceapi && novo.rostos.length && Date.now() - ultReconhece > (novo.rostos[0].nome ? 10000 : 3000)) { ultReconhece = Date.now(); reconhece(novo.rostos[0]); }
   }
 }
 
@@ -165,6 +191,36 @@ export function foto(largura = 640, qualidade = 0.8) {
   c.width = largura; c.height = Math.round(video.videoHeight * k);
   c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
   return c.toDataURL('image/jpeg', qualidade).split(',')[1];
+}
+/** cor do que esta no meio da camera, em portugues */
+export function corDoMeio() {
+  let r, g, b;
+  if (Date.now() < simuladaAte && visao.cena.cor) [r, g, b] = visao.cena.cor;   // tanque virtual
+  else {
+    if (!visao.ligada || !video || video.readyState < 2) return '';
+    const c = document.createElement('canvas'); c.width = c.height = 24;
+    const W = video.videoWidth, H = video.videoHeight, l = Math.min(W, H) * 0.2;
+    const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(video, (W - l) / 2, (H - l) / 2, l, l, 0, 0, 24, 24);
+    const d = x.getImageData(0, 0, 24, 24).data; r = g = b = 0;
+    for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+    const n = d.length / 4; r /= n; g /= n; b /= n;
+  }
+  return nomeDaCor(r, g, b);
+}
+export function nomeDaCor(r, g, b) {
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), v = mx / 255, s = mx ? (mx - mn) / mx : 0;
+  if (v < 0.18) return 'preto';
+  if (s < 0.18) return v > 0.8 ? 'branco' : 'cinza';
+  let hh = mx === r ? ((g - b) / (mx - mn)) % 6 : mx === g ? (b - r) / (mx - mn) + 2 : (r - g) / (mx - mn) + 4;
+  hh = (hh * 60 + 360) % 360;
+  if (hh < 15 || hh >= 340) return v < 0.5 && s < 0.7 ? 'marrom' : s < 0.45 ? 'rosa' : 'vermelho';
+  if (hh < 40) return v < 0.55 ? 'marrom' : 'laranja';
+  if (hh < 68) return 'amarelo';
+  if (hh < 165) return 'verde';
+  if (hh < 200) return 'azul-claro';
+  if (hh < 255) return 'azul';
+  if (hh < 290) return 'roxo';
+  return 'rosa';
 }
 export function descreve() {
   const c = visao.cena, partes = [];

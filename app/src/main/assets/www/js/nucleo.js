@@ -1,7 +1,7 @@
 // NUCLEO: o que todos os modulos usam. Avisos entre modulos, ajustes do app, registro, guardar no celular.
 import { agora } from './ponte.js';
 
-export const VERSAO = '2.0.1';
+export const VERSAO = '2.1.0';
 export const espera = ms => new Promise(r => setTimeout(r, ms));
 export const limita = (v, a, b) => Math.min(b, Math.max(a, v));
 export const sorteia = l => l[Math.floor(Math.random() * l.length)];
@@ -46,15 +46,19 @@ export function guardado(chave, padrao) {
 
 // ------------------------------------------------------------------ ajustes do app
 const PADRAO = {
+  btApelidos: {},           // caixas de som Bluetooth: apelido -> nome do aparelho ("sala" -> "JBL Flip 5")
+  btUltima: '',             // ultima caixa conectada ("conecta o bluetooth" sem nome)
   tanque: '',               // endereco da placa ('' = procurar sozinho)
   ota: 'https://api.tenclass.net/xiaozhi/ota/',
   conversaSempre: true,     // ouve de novo depois de cada resposta
   vozNativa: true,          // voz tocada pelo Android (mais lisa)
+  bipe: true,               // bipe de "pode falar"
   eco: true,                // cancelamento de eco do microfone
   camEspelho: false,        // a imagem da camera vem espelhada?
   velSeguir: 55,            // % da velocidade ao seguir
   distSeguir: 60,           // cm que fica longe da pessoa
-  vontades: true,           // faz coisas sozinho quando esta a toa
+  vontades: true,
+  tiques: true,             // mexidinhas involuntarias de vez em quando (sempre volta para onde olhava)           // faz coisas sozinho quando esta a toa
   falaSozinho: true,        // comenta o que ve sem ninguem pedir (de vez em quando)
   volume: 80,
 };

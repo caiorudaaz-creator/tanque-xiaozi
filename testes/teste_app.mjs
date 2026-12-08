@@ -155,27 +155,39 @@ T('calibração completa (6 partes)', (aj.calibrado & 63) === 63, aj.calibrado);
 await pag.click('button:text-is("Fechar")'); await pag.click('#voltaMenu');
 T('menu fecha com voltar', !(await pag.isVisible('#menu')));
 
-// 3) fala antes de agir: gira so depois da fala acabar
+// 3) faz primeiro, fala depois: a ferramenta so responde quando o giro acabou, com o "pronto"
 await S('/sim/poe?x=200&y=150&h=0'); await espera(400);
 let h0 = (await S('/sim/estado')).h;
-manda({ type: 'stt', text: 'gira para a direita' }); await espera(200);
+manda({ type: 'stt', text: 'gira 90 graus' }); await espera(200);
 const r1 = await mcp('tools/call', { name: 'self.tanque.girar', arguments: { graus: 90 } });
-manda({ type: 'tts', state: 'start' }); manda({ type: 'tts', state: 'sentence_start', text: 'Lá vou eu!' });
-await espera(1500);
-const durante = Math.abs(dif((await S('/sim/estado')).h, h0));
-manda({ type: 'tts', state: 'stop' });
-await esperaParar();
-const girou = dif((await S('/sim/estado')).h, h0);
-T('ferramenta responde na hora (sem esperar o giro)', /combinado/.test(r1.result.content[0].text), r1.result.content[0].text.slice(0, 50));
-T('não se mexe enquanto fala', durante < 3, durante.toFixed(1) + '°');
-T('depois da fala gira 90° (giroscópio)', Math.abs(girou - 90) < 5, girou.toFixed(1) + '°');
+const naResposta = dif((await S('/sim/estado')).h, h0);
+T('IA: só responde depois de girar', Math.abs(naResposta - 90) < 6, naResposta.toFixed(1) + '°');
+T('IA: resposta é o "pronto"', /Pronto, girei 90 graus para a direita/.test(r1.result.content[0].text), r1.result.content[0].text.slice(0, 70));
+manda({ type: 'tts', state: 'start' }); manda({ type: 'tts', state: 'sentence_start', text: 'Pronto, girei 90 graus!' }); await espera(600); manda({ type: 'tts', state: 'stop' }); await espera(800);
+// frase direta: corta a IA, gira e o proprio app fala o "pronto" no fim
+await S('/sim/poe?x=200&y=150&h=0'); await espera(400);
+h0 = (await S('/sim/estado')).h;
+let antesD = xz.recebidos.length;
+manda({ type: 'stt', text: 'Vira para a esquerda' }); await espera(300);
+manda({ type: 'tts', state: 'start' }); manda({ type: 'tts', state: 'sentence_start', text: 'Vou virar para a esquerda!' });
+await esperaParar(); manda({ type: 'tts', state: 'stop' }); await espera(600);
+const novosD = xz.recebidos.slice(antesD);
+const girouD = dif((await S('/sim/estado')).h, h0);
+T('frase direta: corta o anúncio da IA', novosD.some(o => o.type === 'abort'), novosD.map(o => o.type).join(','));
+T('frase direta: gira 90° para a esquerda', Math.abs(girouD + 90) < 6, girouD.toFixed(1) + '°');
+const prontoD = novosD.filter(o => o.type === 'listen' && o.state === 'detect').map(o => o.text).join(' | ');
+T('frase direta: fala "pronto" depois de girar', /Pronto, girei 90 graus para a esquerda/.test(prontoD), prontoD.slice(0, 120));
+manda({ type: 'tts', state: 'start' }); manda({ type: 'tts', state: 'stop' }); await espera(500);
 
 // 4) "para!" direto (sem esperar a IA)
-await conversa('anda para frente', [['self.tanque.andar', { cm: 150 }]], 'Indo!', 400);
-await espera(900);
+manda({ type: 'stt', text: 'anda para frente um metro e meio' }); await espera(200);
+const andarR = mcp('tools/call', { name: 'self.tanque.andar', arguments: { cm: 150 } });   // responde so no fim
+await espera(1100);
 const andando = (await S('/estado')).mov;
 manda({ type: 'stt', text: 'Para!' }); await espera(500);
 T('"para!" para na hora', andando === 'anda' && (await S('/estado')).mov === 'parado', andando);
+const andarTxt = (await andarR).result.content[0].text;
+T('andar cancelado não diz "pronto"', !/Pronto/.test(andarTxt), andarTxt.slice(0, 60));
 
 // 5) mapa: marca a arvore, vai embora, "cade a arvore?" e ele volta la
 await S('/sim/poe?x=120&y=60&h=0'); await espera(300);
@@ -240,6 +252,19 @@ pessoa = { x: 150, y: 220 }; await S('/sim/pessoa?x=150&y=220');
 await espera(12000);
 s7 = await S('/sim/estado'); d7 = Math.hypot(pessoa.x - s7.x, pessoa.y - s7.y) - 15; a7 = dif(Math.atan2(pessoa.x - s7.x, pessoa.y - s7.y) * 180 / Math.PI, s7.h);
 T('seguir: a pessoa mudou de lugar e ele foi atrás', Math.abs(a7) < 20 && d7 < 95, `${a7.toFixed(0)}°, ${d7.toFixed(0)} cm`);
+// sai do campo de visao pela direita, andando: ele deve procurar primeiro para a direita
+{
+  const s0 = await S('/sim/estado'), r = s0.h * Math.PI / 180;
+  const pos = ang => { const a = (s0.h + ang) * Math.PI / 180; return { x: s0.x + Math.sin(a) * 90, y: s0.y + Math.cos(a) * 90 }; };
+  for (const ang of [5, 15, 25]) { pessoa = pos(ang); await S(`/sim/pessoa?x=${pessoa.x}&y=${pessoa.y}`); await espera(160); }
+  pessoa = pos(100); await S(`/sim/pessoa?x=${pessoa.x}&y=${pessoa.y}`);
+  await espera(2600);
+  const s1 = await S('/sim/estado'), virou = dif(s1.h, s0.h);
+  T('seguir: perdeu pela direita e procurou à direita', virou > 20, virou.toFixed(0) + '°');
+  await espera(6000);
+  const s2 = await S('/sim/estado'), a2 = dif(Math.atan2(pessoa.x - s2.x, pessoa.y - s2.y) * 180 / Math.PI, s2.h);
+  T('seguir: achou de novo', Math.abs(a2) < 25, a2.toFixed(0) + '°');
+}
 await foto('5_seguindo');
 manda({ type: 'stt', text: 'chega' }); await espera(500);
 T('seguir: para com "chega"', !(await A(() => amiguinho.acoes.atividade.nome)) && (await S('/estado')).mov === 'parado');
@@ -268,6 +293,17 @@ const antes = xz.recebidos.length;
 await S('/sim/levanta?v=1'); await espera(2500); await S('/sim/levanta?v=0'); await espera(2000);
 const falas = xz.recebidos.slice(antes).filter(o => o.type === 'listen' && o.state === 'detect').map(o => o.text);
 T('pegar no colo: ele fala', falas.some(t => /voando|chão/.test(t)), falas.join(' | ').slice(0, 120));
+// tique: mexe e volta para o mesmo rumo
+{
+  await S('/sim/poe?x=200&y=150&h=30'); await espera(800);
+  const h1 = (await S('/estado')).rumo;
+  for (const nome of ['olhadinhaEsquerda', 'naoNao', 'espiaDeLado']) await A(n => amiguinho.tique(n), nome);
+  await espera(600);
+  const h2 = (await S('/estado')).rumo;
+  T('tiques voltam para o rumo de antes', Math.abs(dif(h2, h1)) < 5, (h2 - h1).toFixed(1) + '°');
+}
+manda({ type: 'stt', text: 'Salve na memória que a Lívia gosta de girafas' }); await espera(800);
+T('"salve na memória" guarda direto', (await A(() => amiguinho.memoria.busca('girafas').join(' '))).includes('girafas'), 'girafas');
 const n1 = await A(() => { amiguinho.voz.diz('Teste de repetição'); amiguinho.voz.diz('Teste de repetição'); return 0; });
 await espera(300);
 const reps = xz.recebidos.filter(o => o.type === 'listen' && o.state === 'detect' && /Teste de repetição/.test(o.text)).length;

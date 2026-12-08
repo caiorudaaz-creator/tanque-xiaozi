@@ -129,8 +129,8 @@ async function eEspera(caminho, limite, cancelado) {
   await para();
   return 'demorou';
 }
-export const gira = (graus, cancelado) => eEspera('/gira?graus=' + Math.round(graus), 15000, cancelado);
-export const anda = (vel, ms, cancelado) => eEspera('/anda?' + q({ vel: Math.round(vel), ms: Math.round(ms) }), ms + 3000, cancelado);
+export const gira = (graus, cancelado) => (avisa('tanque:curva', { x: Math.sign(graus), y: 0 }), eEspera('/gira?graus=' + Math.round(graus), 15000, cancelado));
+export const anda = (vel, ms, cancelado) => (vel < 0 && avisa('tanque:curva', { x: 0, y: 0.8 }), eEspera('/anda?' + q({ vel: Math.round(vel), ms: Math.round(ms) }), ms + 3000, cancelado));
 export const manobra = (nome, cancelado) => eEspera('/manobra?nome=' + encodeURIComponent(nome), 20000, cancelado);
 export const explora = () => get('/explora');
 

@@ -3,13 +3,12 @@
 html, body { margin: 0; height: 100%; background: var(--fundo); color: var(--texto); font: 16px/1.35 system-ui, sans-serif; overflow: hidden; user-select: none; }
 #olhos { position: fixed; inset: 0; width: 100%; height: 100%; }
 .oculto { display: none !important; }
-#topo { position: fixed; top: 10px; left: 12px; right: 12px; display: flex; gap: 8px; align-items: center; z-index: 5; }
-.chip { font-size: 13px; padding: 4px 10px; border-radius: 999px; background: rgba(255,255,255,.07); color: var(--leve); }
-.chip.ok { color: var(--verde); } .chip.erro { color: var(--verm); } .chip.atencao { color: var(--amarelo); }
-#abreMenu { margin-left: auto; width: 48px; height: 48px; border-radius: 14px; border: 0; background: rgba(255,255,255,.08); color: var(--texto); font-size: 24px; }
-#legenda { position: fixed; left: 0; right: 0; bottom: 14px; text-align: center; pointer-events: none; z-index: 4; padding: 0 12%; }
-#ouvi { color: var(--leve); font-size: 15px; min-height: 1.2em; }
-#disse { color: var(--texto); font-size: 20px; min-height: 1.3em; text-shadow: 0 2px 8px #000; }
+#abreMenu { position: fixed; top: 10px; right: 12px; z-index: 5; width: 44px; height: 44px; border-radius: 14px; border: 0; background: rgba(255,255,255,.05); color: rgba(232,238,248,.45); font-size: 22px; }
+#mic { position: fixed; left: 50%; bottom: 14px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: #334; z-index: 4; pointer-events: none; transition: background .25s, box-shadow .25s; }
+#mic.ouvindo { background: #34D399; box-shadow: 0 0 10px #34D399; }
+#mic.falando { background: #38BDF8; box-shadow: 0 0 10px #38BDF8; }
+#mic.pensando { background: #FBBF24; box-shadow: 0 0 8px #FBBF24; }
+#mic.pausa { background: #556; } #mic.atencao { background: #FBBF24; } #mic.erro { background: #F87171; }
 #parar { position: fixed; right: 16px; bottom: 16px; z-index: 6; padding: 16px 26px; border: 0; border-radius: 18px; background: var(--verm); color: #fff; font-weight: 800; font-size: 18px; box-shadow: 0 6px 20px rgba(255,80,80,.35); }
 #ativacao { position: fixed; inset: 0; background: rgba(0,0,0,.75); display: flex; align-items: center; justify-content: center; z-index: 20; }
 #codigo { font-size: 54px; letter-spacing: 8px; font-weight: 800; color: var(--azul); text-align: center; margin: 12px 0; }
@@ -55,3 +54,6 @@ canvas.mapa { width: 100%; height: 320px; border-radius: 14px; }
 .cal-linha { display: flex; gap: 10px; align-items: center; } .cal-linha b { width: 110px; font-weight: 500; }
 .joy { width: 220px; height: 220px; border-radius: 50%; background: radial-gradient(circle, #1a2335 60%, #0f1626); position: relative; touch-action: none; margin: 0 auto; }
 .joy i { position: absolute; width: 80px; height: 80px; border-radius: 50%; background: var(--azul); left: 70px; top: 70px; opacity: .85; }
+
+#estadoMenu { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 0 18px 8px; font-size: 13px; color: var(--leve); }
+#estadoMenu .ok { color: var(--verde); } #estadoMenu .erro { color: var(--verm); }

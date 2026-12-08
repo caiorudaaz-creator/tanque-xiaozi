@@ -57,6 +57,11 @@ export const tuya = {
     const n = simples(nome);
     return aparelhos.find(d => simples(d.nome) === n) || aparelhos.find(d => simples(d.nome).includes(n) || n.includes(simples(d.nome)));
   },
+  /** acha na lista ja carregada (sem rede), para as frases diretas */
+  achaJa(nome) {
+    const n = simples(nome);
+    return aparelhos.find(d => simples(d.nome) === n) || aparelhos.find(d => n.length > 3 && (simples(d.nome).includes(n) || n.includes(simples(d.nome))));
+  },
   async liga(nome, ligar) {
     const d = await this.acha(nome);
     if (!d) return 'não achei "' + nome + '". Tenho: ' + aparelhos.map(a => a.nome).join(', ');
