@@ -31,15 +31,15 @@ void erro(const char* msg) { server.sendHeader("Access-Control-Allow-Origin", "*
 float argF(const char* k, float padrao) { return server.hasArg(k) ? server.arg(k).toFloat() : padrao; }
 
 String estadoJson() {
-  char b[640];
+  char b[720];
   snprintf(b, sizeof(b),
     "{\"v\":\"" VERSAO_PLACA "\",\"t\":%lu,\"mov\":\"%s\",\"movSeq\":%lu,\"movFim\":\"%s\",\"d\":%.0f,\"dok\":%d,\"dcru\":%.1f,\"lim\":%.2f,"
     "\"imu\":%d,\"imuAchado\":%d,\"rumo\":%.1f,\"taxa\":%.1f,\"incl\":%.0f,\"pego\":%d,\"quieto\":%d,"
-    "\"rosto\":%.0f,\"vel\":%d,\"bat\":%d,\"batV\":%.1f,\"ps3\":%d,\"cam\":%d,\"ev\":%lu,\"cal\":%d,\"calibrado\":%d,\"motE\":%.2f,\"motD\":%.2f}",
+    "\"rosto\":%.0f,\"vel\":%d,\"bat\":%d,\"batV\":%.1f,\"ps3\":%d,\"cam\":%d,\"ev\":%lu,\"cal\":%d,\"calibrado\":%d,\"motE\":%.2f,\"motD\":%.2f,\"x\":%.0f,\"y\":%.0f,\"orumo\":%.1f}",
     (unsigned long)millis(), NOME_ACAO[mov.acao], (unsigned long)mov.seqAcao, mov.motivo, distancia(), sonar.ok ? 1 : 0, sonar.cmCru, mov.limFrente,
     imuUsavel() ? 1 : 0, imu.achado ? 1 : 0, imu.rumo, imu.taxa, imu.inclinacao, imu.pego ? 1 : 0, imu.quieto ? 1 : 0,
     rostoPos(), aj.velPadrao, bat.pct, bat.volts, pad.conectado ? 1 : 0, pad.camVivo ? 1 : 0, (unsigned long)eventoSeq, calAtiva() ? 1 : 0, aj.calibrado,
-    motPedidoE, motPedidoD);
+    motPedidoE, motPedidoD, odo.x, odo.y, odoRumo());
   return String(b);
 }
 String eventosJson(uint32_t desde) {
@@ -48,6 +48,7 @@ String eventosJson(uint32_t desde) {
   uint32_t ini = eventoSeq > N_EVENTOS ? eventoSeq - N_EVENTOS + 1 : 1;
   for (uint32_t q = max(ini, desde + 1); q <= eventoSeq; q++) {
     const Evento& e = eventos[q % N_EVENTOS];
+    if (e.seq != q) continue;
     String txt = e.txt; txt.replace("\"", "'");
     if (!primeiro) s += ','; primeiro = false;
     s += String("{\"s\":") + String(e.seq) + ",\"tipo\":\"" + e.tipo + "\",\"txt\":\"" + txt + "\"}";
@@ -92,6 +93,7 @@ void webInicia() {
     else if (server.hasArg("teste")) calInicia(server.arg("teste"), server.arg("lado") != "dir", argF("pct", 0));
     responde(calJson());
   });
+  server.on("/odo/zera", []() { odoZera(); responde(estadoJson()); });
   server.on("/eventos", []() { responde(eventosJson((uint32_t)argF("desde", 0))); });
   server.on("/wifi", []() { redeProcuraAtualiza(); responde(redeJson()); });
   server.on("/wifi/procura", []() { redeProcura(); responde(redeJson()); });

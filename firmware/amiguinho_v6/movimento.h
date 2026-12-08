@@ -21,20 +21,16 @@ struct Passo { TipoPasso tipo; int16_t valor; uint16_t ms; };   // GIRA: graus |
 
 struct Movimento {
   TipoAcao acao = NADA;
-  uint32_t ini = 0, vivoAte = 0, fimAte = 0, seqAcao = 0;
-  // dirige
-  float frente = 0, giro = 0;
-  // gira
-  float alvoRumo = 0, u = 0; int correcoes = 0; bool medido = false; uint32_t assentaAte = 0;
-  // anda / segurar rumo
-  float velAnda = 0; float rumoSegura = 0; bool segurando = false;
+  uint32_t vivoAte = 0, seqAcao = 0;
+  // dirige: frente e giro (-1..1); com giroscopio, o giro vira velocidade de giro medida (uGiro corrige)
+  float frente = 0, giro = 0, uGiro = 0;
+  float rumoSegura = 0; bool segurando = false;
   // passos
   Passo passos[24]; uint8_t nPassos = 0, iPasso = 0; bool passoIniciado = false;
   // explora
-  uint8_t explFase = 0; uint32_t explAte = 0;
+  uint8_t explFase = 0;
   // saida (depois da rampa) e seguranca
   float saiE = 0, saiD = 0; float limFrente = 1; const char* motivo = "";
-  uint32_t ultCmd = 0;
 };
 Movimento mov;
 
@@ -51,7 +47,7 @@ void movTermina(const char* motivo) {
 }
 void movNova(TipoAcao a) {
   if (mov.acao != NADA && mov.acao != a) evento("mov:fim", "%s (substituido)", NOME_ACAO[mov.acao]);
-  mov.acao = a; mov.ini = millis(); mov.seqAcao++; sub.tipo = NADA; mov.segurando = false; mov.motivo = "";
+  mov.acao = a; mov.seqAcao++; sub.tipo = NADA; mov.segurando = false; mov.motivo = "";
 }
 
 // ---------------------------------------------------------------- comandos
@@ -60,7 +56,8 @@ void movDirige(float frente, float giro) {
   if (mov.acao != DIRIGE) movNova(DIRIGE);
   if (fabsf(giro) > 0.05f || fabsf(frente) < 0.05f) mov.segurando = false;
   else if (!mov.segurando && imuUsavel()) { mov.segurando = true; mov.rumoSegura = rumoAtual(); }
-  mov.frente = frente; mov.giro = giro; mov.vivoAte = millis() + 600; mov.ultCmd = millis();
+  if (giro == 0 || sinal(giro) != sinal(mov.giro)) mov.uGiro = 0;
+  mov.frente = frente; mov.giro = giro; mov.vivoAte = millis() + 600;
 }
 // tempo de giro sem giroscopio (pela calibracao; sem ela, um chute de 3 s por volta)
 uint32_t msGiroSemImu(float graus) { float ms360 = aj.ms360 ? aj.ms360 : 3000; return (uint32_t)(fabsf(graus) / 360.0f * ms360); }
@@ -140,6 +137,19 @@ bool rodaSub(uint32_t agora, float dt, float& esq, float& dir) {   // true = ter
   }
 }
 
+// ---------------------------------------------------------------- odometria: onde o tanque acha que esta (cm), rumo 0 = para onde estava ao ligar
+// velocidade estimada pela tabela medida (cm/s a 100%); sem tabela, 40 cm/s. Rumo do giroscopio; sem ele, estimado pelo tempo de 360.
+struct Odometria { float x = 0, y = 0, rumoSemImu = 0; } odo;
+float cmsMaximo() { return (aj.cmsVel[3] > 0 ? aj.cmsVel[3] : 40) * (aj.velMax / 100.0f); }
+float odoRumo() { return imuUsavel() ? imu.rumo : odo.rumoSemImu; }
+void odoAtualiza(float dt) {
+  float v = (mov.saiE + mov.saiD) / 2 * cmsMaximo();
+  if (!imuUsavel()) odo.rumoSemImu += (mov.saiE - mov.saiD) / 2 * 360.0f / ((aj.ms360 ? aj.ms360 : 3000) / 1000.0f) * dt;
+  float r = odoRumo() * 3.14159265f / 180;
+  odo.x += sinf(r) * v * dt; odo.y += cosf(r) * v * dt;
+}
+void odoZera() { odo.x = odo.y = 0; }
+
 // ---------------------------------------------------------------- loop do movimento
 void movAtualiza(uint32_t agora, float dt) {
   float esq = 0, dir = 0;
@@ -149,6 +159,11 @@ void movAtualiza(uint32_t agora, float dt) {
       if (passou(agora, mov.vivoAte)) { movTermina("sem comando"); break; }
       float f = mov.frente * fatorVel(), g = mov.giro * (0.35f + 0.65f * fatorVel());
       if (mov.segurando && imuUsavel()) g = limita(difAngulo(mov.rumoSegura, rumoAtual()) * 0.03f, -0.3f, 0.3f);
+      else if (mov.giro != 0 && imuUsavel()) {           // giro pedido = velocidade de giro (graus/s): vence o atrito de girar parado
+        float alvoTaxa = mov.giro * (40 + 140 * fatorVel());
+        mov.uGiro = limita(mov.uGiro + (alvoTaxa - imu.taxa) * 0.025f * dt, -0.7f, 0.7f);
+        g = limita(g + mov.uGiro, -1, 1);
+      }
       esq = f + g; dir = f - g;
       float m = max(fabsf(esq), fabsf(dir)); if (m > 1) { esq /= m; dir /= m; }
       break;
@@ -196,5 +211,6 @@ void movAtualiza(uint32_t agora, float dt) {
   if (esq == 0 || direto) mov.saiE = esq; else mov.saiE += limita(esq - mov.saiE, -passo, passo);
   if (dir == 0 || direto) mov.saiD = dir; else mov.saiD += limita(dir - mov.saiD, -passo, passo);
   motoresAplica(mov.saiE, mov.saiD, agora);
+  odoAtualiza(dt);
 }
 bool movLigado() { return mov.saiE != 0 || mov.saiD != 0; }

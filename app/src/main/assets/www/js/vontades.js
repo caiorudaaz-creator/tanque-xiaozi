@@ -1,0 +1,97 @@
+// VONTADES: o que o amiguinho faz sozinho quando ninguem pediu nada.
+// Olha para quem esta perto, cumprimenta quem conhece, fica curioso com coisas novas,
+// se entedia e vai passear, reclama quando pegam no colo, fica com sono com a bateria fraca.
+// Nunca atrapalha: nao age durante conversa nem durante uma atividade pedida.
+import { cfg, ouve, limita, sorteia, log } from './nucleo.js';
+import { tanque } from './tanque.js';
+import * as tq from './tanque.js';
+import * as acoes from './acoes.js';
+import { voz } from './voz.js';
+import { visao } from './visao.js';
+import { memoria } from './memoria.js';
+import { emocao, olha, rosto } from './rosto.js';
+import { executa } from './comandos.js';
+import { musica } from './musica.js';
+import { aberto as menuAberto } from './menu.js';
+
+const v = { tedio: 0, ultConversa: Date.now(), ultFalaSozinho: 0, ultPessoa: 0, coisasVistas: new Map(), sonoAvisado: false, rostoPos: 50 };
+export const vontades = v;
+
+// livre: ninguem conversando, nada pedido rodando, menu fechado, sem calibracao, e nao mandaram parar ha pouco
+const livre = () => cfg.vontades && !acoes.ocupado() && !menuAberto() && !tanque.e.cal && voz.estado !== 'falando' && voz.estado !== 'pensando'
+  && Date.now() - v.ultConversa > 45000 && Date.now() - acoes.atividade.parouEm > 20000;
+const podeFalar = (ms = 180000) => cfg.falaSozinho && Date.now() - v.ultFalaSozinho > ms;
+function falaSozinho(situacao, frase) {
+  v.ultFalaSozinho = Date.now();
+  if (!voz.comenta(situacao)) voz.diz(frase);
+}
+
+ouve('voz:ouviu', () => { v.ultConversa = Date.now(); v.tedio = 0; });
+ouve('voz:estado', e => { rosto.ouvindo = e === 'ouvindo'; });
+
+// quem chegou
+ouve('visao:reconheceu', nome => {
+  const antes = memoria.viu(nome);
+  v.ultPessoa = Date.now(); v.tedio = 0;
+  if (!cfg.vontades || acoes.ocupado() || voz.estado === 'falando') return;
+  const sumido = Date.now() - antes;
+  if (antes && sumido < 30 * 60000) return;
+  emocao('feliz', 4000);
+  const fatos = memoria.pessoa(nome).fatos.slice(-3).join('; ');
+  falaSozinho('Você acabou de ver ' + nome + (antes ? ' (não via há ' + Math.round(sumido / 3600000) + ' horas)' : '') + '. Cumprimente pelo nome' + (fatos ? '. Você sabe: ' + fatos : '') + '.', 'Oi, ' + nome + '!');
+});
+
+// o que a camera ve: olhar natural (rosto e olhos acompanham quem esta perto) e curiosidade
+ouve('visao:cena', c => {
+  if (c.rostos.length) { v.ultPessoa = Date.now(); v.tedio = Math.max(0, v.tedio - 1); }
+  if (acoes.ocupado() || musica.dancando) return;
+  const f = c.rostos[0];
+  if (f) {
+    olha((f.x - 0.5) * 2, (f.y - 0.5) * 2, 600);
+    if (!cfg.vontades || menuAberto() || tanque.e.cal) return;
+    if (Math.abs(f.y - 0.5) > 0.12) { v.rostoPos = limita(v.rostoPos - (f.y - 0.5) * 20, 0, 100); tq.rosto(v.rostoPos); }
+    if (Math.abs(f.x - 0.5) > 0.3 && f.w > 0.06 && tanque.e.mov === 'parado' && Date.now() - acoes.atividade.parouEm > 20000) tq.dirige(0, (f.x - 0.5) * 70);   // vira o pescoco para quem esta perto
+    return;
+  }
+  // coisa nova (que nao via ha 10 min): fica curioso
+  for (const o of c.objetos) {
+    if (o.rotulo === 'person' || o.score < 0.6) continue;
+    const ult = v.coisasVistas.get(o.rotulo) || 0;
+    v.coisasVistas.set(o.rotulo, Date.now());
+    if (Date.now() - ult < 600000) continue;
+    olha((o.x - 0.5) * 2, (o.y - 0.5) * 2, 2000);
+    emocao('curioso', 2500, { semLed: true });
+    if (livre() && podeFalar()) falaSozinho('Você está vendo ' + o.nome + ' na sua frente. Comente com curiosidade.', sorteia(['Olha, ' + o.nome + '!', 'Ué, ' + o.nome + '?']));
+    break;
+  }
+});
+
+// colo e chao
+ouve('tanque:evento', ev => {
+  if (ev.tipo === 'imu:pego') { acoes.para('me pegaram'); emocao('assustado', 3000); voz.diz(sorteia(['Opa! Tô voando!', 'Ei, me põe no chão!']), { forca: true }); }
+  if (ev.tipo === 'imu:chao') emocao('feliz', 2000);
+});
+
+// a cada 5 s: tedio, sono
+setInterval(() => {
+  if (!tanque.online) return;
+  const e = tanque.e;
+  if (e.bat > 0 && e.bat < 20 && !v.sonoAvisado) { v.sonoAvisado = true; emocao('sono', 8000); voz.diz('Estou ficando com sono... minha bateria está fraca.'); }
+  if (e.bat > 30) v.sonoAvisado = false;
+  if (!livre()) return;
+  v.tedio += Date.now() - v.ultPessoa > 120000 ? 3 : 1;
+  if (v.tedio < 40) return;
+  v.tedio = 0;
+  const opcoes = ['olhar'];
+  if (e.bat > 30 && e.calibrado & 4) opcoes.push('passear');
+  if (Date.now() - v.ultPessoa > 300000) opcoes.push('procurar');
+  const o = sorteia(opcoes);
+  log('vontade:', o);
+  if (o === 'olhar') acoes.comeca('olhar em volta', async f => {
+    for (const p of [90, 20, 60]) { if (f.cancelado) return; tq.rosto(p); await new Promise(r => setTimeout(r, 900)); }
+    if (!f.cancelado) await tq.gira(sorteia([-60, 60, 120]), () => f.cancelado);
+    tq.rostoMeio();
+  });
+  if (o === 'passear') { if (podeFalar(60000)) voz.diz(sorteia(['Vou dar uma voltinha!', 'Que tédio... vou passear.'])); executa('self.tanque.explorar'); setTimeout(() => acoes.atividade.nome === 'explorar' && acoes.para('fim do passeio'), 40000); }
+  if (o === 'procurar') executa('self.tanque.procurar_pessoa', {});
+}, 5000);

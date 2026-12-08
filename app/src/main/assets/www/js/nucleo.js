@@ -1,0 +1,62 @@
+// NUCLEO: o que todos os modulos usam. Avisos entre modulos, ajustes do app, registro, guardar no celular.
+import { agora } from './ponte.js';
+
+export const VERSAO = '2.0.0';
+export const espera = ms => new Promise(r => setTimeout(r, ms));
+export const limita = (v, a, b) => Math.min(b, Math.max(a, v));
+export const sorteia = l => l[Math.floor(Math.random() * l.length)];
+/** texto sem acento e em minusculas, para comparar o que foi dito */
+export const simples = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+
+// ------------------------------------------------------------------ avisos entre modulos
+const ouvintes = new Map();
+export function ouve(nome, fn) {
+  if (!ouvintes.has(nome)) ouvintes.set(nome, new Set());
+  ouvintes.get(nome).add(fn);
+  return () => ouvintes.get(nome).delete(fn);
+}
+export function avisa(nome, dados) {
+  for (const fn of ouvintes.get(nome) || []) {
+    try { fn(dados); } catch (e) { log('erro em', nome, e && e.message || e); }
+  }
+}
+
+// ------------------------------------------------------------------ registro (aparece em Configurar > Registro)
+export const registro = [];
+export function log(...partes) {
+  const t = new Date().toTimeString().slice(0, 8);
+  const linha = t + ' ' + partes.map(p => typeof p === 'string' ? p : JSON.stringify(p)).join(' ');
+  registro.push(linha);
+  if (registro.length > 400) registro.shift();
+  console.log(linha);
+}
+
+// ------------------------------------------------------------------ guardar no celular (sobrevive a atualizar o app)
+export function guarda(chave, valor) {
+  const t = JSON.stringify(valor);
+  try { localStorage.setItem(chave, t); } catch (e) { }
+  agora('guarda', { k: chave, v: t });
+}
+export function guardado(chave, padrao) {
+  let t = agora('guardado', { k: chave });
+  if (!t) try { t = localStorage.getItem(chave); } catch (e) { }
+  if (!t) return padrao;
+  try { return JSON.parse(t); } catch (e) { return padrao; }
+}
+
+// ------------------------------------------------------------------ ajustes do app
+const PADRAO = {
+  tanque: '',               // endereco da placa ('' = procurar sozinho)
+  ota: 'https://api.tenclass.net/xiaozhi/ota/',
+  conversaSempre: true,     // ouve de novo depois de cada resposta
+  vozNativa: true,          // voz tocada pelo Android (mais lisa)
+  eco: true,                // cancelamento de eco do microfone
+  camEspelho: false,        // a imagem da camera vem espelhada?
+  velSeguir: 55,            // % da velocidade ao seguir
+  distSeguir: 60,           // cm que fica longe da pessoa
+  vontades: true,           // faz coisas sozinho quando esta a toa
+  falaSozinho: true,        // comenta o que ve sem ninguem pedir (de vez em quando)
+  volume: 80,
+};
+export const cfg = Object.assign({}, PADRAO, guardado('ajustes', {}));
+export function salvaCfg() { guarda('ajustes', cfg); avisa('cfg', cfg); }

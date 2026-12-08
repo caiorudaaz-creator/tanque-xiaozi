@@ -30,8 +30,9 @@ Evento eventos[N_EVENTOS];
 uint32_t eventoSeq = 0;
 
 void evento(const char* tipo, const char* fmt, ...) {
-  Evento& e = eventos[eventoSeq % N_EVENTOS];
-  e.seq = ++eventoSeq; e.t = millis();
+  uint32_t seq = ++eventoSeq;
+  Evento& e = eventos[seq % N_EVENTOS];   // o evento de numero s fica sempre na posicao s % N
+  e.seq = seq; e.t = millis();
   strncpy(e.tipo, tipo, sizeof(e.tipo) - 1); e.tipo[sizeof(e.tipo) - 1] = 0;
   va_list a; va_start(a, fmt); vsnprintf(e.txt, sizeof(e.txt), fmt, a); va_end(a);
   Serial.printf("[%lu] %s: %s\n", (unsigned long)e.t, e.tipo, e.txt);

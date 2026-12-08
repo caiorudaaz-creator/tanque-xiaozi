@@ -1,3 +1,34 @@
+# Roadmap do Amiguinho
+
+## 2.0 — escrito do zero (placa v6 + app novo) ✅ 08/12/2026
+Pedido do Caior: código novo, coerente, sem sobreposições, nos dois (placa e app), testado no ambiente virtual.
+
+| Parte | Status | Como foi testado |
+|---|---|---|
+| Placa v6: um controlador de movimento só, giros pelo giroscópio (qualquer posição de montagem), anda reto segurando o rumo, PWM dentro da calibração | ✅ | tanque virtual: giros ±90/180/360 com erro < 2°, reto com desvio < 2 cm |
+| Placa v6: odometria (a placa sabe onde está, em cm) | ✅ | erro 0 cm num caminho de 1 m com curva |
+| Placa v6: segurança (para antes de bater, devagar perto, para quando pegam no colo) | ✅ | tanque virtual |
+| Calibração única em sequência (esteiras, giroscópio, força, rosto, sonar, velocidade, giro), guardada na placa | ✅ | assistente do app achou a esteira ligada ao contrário e mediu tudo |
+| Conversa com o XiaoZhi sempre ligada, ativação por código, fala antes de agir, sem repetir | ✅ | XiaoZhi de mentira: só gira depois da fala acabar |
+| Uma lista só de comandos (IA pelo MCP + frases diretas "para!", "X fica aqui", "cadê X?") | ✅ | 23 ferramentas, 5,6 KB |
+| Seguir pessoa, parte do corpo ou coisa; rosto (servo) centraliza em cima/embaixo, pescoço (esteiras) dos lados | ✅ | pessoa e bola no tanque virtual: vira (< 5°), chega a ~70 cm, rosto sobe/desce |
+| Mapa com coisas e cômodos, "cadê a árvore de Natal?" vai até lá desviando | ✅ | chega a < 30 cm; desvia de uma pessoa no caminho |
+| Memória permanente + cópia em Downloads/Amiguinho | ✅ | continua depois de reiniciar o app |
+| Vontades (olhar natural, cumprimentar, curiosidade, passear, colo, bateria) | ✅ | colo: ele reclama |
+| Spotify (tocar, controles, dançar no ritmo) e casa Tuya | ✅ | (precisa do celular e da conta de verdade) |
+| Menu em tela cheia: Fazer agora / Configurar | ✅ | fotos do teste |
+
+## 2.1 — na fila
+- Modo bebê, babá eletrônica, vigia da casa, ajudante de lições (tabuada, ler lição).
+- Brincadeiras: estátua, esconde-esconde, pedra/papel/tesoura com placar.
+- Recados e lembretes, rotina da casa (bom dia, hora de dormir).
+- Gestos pela câmera (acenar, apontar).
+- Controle do tanque por outro celular/PC na mesma rede.
+
+---
+
+# Histórico (app 1.x)
+
 # Roadmap: Amiguinho mais inteligente e interativo
 
 Aprovado pelo Caior em 07/12/2026. Regra: tudo isso é feito **só no app Android**.

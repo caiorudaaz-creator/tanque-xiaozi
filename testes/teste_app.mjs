@@ -1,0 +1,285 @@
+// Testa o APP no tanque virtual: o app de verdade (assets/www) num Chromium, falando com a placa v6 simulada
+// e com um XiaoZhi de mentira (OTA + ativacao + WebSocket + MCP). Uso: node teste_app.mjs
+// Precisa: firmware/simulador/tanque_virtual compilado (compila.sh), playwright e ws (npm i).
+import { createRequire } from 'module';
+import http from 'http';
+import fs from 'fs';
+import path from 'path';
+import { spawn } from 'child_process';
+import { fileURLToPath } from 'url';
+const require = createRequire(import.meta.url);
+const { chromium } = require(fs.existsSync('/opt/node-tools/node_modules/playwright') ? '/opt/node-tools/node_modules/playwright' : 'playwright');
+const { WebSocketServer } = require('ws');
+
+const AQUI = path.dirname(fileURLToPath(import.meta.url));
+const WWW = path.join(AQUI, '../app/src/main/assets/www');
+const SIM = path.join(AQUI, '../firmware/simulador/tanque_virtual');
+const FOTOS = path.join(AQUI, 'fotos'); fs.mkdirSync(FOTOS, { recursive: true });
+const P_SIM = 8191, P_WWW = 8199, P_XZ = 8197;
+const espera = ms => new Promise(r => setTimeout(r, ms));
+let ok = 0, falhas = 0;
+function T(nome, cond, extra = '') { cond ? ok++ : falhas++; console.log((cond ? 'OK    ' : 'FALHA ') + nome + (extra !== '' ? '  [' + (typeof extra === 'string' ? extra : JSON.stringify(extra)) + ']' : '')); }
+
+// ---------------------------------------------------------------- tanque virtual
+const prefs = '/tmp/prefs_app.dat'; if (fs.existsSync(prefs)) fs.unlinkSync(prefs);
+const sim = spawn(SIM, [], { env: { ...process.env, SIM_PORTA: String(P_SIM), SIM_PREFS: prefs }, stdio: 'ignore' });
+const limpa = () => { try { sim.kill(); } catch (e) { } };
+process.on('exit', limpa); process.on('uncaughtException', e => { console.log(e); limpa(); process.exit(1); }); process.on('unhandledRejection', e => { console.log(e); limpa(); process.exit(1); });
+const S = async c => (await fetch(`http://localhost:${P_SIM}${c}`)).json();
+for (let i = 0; i < 50; i++) { try { await S('/estado'); break; } catch (e) { await espera(100); } }
+await S('/sim/config?invEsq=1');   // a esteira esquerda foi ligada ao contrario: a calibracao tem que achar
+await espera(1500);
+
+// ---------------------------------------------------------------- servidor das paginas
+const TIPOS = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.html': 'text/html', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json' };
+const www = http.createServer((q, r) => {
+  const p = path.join(WWW, decodeURIComponent(q.url.split('?')[0]).replace(/^\/$/, '/index.html'));
+  if (!p.startsWith(WWW) || !fs.existsSync(p)) { r.writeHead(404); return r.end(); }
+  r.writeHead(200, { 'Content-Type': TIPOS[path.extname(p)] || 'application/octet-stream' }); fs.createReadStream(p).pipe(r);
+}).listen(P_WWW);
+
+// ---------------------------------------------------------------- XiaoZhi de mentira
+const xz = { otas: 0, ativacoes: 0, ws: null, recebidos: [], respostas: new Map(), seq: 100 };
+const servXz = http.createServer((q, r) => {
+  let corpo = ''; q.on('data', d => corpo += d);
+  q.on('end', () => {
+    const j = o => { r.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }); r.end(JSON.stringify(o)); };
+    if (q.method === 'OPTIONS') { r.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' }); return r.end(); }
+    if (q.url.endsWith('/activate')) { xz.ativacoes++; if (xz.ativacoes < 2) { r.writeHead(202, { 'Access-Control-Allow-Origin': '*' }); return r.end('{}'); } return j({}); }
+    xz.otas++;
+    if (xz.ativacoes < 2) return j({ activation: { code: '123456', challenge: 'x' } });
+    j({ websocket: { url: `ws://localhost:${P_XZ}/ws`, token: 'segredo' } });
+  });
+}).listen(P_XZ);
+const wss = new WebSocketServer({ server: servXz });
+wss.on('connection', (w, q) => {
+  xz.ws = w; xz.cab = decodeURIComponent((q.url.split('cab=')[1] || ''));
+  w.on('message', (m, bin) => {
+    if (bin) { xz.audio = (xz.audio || 0) + 1; return; }
+    const o = JSON.parse(String(m)); xz.recebidos.push(o);
+    if (o.type === 'hello') {
+      w.send(JSON.stringify({ type: 'hello', transport: 'websocket', session_id: 'sessao1', audio_params: { format: 'opus', sample_rate: 24000, channels: 1, frame_duration: 60 } }));
+      mcp('initialize', { protocolVersion: '2024-11-05', capabilities: { vision: { url: 'http://localhost:1/visao', token: 't' } } });
+    }
+    if (o.type === 'mcp' && xz.respostas.has(o.payload.id)) { xz.respostas.get(o.payload.id)(o.payload); xz.respostas.delete(o.payload.id); }
+  });
+});
+function mcp(method, params) {
+  const id = xz.seq++;
+  return new Promise(res => { xz.respostas.set(id, res); xz.ws.send(JSON.stringify({ type: 'mcp', payload: { jsonrpc: '2.0', id, method, params } })); });
+}
+const manda = o => xz.ws.send(JSON.stringify(Object.assign({ session_id: 'sessao1' }, o)));
+/** a pessoa fala; a IA chama ferramentas e responde falando por falaMs */
+async function conversa(dito, chamadas = [], resposta = 'Tá bom!', falaMs = 1500) {
+  manda({ type: 'stt', text: dito });
+  await espera(300);
+  const res = [];
+  for (const [name, args] of chamadas) res.push(await mcp('tools/call', { name, arguments: args }));
+  manda({ type: 'tts', state: 'start' });
+  manda({ type: 'tts', state: 'sentence_start', text: resposta });
+  await espera(falaMs);
+  manda({ type: 'tts', state: 'stop' });
+  return res;
+}
+const esperaParar = async (max = 25000) => { const t = Date.now(); await espera(400); while (Date.now() - t < max) { if ((await S('/estado')).mov === 'parado') return true; await espera(200); } return false; };
+/** espera uma atividade comecar (ate 6 s) e depois terminar */
+const esperaAtividade = async (max = 40000) => {
+  for (let i = 0; i < 30 && !await A(() => amiguinho.acoes.atividade.nome); i++) await espera(200);
+  const t = Date.now(); while (Date.now() - t < max && await A(() => amiguinho.acoes.atividade.nome)) await espera(300);
+};
+const dif = (a, b) => ((a - b) % 360 + 540) % 360 - 180;
+
+// ---------------------------------------------------------------- o app
+const nav = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
+const ctx = await nav.newContext({ viewport: { width: 900, height: 420 } });
+await ctx.addInitScript(([pSim, pXz]) => {
+  if (!localStorage.getItem('ajustes')) localStorage.setItem('ajustes', JSON.stringify({ tanque: 'localhost:' + pSim, ota: 'http://localhost:' + pXz + '/ota/' }));
+}, [P_SIM, P_XZ]);
+const pag = await ctx.newPage();
+const erros = [];
+pag.on('pageerror', e => erros.push(String(e)));
+pag.on('console', m => { if (process.env.VERBOSO) console.log('   app>', m.text()); });
+await pag.goto(`http://localhost:${P_WWW}/index.html`);
+const A = (fn, arg) => pag.evaluate(fn, arg);
+const foto = nome => pag.screenshot({ path: path.join(FOTOS, nome + '.png') });
+pag.waitForSelector = (orig => async (sel, op) => { try { return await orig(sel, op); } catch (e) { console.log('   (tela agora:', (await pag.textContent('#conteudo')).slice(0, 300), ')', erros); await foto('erro'); throw e; } })(pag.waitForSelector.bind(pag));
+
+// a camera falsa do Chromium nao mostra ninguem; a "camera" do teste e o que ele injeta
+await A(() => amiguinho.injeta({}, 1e9));
+
+// 1) liga, acha a placa, ativa e conecta no XiaoZhi
+let codigoVisto = false;
+for (let i = 0; i < 60; i++) {
+  if (await pag.isVisible('#ativacao') && (await pag.textContent('#codigo')) === '123456') { codigoVisto = true; await foto('1_ativacao'); }
+  if (await A(() => amiguinho.voz.estado) === 'ouvindo') break;
+  await espera(300);
+}
+T('mostra o código de ativação', codigoVisto);
+T('conecta no XiaoZhi depois de ativar', await A(() => amiguinho.voz.estado) === 'ouvindo', await A(() => amiguinho.voz.estado + ' ' + amiguinho.voz.erro));
+T('manda Device-Id, Client-Id e token', /Device-Id/.test(xz.cab) && /Bearer segredo/.test(xz.cab), xz.cab.slice(0, 120));
+T('acha a placa do tanque', await A(() => amiguinho.tanque.online));
+T('manda audio do microfone enquanto ouve', (await espera(2500), (xz.audio || 0) > 3), xz.audio || 0);
+const lista = await mcp('tools/list', {});
+const tam = JSON.stringify(lista.result.tools).length;
+T('lista de ferramentas cabe no limite (8000 bytes)', tam < 8000, tam + ' bytes, ' + lista.result.tools.length + ' ferramentas');
+await foto('2_rosto');
+
+// 2) calibracao pelo assistente do menu (a esteira esquerda esta invertida no tanque virtual)
+await pag.click('#abreMenu'); await pag.click('[data-aba=config]'); await foto('3_configurar');
+await pag.click('.card b:text-is("Calibrar o tanque")');
+await pag.waitForSelector('text=Qual mexeu?');
+for (let volta = 0; volta < 6; volta++) {
+  const lado = (await pag.textContent('#conteudo p')).includes('ESQUERDA') ? 'esq' : 'dir';
+  await espera(350); const s = await S('/sim/estado');
+  const v = Math.abs(s.vE) > Math.abs(s.vD) ? s.vE : s.vD, qual = Math.abs(s.vE) > Math.abs(s.vD) ? 'Esquerda' : 'Direita';
+  await pag.click(`text=${qual}, para ${v > 0 ? 'frente' : 'trás'}`);
+  await espera(400);
+  if (await pag.isVisible('h2:text-is("Giroscópio")')) break;
+}
+await pag.waitForSelector('h2:text-is("Força mínima")', { timeout: 15000 });
+let aj = await S('/ajustes');
+T('calibração: achou a esteira esquerda invertida', aj.invEsq === 1, aj.invEsq);
+await pag.click('button:text-is("Começar")'); await pag.waitForSelector('h2:text-is("Rosto (cabeça)")', { timeout: 30000 });
+aj = await S('/ajustes');
+T('calibração: força mínima das duas esteiras', aj.forcaMinEsq > 25 && aj.forcaMinDir > aj.forcaMinEsq, aj.forcaMinEsq + ' / ' + aj.forcaMinDir);
+await pag.click('button:text-is("Salvar")'); await pag.waitForSelector('h2:text-is("Sensor de distância")');
+await pag.click('button:text-is("Está certo")'); await pag.waitForSelector('h2:text-is("Velocidade")');
+await S('/sim/poe?x=200&y=80&h=0'); await espera(500);
+await pag.click('button:text-is("Começar")'); await pag.waitForSelector('h2:text-is("Giro")', { timeout: 40000 });
+aj = await S('/ajustes');
+T('calibração: tabela de velocidade', aj.cms50 > 0 && aj.cms25 <= aj.cms50 && aj.cms50 < aj.cms75 && aj.cms75 < aj.cms100, [aj.cms25, aj.cms50, aj.cms75, aj.cms100].join(' '));
+await pag.click('button:text-is("Começar")'); await pag.waitForSelector('h2:text-is("Pronto!")', { timeout: 40000 });
+await foto('4_calibrado');
+aj = await S('/ajustes');
+T('calibração completa (6 partes)', (aj.calibrado & 63) === 63, aj.calibrado);
+await pag.click('button:text-is("Fechar")'); await pag.click('#voltaMenu');
+T('menu fecha com voltar', !(await pag.isVisible('#menu')));
+
+// 3) fala antes de agir: gira so depois da fala acabar
+await S('/sim/poe?x=200&y=150&h=0'); await espera(400);
+let h0 = (await S('/sim/estado')).h;
+manda({ type: 'stt', text: 'gira para a direita' }); await espera(200);
+const r1 = await mcp('tools/call', { name: 'self.tanque.girar', arguments: { graus: 90 } });
+manda({ type: 'tts', state: 'start' }); manda({ type: 'tts', state: 'sentence_start', text: 'Lá vou eu!' });
+await espera(1500);
+const durante = Math.abs(dif((await S('/sim/estado')).h, h0));
+manda({ type: 'tts', state: 'stop' });
+await esperaParar();
+const girou = dif((await S('/sim/estado')).h, h0);
+T('ferramenta responde na hora (sem esperar o giro)', /combinado/.test(r1.result.content[0].text), r1.result.content[0].text.slice(0, 50));
+T('não se mexe enquanto fala', durante < 3, durante.toFixed(1) + '°');
+T('depois da fala gira 90° (giroscópio)', Math.abs(girou - 90) < 5, girou.toFixed(1) + '°');
+
+// 4) "para!" direto (sem esperar a IA)
+await conversa('anda para frente', [['self.tanque.andar', { cm: 150 }]], 'Indo!', 400);
+await espera(900);
+const andando = (await S('/estado')).mov;
+manda({ type: 'stt', text: 'Para!' }); await espera(500);
+T('"para!" para na hora', andando === 'anda' && (await S('/estado')).mov === 'parado', andando);
+
+// 5) mapa: marca a arvore, vai embora, "cade a arvore?" e ele volta la
+await S('/sim/poe?x=120&y=60&h=0'); await espera(300);
+await conversa('anda um pouco', [['self.tanque.andar', { cm: 80 }]], 'Ok', 300); await esperaAtividade();
+const sA = await S('/sim/estado');
+const arvore = { x: sA.x + Math.sin(sA.h * Math.PI / 180) * 30, y: sA.y + Math.cos(sA.h * Math.PI / 180) * 30 };
+manda({ type: 'stt', text: 'A árvore de Natal fica aqui' }); await espera(500);
+T('marca a árvore pela frase direta', await A(() => !!amiguinho.memoria.lugar('árvore de natal')));
+await conversa('vai passear', [['self.tanque.girar', { graus: 150 }]], 'Ok', 300); await esperaAtividade();
+await conversa('', [['self.tanque.andar', { cm: 90 }]], 'Ok', 300); await esperaAtividade();
+await conversa('', [['self.tanque.girar', { graus: -70 }]], 'Ok', 300); await esperaAtividade();
+await conversa('', [['self.tanque.andar', { cm: 60 }]], 'Ok', 300); await esperaAtividade();
+const longe = Math.hypot((await S('/sim/estado')).x - arvore.x, (await S('/sim/estado')).y - arvore.y);
+const rIr = await conversa('Cadê a árvore de Natal?', [['self.mapa.ir_ate', { nome: 'árvore de natal' }]], 'Vou lá!', 800);
+await esperaAtividade();
+const sB = await S('/sim/estado'), perto = Math.hypot(sB.x - arvore.x, sB.y - arvore.y);
+T('"cadê a árvore?" vai até ela', perto < 40, `estava a ${longe.toFixed(0)} cm, ficou a ${perto.toFixed(0)} cm`);
+T('ir_ate não chama duas vezes (frase direta + IA)', /já estou/.test(rIr[0].result.content[0].text), rIr[0].result.content[0].text.slice(0, 40));
+
+// 6) com uma pessoa no caminho: desvia
+await S('/sim/poe?x=200&y=60&h=0'); await espera(300);
+await A(() => { const p = amiguinho.tanque.pose, r = p.rumo * Math.PI / 180; amiguinho.memoria.guardaLugar('porta', { x: p.x + Math.sin(r) * 200, y: p.y + Math.cos(r) * 200 }); });   // 2 m na frente
+await S('/sim/pessoa?x=200&y=150');
+const p0 = { ...(await S('/sim/estado')) };
+await conversa('vai até a porta', [['self.mapa.ir_ate', { nome: 'porta' }]], 'Indo', 300);
+await esperaAtividade();
+const sC = await S('/sim/estado'), alvoC = { x: p0.x, y: p0.y + 200 };
+T('desvia de quem está no caminho e chega', Math.hypot(sC.x - alvoC.x, sC.y - alvoC.y) < 45, `ficou a ${Math.hypot(sC.x - alvoC.x, sC.y - alvoC.y).toFixed(0)} cm`);
+await S('/sim/pessoa?x=-1');
+
+// 7) seguir: a "camera" ve a pessoa do tanque virtual (geometria), o tanque vira e chega perto
+let pessoa = { x: 300, y: 120 };
+await S('/sim/poe?x=150&y=100&h=0'); await S('/sim/pessoa?x=' + pessoa.x + '&y=' + pessoa.y);
+let segue = true, modo = 'pessoa';
+const camera = (async () => {
+  while (segue) {
+    const s = await S('/sim/estado'), e = await S('/estado');
+    const dx = pessoa.x - s.x, dy = pessoa.y - s.y, d = Math.hypot(dx, dy) - 15;
+    const ang = dif(Math.atan2(dx, dy) * 180 / Math.PI, s.h);
+    const rostos = [], objetos = [];
+    if (Math.abs(ang) < 32 && d > 10) {
+      // camera a 20 cm do chao; rosto a 100 cm, corpo de 0 a 110 cm. y na imagem pela inclinacao do rosto (servo)
+      const inclina = (e.rosto - 50) / 100 * 60, Y = alt => 0.5 - (Math.atan2(alt - 20, d) * 180 / Math.PI - inclina) / 48;
+      const x = 0.5 + ang / 65, yr = Y(100);
+      if (modo === 'bola') { const yb = Y(15); if (yb > 0 && yb < 1) objetos.push({ rotulo: 'sports ball', nome: 'bola', score: 0.8, x, y: yb, w: Math.min(1, 25 / d), h: 25 / d }); }
+      else if (yr > 0.05 && yr < 0.95) rostos.push({ x, y: yr, w: Math.min(0.9, 12 / d), h: 12 / d, nome: '' });
+      const topo = Math.max(0, Y(110)), base = Math.min(1, Y(0));
+      if (modo === 'pessoa' && base - topo > 0.1) objetos.push({ rotulo: 'person', nome: 'pessoa', score: 0.9, x, y: (topo + base) / 2, w: Math.min(1, 31 / d), h: base - topo });
+    }
+    await A(c => amiguinho.injeta(c, 1e9), { rostos, objetos });
+    await espera(120);
+  }
+})();
+await conversa('me segue', [['self.tanque.seguir', { alvo: 'eu' }]], 'Vou te seguir!', 300);
+await espera(9000);
+let s7 = await S('/sim/estado'), e7 = await S('/estado');
+let d7 = Math.hypot(pessoa.x - s7.x, pessoa.y - s7.y) - 15, a7 = dif(Math.atan2(pessoa.x - s7.x, pessoa.y - s7.y) * 180 / Math.PI, s7.h);
+T('seguir: vira para a pessoa', Math.abs(a7) < 15, a7.toFixed(0) + '°');
+T('seguir: chega na distância certa (60 cm)', Math.abs(d7 - 60) < 25, d7.toFixed(0) + ' cm');
+T('seguir: levanta o rosto para ver a pessoa', e7.rosto > 55, 'rosto ' + e7.rosto);
+pessoa = { x: 150, y: 220 }; await S('/sim/pessoa?x=150&y=220');
+await espera(12000);
+s7 = await S('/sim/estado'); d7 = Math.hypot(pessoa.x - s7.x, pessoa.y - s7.y) - 15; a7 = dif(Math.atan2(pessoa.x - s7.x, pessoa.y - s7.y) * 180 / Math.PI, s7.h);
+T('seguir: a pessoa mudou de lugar e ele foi atrás', Math.abs(a7) < 20 && d7 < 95, `${a7.toFixed(0)}°, ${d7.toFixed(0)} cm`);
+await foto('5_seguindo');
+manda({ type: 'stt', text: 'chega' }); await espera(500);
+T('seguir: para com "chega"', !(await A(() => amiguinho.acoes.atividade.nome)) && (await S('/estado')).mov === 'parado');
+// seguir uma coisa: a bola (no lugar da pessoa, baixinha)
+modo = 'bola'; pessoa = { x: 280, y: 200 }; await S('/sim/pessoa?x=280&y=200'); await espera(300);
+await conversa('segue a bola', [['self.tanque.seguir', { alvo: 'a bola' }]], 'Oba, a bola!', 300);
+await espera(10000);
+s7 = await S('/sim/estado'); e7 = await S('/estado'); d7 = Math.hypot(pessoa.x - s7.x, pessoa.y - s7.y) - 15; a7 = dif(Math.atan2(pessoa.x - s7.x, pessoa.y - s7.y) * 180 / Math.PI, s7.h);
+T('seguir a bola: vira para ela, chega perto e abaixa o rosto', Math.abs(a7) < 20 && d7 < 90 && e7.rosto < 50, `${a7.toFixed(0)}°, ${d7.toFixed(0)} cm, rosto ${e7.rosto}`);
+manda({ type: 'stt', text: 'para' }); await espera(500);
+segue = false; await camera; await S('/sim/pessoa?x=-1'); await A(() => amiguinho.injeta({}, 1e9));
+
+// 8) memoria permanente: guarda, recarrega o app, lembra; copia de seguranca
+await conversa('meu nome é Caio e eu gosto de dinossauros', [['self.memoria.lembrar', { fato: 'gosta de dinossauros', pessoa: 'Caio' }]], 'Legal!', 300);
+await espera(3500);
+await pag.reload(); await espera(1500); await A(() => amiguinho.injeta({}, 1e9)); await espera(1000);
+const busca = await mcp('tools/call', { name: 'self.memoria.buscar', arguments: { assunto: 'Caio' } }).catch(() => null);
+const lembrou = await A(() => amiguinho.memoria.busca('dinossauros').join(';'));
+T('memória continua depois de reiniciar o app', /dinossauros/.test(lembrou), lembrou);
+T('lugares do mapa continuam', await A(() => !!amiguinho.memoria.lugar('árvore de natal')));
+T('cópia de segurança gravada', await A(() => /dinossauros/.test(localStorage.getItem('_copia') || '')));
+for (let i = 0; i < 40 && await A(() => amiguinho.voz.estado) !== 'ouvindo'; i++) await espera(300);
+
+// 9) vontades: pegar no colo -> reclama; nao repete a mesma frase em seguida
+const antes = xz.recebidos.length;
+await S('/sim/levanta?v=1'); await espera(2500); await S('/sim/levanta?v=0'); await espera(2000);
+const falas = xz.recebidos.slice(antes).filter(o => o.type === 'listen' && o.state === 'detect').map(o => o.text);
+T('pegar no colo: ele fala', falas.some(t => /voando|chão/.test(t)), falas.join(' | ').slice(0, 120));
+const n1 = await A(() => { amiguinho.voz.diz('Teste de repetição'); amiguinho.voz.diz('Teste de repetição'); return 0; });
+await espera(300);
+const reps = xz.recebidos.filter(o => o.type === 'listen' && o.state === 'detect' && /Teste de repetição/.test(o.text)).length;
+T('não repete a mesma frase', reps === 1, reps);
+
+// 10) menu: fotos para conferir o visual
+await pag.click('#abreMenu'); await espera(300); await foto('6_menu');
+await pag.click('.card b:text-is("Mapa")'); await espera(800); await foto('7_mapa');
+await pag.click('#voltaMenu'); await pag.click('.card b:text-is("Controle")'); await espera(300); await foto('8_controle');
+await pag.click('#voltaMenu'); await pag.click('[data-aba=config]'); await pag.click('.card b:text-is("Jeito dele")'); await espera(200); await foto('9_jeito');
+
+T('sem erros de JavaScript na página', erros.length === 0, erros.slice(0, 3).join(' | '));
+console.log(`\n${ok} ok, ${falhas} falha(s)`);
+await nav.close(); sim.kill(); www.close(); servXz.close();
+process.exit(falhas ? 1 : 0);

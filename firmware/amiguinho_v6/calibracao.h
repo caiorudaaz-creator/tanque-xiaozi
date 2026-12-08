@@ -28,7 +28,7 @@ bool calInicia(const String& t, bool esquerda, float pct) {
   movPara("calibracao");
   strncpy(cal.teste, t.c_str(), sizeof(cal.teste) - 1); cal.teste[sizeof(cal.teste) - 1] = 0;
   cal.fase = 0; cal.esquerda = esquerda; cal.pct = pct; cal.ini = cal.faseIni = millis(); cal.idx = 0;
-  cal.resultado = -1; cal.fim = false; cal.d0 = 0; cal.rumo0 = 0; snprintf(cal.msg, sizeof(cal.msg), "testando");
+  cal.resultado = -1; cal.fim = false; cal.d0 = 0; cal.rumo0 = imu.rumo; snprintf(cal.msg, sizeof(cal.msg), "testando");
   if (t == "forca" && !imuUsavel()) { calFim("precisa do giroscopio (use o teste pwm)", -1); return false; }
   if (t == "velocidade" && (!sonar.ok || distancia() < 90 || distancia() > 260)) { calFim("ponha o tanque de frente para uma parede, entre 1 e 2,5 m", -1); return false; }
   evento("cal:ini", "%s %s", cal.teste, esquerda ? "esq" : "dir");
@@ -56,17 +56,19 @@ void calAtualiza(uint32_t agora) {
     static const uint8_t PCTS[4] = {25, 50, 75, 100};
     if (cal.idx >= 4) { aj.calibrado |= 4; ajustesSalva(); calFim("pronto", aj.cmsVel[3]); return; }
     float pct = PCTS[cal.idx];
-    if (cal.fase == 0) {                      // anda: embala 250 ms, mede de 250 a 850 ms (ou ate chegar perto)
-      motoresDireto(pct, pct);
-      if (dtf >= 250 && cal.d0 == 0) cal.d0 = distancia();
-      if (dtf >= 850 || distancia() < 45) {
-        float cms = cal.d0 > 0 && dtf > 300 ? (cal.d0 - distancia()) / ((dtf - 250) / 1000.0f) : 0;
+    // reto pelo giroscopio sem mudar a forca media (senao a curva faz o sonar ver outra parede)
+    float corr = imuUsavel() ? limita(difAngulo(cal.rumo0, imu.rumo) * 0.8f, -8, 8) : 0;
+    if (cal.fase == 0) {                      // anda: embala 400 ms (velocidade firme), mede de 400 a 1400 ms (ou ate chegar perto)
+      motoresDireto(pct + corr, pct - corr);
+      if (dtf >= 400 && cal.d0 == 0) cal.d0 = distancia();
+      if (dtf >= 1400 || distancia() < 45) {
+        float cms = cal.d0 > 0 && dtf > 500 ? (cal.d0 - distancia()) / ((dtf - 400) / 1000.0f) : 0;
         aj.cmsVel[cal.idx] = (uint16_t)limita(cms, 0, 400);
         evento("info", "velocidade %d%%: %.0f cm/s", (int)pct, cms);
         cal.pct = dtf; cal.fase = 1; cal.faseIni = agora; cal.d0 = 0; motoresDireto(0, 0);
       }
     } else if (cal.fase == 1) { motoresDireto(0, 0); if (dtf > 400) { cal.fase = 2; cal.faseIni = agora; } }
-    else if (cal.fase == 2) { if (dtf < cal.pct) motoresDireto(-pct, -pct); else { motoresDireto(0, 0); cal.fase = 3; cal.faseIni = agora; } }
+    else if (cal.fase == 2) { if (dtf < cal.pct) motoresDireto(-pct + corr, -pct - corr); else { motoresDireto(0, 0); cal.fase = 3; cal.faseIni = agora; } }
     else if (dtf > 500) { cal.idx++; cal.fase = 0; cal.faseIni = agora; }
   } else if (t == "giro") {                   // com o giroscopio: tempo de uma volta com forca fixa
     if (cal.fase == 0) { cal.rumo0 = imu.rumo; cal.fase = 1; }

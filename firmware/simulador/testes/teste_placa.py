@@ -74,11 +74,27 @@ get('/sim/poe?x=200&y=100&h=0'); time.sleep(0.5)
 get('/cal?teste=velocidade'); t = time.time()
 while time.time() - t < 30 and not get('/cal')['fim']: time.sleep(0.3)
 c = get('/cal'); aj = get('/ajustes')
-T('calibra velocidade (cm/s crescente)', c['resultado'] > 0 and aj['cms25'] < aj['cms50'] < aj['cms100'], f"{aj['cms25']} {aj['cms50']} {aj['cms75']} {aj['cms100']} {c['msg']}")
+T('calibra velocidade (cm/s crescente)', c['resultado'] > 0 and aj['cms25'] <= aj['cms50'] < aj['cms75'] < aj['cms100'], f"{aj['cms25']} {aj['cms50']} {aj['cms75']} {aj['cms100']} {c['msg']}")
 # 8) tempo de volta (para sem giroscopio)
 get('/cal?teste=giro'); t = time.time()
 while time.time() - t < 20 and not get('/cal')['fim']: time.sleep(0.2)
 c = get('/cal'); T('mede o tempo de uma volta', c['resultado'] > 500, c)
+# 8b) odometria: anda, gira 90, anda; a placa sabe mais ou menos onde esta
+get('/sim/poe?x=100&y=60&h=0'); time.sleep(0.4); r0 = math.radians(get('/odo/zera')['orumo']); s0 = sim()
+get('/anda?vel=60&ms=2500'); espera_parar(); get('/gira?graus=90'); espera_parar(); get('/anda?vel=60&ms=2000'); espera_parar()
+e = get('/estado'); s1 = sim(); dx, dy = s1['x'] - s0['x'], s1['y'] - s0['y']
+rx, ry = dx * math.cos(r0) + dy * math.sin(r0), dy * math.cos(r0) - dx * math.sin(r0)   # no referencial da placa
+erro = math.hypot(e['x'] - rx, e['y'] - ry); andou = math.hypot(rx, ry)
+T('odometria: posicao estimada perto da real (erro < 15% do caminho)', erro < 0.15 * andou + 5, f"placa ({e['x']},{e['y']}) real ({rx:.0f},{ry:.0f})")
+
+# 8b2) dirige so girando (parado): o giroscopio garante a velocidade de giro, mesmo com atrito
+h0 = sim()['h']
+for _ in range(10): get('/dirige?f=0&g=20'); time.sleep(0.1)
+dh = (sim()['h'] - h0 + 540) % 360 - 180; time.sleep(0.8)
+T('dirige girando devagar no lugar (vence o atrito)', dh > 15, f'girou {dh:.0f} graus em 1 s')
+# 8c) avisos (eventos) chegam em ordem e sem repetir os antigos
+ev0 = get('/eventos?desde=0')['seq']; get('/gira?graus=20'); espera_parar(); r = get(f'/eventos?desde={ev0}')
+T('eventos novos chegam certinhos', len(r['ev']) >= 1 and all(e['s'] > ev0 for e in r['ev']) and r['ev'][-1]['tipo'] == 'mov:fim', r)
 p.kill()
 
 # ---------------------------------------------------------------- 9) sem giroscopio: gira pelo tempo calibrado

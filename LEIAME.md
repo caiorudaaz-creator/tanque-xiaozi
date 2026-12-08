@@ -1,44 +1,39 @@
-# Tanque XiaoZhi (app Android)
+# Amiguinho 2.0 (tanque + celular)
 
-O celular vira o rosto e a voz do tanque. Você conversa com o XiaoZhi e ele pode mandar o tanque
-andar, virar, parar, ligar modos (Brincar, Siga, Fuja...), fazer manobras, dancinha, mudar a expressão,
-mexer a cabeça, ligar a lanterna e jogar Jokenpô. Funciona com o firmware `tanque_celular_v4`, sem mudar nada nele.
+O celular é o rosto, os olhos e a voz do tanque. A placa ESP32 (firmware `amiguinho_v6`) cuida das esteiras,
+do rosto (servo), do sonar, do giroscópio, das luzes e do controle de PS3. O app conversa com o XiaoZhi
+(o "amiguinho") e manda a placa se mexer.
 
-## Como instalar
-1. No celular, abra a página **Releases** deste repositório (logado no GitHub) e baixe `TanqueXiaoZhi.apk`.
-2. Toque no arquivo e permita "instalar apps desta fonte".
-3. Na primeira vez, aceite o microfone.
+## Instalar
+1. **Placa**: abra `firmware/amiguinho_v6/amiguinho_v6.ino` no Arduino IDE (placa "ESP32 Dev Module",
+   biblioteca **Adafruit NeoPixel**) e grave. Os pinos são os mesmos de antes.
+2. **App**: baixe `TanqueXiaoZhi.apk` da página Releases e instale por cima do antigo.
+3. No celular, conecte no Wi-Fi **Tanque** (senha `tanque123`), escolha "manter conectado" e deixe o 4G ligado.
+4. Abra o app. Na primeira vez aparece um código: em **xiaozhi.me**, "Adicionar dispositivo", digite o código.
+5. Menu ☰ > Configurar > **Calibrar o tanque** (um assistente só: esteiras, giroscópio, força, rosto, sonar, velocidade, giro).
 
-## Como usar
-1. Ligue o tanque. No celular, conecte no Wi-Fi **Tanque** (senha `tanque123`). Se o Android disser
-   "sem internet", escolha **manter conectado**. Deixe os **dados móveis (4G) ligados**.
-2. Abra o app e toque em **Falar**.
-3. Na primeira vez aparece um código de 6 números: entre em **xiaozhi.me**, crie um agente,
-   toque em **Adicionar dispositivo** e digite o código. Dica: no agente, escolha o idioma/voz em
-   português e escreva no "papel" algo como: *"Você é o Amiguinho, um tanque robô. Fale português do Brasil.
-   Use as ferramentas self.tanque.* para se mexer quando pedirem."*
-4. Fale! Ex.: "anda pra frente", "gira pra direita", "faz uma dancinha", "fica feliz", "vamos jogar jokenpô",
-   "liga a lanterna", "modo siga", "para!".
-
-Botões: **PARA** para o tanque na hora; 🎮 abre o controle antigo (192.168.4.1) no navegador; ⚙ ajustes e registro.
-
-## Bichinho virtual (versão 1.1)
-- Tela deitada (paisagem). O rosto pisca, espia pros lados, inclina a cabeça curioso.
-- Toque: cutucar faz rir; no olho ele se assusta; muitos cutucões ele fica bravo e depois tonto;
-  arrastar o dedo é carinho; segurar o dedo é abraço; sacudir o celular deixa tonto.
-- 🍎 dá comida, 🌙 põe pra dormir (☀️ acorda), 💛 brinca. A barrinha embaixo de cada um mostra fome, energia e alegria; com tempo elas baixam e ele reclama.
-- 👀 liga a câmera da frente: acha rostos (sem internet), marca o alvo e os olhos seguem a pessoa. Toque num rosto da miniatura para escolher o alvo.
-- 🎯 segue a pessoa com o tanque: vira para centralizar o rosto, anda até a **distância mínima** (Ajustes ⚙) usando o sensor ultrassônico, dá ré se chegar muito perto, e pode inclinar a cabeça.
-- O XiaoZhi também pode: ver o que a câmera vê, ligar/desligar o seguir, saber como o bichinho está e dar comida/pôr pra dormir.
-
-## Como funciona
-- O app fala com o servidor XiaoZhi pelo protocolo WebSocket do projeto xiaozhi-esp32 (áudio Opus 16 kHz,
-  quadros de 60 ms) e se apresenta como um dispositivo com ferramentas MCP (`self.tanque.*`).
-- Quando a IA chama uma ferramenta, o app chama as rotas HTTP do ESP32 (`/j`, `/m`, `/man`, `/emo`, `/voz`, `/jk`, `/cab`, `/ant`, `/st`).
-- O XiaoZhi vai pelo 4G e o tanque pelo Wi-Fi ao mesmo tempo.
-- O app guarda um ID de dispositivo próprio (um MAC inventado), que aparece nos Ajustes.
+## O que ele faz
+- Conversa sempre ligada. Fala antes de agir e não repete a mesma frase.
+- Gira pelo giroscópio (90° é 90°), anda distâncias em cm e para sozinho antes de bater.
+- Segue você, uma parte do corpo (mão, pé, rosto) ou uma coisa (bola, gato...): o rosto (servo) centraliza
+  em cima/embaixo e o pescoço (esteiras) esquerda/direita.
+- Mapa: "a árvore de Natal fica aqui", "aqui é a sala", "cadê a árvore de Natal?" (vai até lá, desviando).
+- Memória permanente: pessoas (rosto e o que contaram), lugares e fatos. Cópia em Downloads/Amiguinho.
+- Vontades: olha para quem está perto, cumprimenta quem conhece, fica curioso, passeia quando está entediado,
+  reclama quando pegam no colo, avisa da bateria fraca.
+- Spotify (toca e dança no ritmo) e casa inteligente Tuya / Smart Life.
 
 ## Código
-- `app/src/main/assets/www/` — a tela, o rosto, o áudio e o protocolo (JavaScript).
-- `app/src/main/java/.../MainActivity.java` — a casca Android (WebSocket, redes, microfone).
-- Cada envio para `main` gera um APK novo automaticamente (aba Actions → Releases).
+- `app/src/main/assets/www/js/` — o app (um módulo por assunto: `voz`, `comandos`, `acoes`, `tanque`, `visao`,
+  `seguir`, `mapa`, `memoria`, `vontades`, `musica`, `tuya`, `calibracao`, `menu`, `rosto`).
+- `app/src/main/java/.../` — a casca Android: `MainActivity` (tela), `Ponte` (o que a página pede),
+  `Redes` (Wi-Fi do tanque + internet), `Voz` (toca a voz), `Musica` (Spotify), `Arquivos` (cópias).
+- `firmware/amiguinho_v6/` — a placa, um arquivo por parte.
+- `firmware/simulador/` — o tanque virtual (a placa de verdade rodando no PC) e os testes da placa.
+- `testes/teste_app.mjs` — testa o app inteiro no tanque virtual com um XiaoZhi de mentira.
+
+## Testar no PC
+```
+cd firmware/simulador && ./compila.sh && python3 testes/teste_placa.py
+cd ../../testes && npm i && node teste_app.mjs
+```

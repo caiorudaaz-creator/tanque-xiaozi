@@ -58,6 +58,8 @@ struct Mundo {
   uint32_t duty[64] = {0};
   int trig = 0, eco = 0; uint32_t ecoSobe = 0, ecoDesce = 0; void (*isr)() = nullptr;
   float ultDist = 0;
+  size_t nBase = 0;   // paredes do comodo; depois delas, a 'pessoa' (uma caixa de 30 cm que pode andar)
+  float px = -1, py = -1;
 };
 Mundo M;
 
@@ -67,7 +69,9 @@ void mundoPadrao() {
   caixa(0, 0, 400, 300);            // sala 4 x 3 m
   caixa(260, 220, 380, 290);        // sofa
   caixa(40, 200, 90, 250);          // mesinha
+  M.nBase = M.paredes.size();
 }
+void poePessoa(float x, float y) { M.paredes.resize(M.nBase); M.px = x; M.py = y; if (x >= 0) caixa(x - 15, y - 15, x + 15, y + 15); }
 
 float raio(float ox, float oy, float ang) {   // distancia ate a parede mais perto nesta direcao
   float dx = sinf(ang * M_PI / 180), dy = cosf(ang * M_PI / 180), melhor = 1e9;
@@ -190,6 +194,7 @@ void rotasSim() {
     if (server.hasArg("vmax")) M.vmax = argF("vmax", 55);
     responde("{\"ok\":1}");
   });
+  server.on("/sim/pessoa", []() { poePessoa(argF("x", -1), argF("y", -1)); responde("{\"ok\":1}"); });
   server.on("/sim/mundo", []() { String s = "["; for (size_t i = 0; i < M.paredes.size(); i++) { auto& p = M.paredes[i]; char b[80]; snprintf(b, sizeof(b), "%s[%.0f,%.0f,%.0f,%.0f]", i ? "," : "", p.x1, p.y1, p.x2, p.y2); s += b; } responde(s + "]"); });
 }
 
