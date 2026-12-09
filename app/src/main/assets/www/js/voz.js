@@ -119,12 +119,12 @@ aoEvento('ws:texto', async t => {
       break;
     case 'stt':
       if (!m.text || String(m.text).startsWith('(')) break;   // pedido do proprio app
-      vai('pensando');
+      cortando = false; vai('pensando');
       avisa('voz:ouviu', m.text);
       break;
     case 'llm': if (m.emotion) avisa('voz:emocao', m.emotion); break;
     case 'tts':
-      if (cortando && !dizendo) { if (m.state === 'stop') cortando = false; else saida.aceita(false); break; }
+      if (cortando && !dizendo) { if (m.state !== 'stop') saida.aceita(false); break; }   // a IA ia anunciar o que o app ja esta fazendo
       if (m.state === 'start') { falaTerminou = false; dizendo = false; saida.aceita(true); vai('falando'); }
       else if (m.state === 'sentence_start' && m.text) { lembraDito(m.text); avisa('voz:frase', m.text); }
       else if (m.state === 'stop') falaTerminou = true;
@@ -148,18 +148,47 @@ setInterval(() => {
 }, 120);
 
 function ouvir() { manda({ type: 'listen', state: 'start', mode: 'auto' }); vai('ouvindo'); }
+
+// ------------------------------------------------------------------ escuta continua: da para interromper enquanto ele fala
+// O microfone nunca para. Enquanto o robo fala, compara o que entra no microfone com o que sai no alto-falante:
+// o eco da propria voz e proporcional ao que sai (aprende essa proporcao); voz de gente por cima passa do limite
+// por ~0,3 s seguidos -> corta a fala e ja comeca a ouvir, mandando junto o comecinho gravado (nao perde a 1a palavra).
+let alto = 0, ecoK = guardado('ecoK', 1), ultFala = 0;
+mic.aoQuadro = m => {
+  if (voz.estado !== 'falando' || cfg.interromper === false) { alto = 0; ultFala = 0; return; }
+  const s = saida.estado().nivel || 0, agoraMs = Date.now();
+  if (!ultFala) ultFala = agoraMs;
+  if (s > 0.03) {                                   // aprende o eco: desce rapido, sobe devagar (gente falando nao ensina eco)
+    const r = Math.min(3, m / s);
+    ecoK = r < ecoK ? ecoK * 0.8 + r * 0.2 : ecoK * 0.995 + r * 0.005;
+  }
+  const limiar = Math.max(0.1, s * ecoK * 2.2 + 0.05);
+  alto = m > limiar ? alto + 1 : Math.max(0, alto - 2);
+  if (alto >= 5 && agoraMs - ultFala > 600) { alto = 0; interrompe(); }
+};
+let ecoGuardado = ecoK;
+setInterval(() => { if (Math.abs(ecoK - ecoGuardado) > 0.05) guarda('ecoK', (ecoGuardado = Math.max(0.05, Math.min(2, ecoK)))); }, 15000);
+function interrompe() {
+  log('interrompeu a fala');
+  manda({ type: 'abort' }); saida.cala(); saida.aceita(false);
+  dizendo = false; cortando = false; falaTerminou = true;
+  const antes = mic.preRoll();
+  ouvir();
+  for (const b of antes.slice(-5)) agora('wsAudio', { b64: base64(b) });
+  avisa('voz:interrompeu');
+}
 /** tocou no rosto: se estava falando, interrompe; se estava em pausa, volta a ouvir */
 voz.toque = function () {
   if (voz.estado === 'desligado') return voz.liga();
-  if (voz.estado === 'falando') { manda({ type: 'abort' }); saida.cala(); saida.aceita(false); ouvir(); }
+  if (voz.estado === 'falando') interrompe();
   else if (voz.estado === 'pausa') ouvir();
 };
 /** o app cuidou do pedido sozinho: corta a resposta da IA (ela ia anunciar antes de fazer) */
-let cortando = false, dizendo = false;
+let cortando = false, dizendo = false, tCorta = 0;
 voz.corta = function () {
   if (!voz.conectado()) return;
   cortando = true; manda({ type: 'abort' }); saida.cala(); saida.aceita(false);
-  setTimeout(() => { cortando = false; }, 6000);
+  clearTimeout(tCorta); tCorta = setTimeout(() => { cortando = false; }, 20000);   // ate o app falar o "pronto" (ou 20 s)
   ouvir();
 };
 voz.conectado = () => ['ouvindo', 'pensando', 'falando', 'pausa'].includes(voz.estado);
@@ -201,6 +230,12 @@ voz.diz = function (texto, { forca = false } = {}) {
 voz.pede = function (texto) {
   if (!voz.conectado()) return false;
   avisa('voz:ouviu', texto);
+  return manda({ type: 'listen', state: 'detect', text: texto });
+};
+/** manda um pedido para a IA responder agora (mesmo logo depois do app cortar a resposta dela) */
+voz.conta = function (texto) {
+  if (!voz.conectado()) return false;
+  cortando = false;
   return manda({ type: 'listen', state: 'detect', text: texto });
 };
 /** conta algo para a IA responder do jeito dela (ex.: "apareceu o Pedro"). So se ninguem estiver conversando. */

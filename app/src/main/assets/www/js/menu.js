@@ -193,7 +193,7 @@ function painelAmiguinho(p) {
   repete(() => { st.textContent = voz.estado + (voz.erro ? ' — ' + voz.erro : ''); }, 500);
   const ota = h('input', { type: 'text', value: cfg.ota });
   p.append(grupo('Conexão', st, linha(bt('Conectar', () => voz.liga(), 'forte'), bt('Desconectar', () => voz.desliga()))),
-    grupo('Conversa', troca('Continuar ouvindo depois de responder', 'conversaSempre'), troca('Voz tocada pelo Android (mais lisa)', 'vozNativa'), troca('Cancelar eco do microfone', 'eco'), troca('Bipe de "pode falar"', 'bipe')),
+    grupo('Conversa', troca('Continuar ouvindo depois de responder', 'conversaSempre'), troca('Voz tocada pelo Android (mais lisa)', 'vozNativa'), troca('Cancelar eco do microfone', 'eco'), troca('Dá para interromper enquanto ele fala', 'interromper'), troca('Bipe de "pode falar"', 'bipe')),
     grupo('Servidor (avançado)', linha(ota, bt('Salvar', () => { cfg.ota = ota.value.trim(); salvaCfg(); voz.desliga(); voz.liga(); }))),
     grupo('Identidade', ...painelId()));
 }

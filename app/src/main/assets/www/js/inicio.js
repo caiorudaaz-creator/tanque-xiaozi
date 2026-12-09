@@ -25,8 +25,8 @@ rosto.rosto.nivel = () => voz.falando() ? Math.max(0.05, voz.nivel()) : 0;
 menu.inicia();
 iniciaTanque();
 
-// tela principal: so os olhos. Um pontinho discreto mostra o microfone/estado; o resto fica no menu.
-const PONTO = { desligado: 'erro', conectando: 'atencao', ativar: 'atencao', ouvindo: 'ouvindo', pensando: 'pensando', falando: 'falando', pausa: 'pausa' };
+// tela principal: so os olhos (e o icone do microfone quando ouve); o resto fica no menu.
+const PONTO = { ouvindo: 'ouvindo' };   // so o microfone aparece, e so quando esta ouvindo
 let estadoAntes = '';
 ouve('voz:estado', e => {
   if (e === 'ouvindo' && cfg.bipe && ['falando', 'pausa', 'pensando'].includes(estadoAntes)) bipe();

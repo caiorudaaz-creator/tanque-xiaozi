@@ -1,7 +1,7 @@
 // NUCLEO: o que todos os modulos usam. Avisos entre modulos, ajustes do app, registro, guardar no celular.
 import { agora } from './ponte.js';
 
-export const VERSAO = '2.2.0';
+export const VERSAO = '2.3.0';
 export const espera = ms => new Promise(r => setTimeout(r, ms));
 export const limita = (v, a, b) => Math.min(b, Math.max(a, v));
 export const sorteia = l => l[Math.floor(Math.random() * l.length)];
@@ -57,6 +57,7 @@ const PADRAO = {
   conversaSempre: true,     // ouve de novo depois de cada resposta
   vozNativa: true,          // voz tocada pelo Android (mais lisa)
   bipe: true,               // bipe de "pode falar"
+  interromper: true,        // escuta continua: da para interromper enquanto ele fala
   eco: true,                // cancelamento de eco do microfone
   camEspelho: false,        // a imagem da camera vem espelhada?
   velSeguir: 55,            // % da velocidade ao seguir

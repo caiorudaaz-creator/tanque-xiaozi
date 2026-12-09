@@ -8,11 +8,13 @@ export const tanque = {
   online: false,
   e: {},                  // ultimo /estado
   pose: { x: 0, y: 0, rumo: 0 },   // onde o app acha que o tanque esta (cm, graus; continua mesmo se a placa reiniciar)
+  ultPedido: 0,           // quando o app mandou o ultimo pedido (motor, cabeca, luz): tranco do proprio robo nao e toque
 };
 let falhas = 0, ultEvento = 0, ultT = 0, base = guardado('poseBase', { x: 0, y: 0, rumo: 0 });
 
 async function get(caminho, espera_ = 1500) {
   if (!tanque.host) return null;
+  if (!caminho.startsWith('/estado') && !caminho.startsWith('/eventos')) tanque.ultPedido = Date.now();
   const r = await pede('tanque', { url: 'http://' + tanque.host + caminho, espera: espera_ });
   if (r.status !== 200) {
     if (caminho.startsWith('/estado') && ++falhas >= 3 && tanque.online) { tanque.online = false; avisa('tanque:online', false); log('placa sumiu'); }
@@ -145,5 +147,20 @@ export function esqueceTabela() { tabela = null; }
 export async function andaCm(cm, vel = 60, cancelado) {
   const v = Math.abs(vel) / 100 * (tanque.e.vel || 60) / 100 * await cmsMaximo();   // /anda e relativo a velocidade escolhida
   const ms = Math.abs(cm) / Math.max(5, v) * 1000;
-  return anda(Math.sign(cm || 1) * Math.abs(vel), Math.min(20000, ms), cancelado);
+  if (cm >= 0) return anda(Math.abs(vel), Math.min(20000, ms), cancelado);
+  return reReta(Math.abs(vel), Math.min(20000, ms), cancelado);
+}
+/** re reta: a placa 6.4 corrige o rumo para o lado errado no /anda de re, entao o app dirige a re pelo /dirige,
+ *  que segura o rumo pelo giroscopio do jeito certo (giro pedido 0 = manter o rumo). */
+async function reReta(vel, ms, cancelado) {
+  avisa('tanque:curva', { x: 0, y: 0.8 });
+  const fim = Date.now() + ms;
+  while (Date.now() < fim) {
+    if (cancelado && cancelado()) { await para(); return 'cancelado'; }
+    if (tanque.e.pego) { await para(); return 'pego'; }
+    dirige(-vel, 0);
+    await espera(200);
+  }
+  await para();
+  return 'andou';
 }

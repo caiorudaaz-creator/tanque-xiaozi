@@ -3,7 +3,7 @@
 // com uma casa simulada: esteiras com atrito e inercia, giroscopio montado torto, sensor de distancia
 // batendo nas paredes e moveis. Serve para testar a placa e o app antes de ir para o tanque de verdade.
 //   compilar: ./compila.sh      rodar: SIM_PORTA=8090 ./tanque_virtual
-//   extras: /sim/estado  /sim/poe?x=&y=&h=  /sim/config?imu=&montagem=&invEsq=&invDir=&troca=&fminE=&fminD=  /sim/levanta?v=1
+//   extras: /sim/estado  /sim/poe?x=&y=&h=  /sim/config?imu=&montagem=&invEsq=&invDir=&troca=&fminE=&fminD=  /sim/levanta?v=1  /sim/toque
 // ============================================================================
 #include "Arduino.h"
 #include "Preferences.h"
@@ -55,7 +55,7 @@ struct Mundo {
   float vies[3] = {6.5f, -4.2f, 3.1f};   // zero do giro como de um MPU-6050 comum (pode passar de 5 graus/s)
   float escalaAcel = 0.92f;             // clone que mede a gravidade 8% menor
   bool invEsq = false, invDir = false, troca = false, levantado = false;
-  uint32_t batidaAte = 0; float gz = 0;
+  uint32_t batidaAte = 0, toqueAte = 0; float gz = 0;
   uint32_t duty[64] = {0};
   int trig = 0, eco = 0; uint32_t ecoSobe = 0, ecoDesce = 0; void (*isr)() = nullptr;
   float ultDist = 0;
@@ -133,6 +133,7 @@ uint8_t TwoWire::requestFrom(int a, int q) {
     float ac[3] = {0, M.aFrente / 981.0f, 1}, gc[3] = {0, 0, -M.gz};
     if (M.levantado) { ac[1] = 0.7f; ac[2] = 0.7f; }
     if (millis() < M.batidaAte) ac[1] -= 1.2f;
+    if (millis() < M.toqueAte) ac[2] += ((millis() / 10) % 2 ? 0.25f : -0.25f);   // toquinho de dedo
     float as[3], gs[3]; giraMontagem(ac, as); giraMontagem(gc, gs);
     for (int i = 0; i < 3; i++) {
       int16_t ra = (int16_t)std::max(-32768.0f, std::min(32767.0f, (as[i] * M.escalaAcel + (rand() % 100 - 50) / 5000.0f) * 8192));
@@ -183,6 +184,7 @@ void rotasSim() {
     responde(String(b) + leds + "}");
   });
   server.on("/sim/poe", []() { if (server.hasArg("x")) M.x = argF("x", 200); if (server.hasArg("y")) M.y = argF("y", 80); if (server.hasArg("h")) M.h = argF("h", 0); M.vE = M.vD = 0; responde("{\"ok\":1}"); });
+  server.on("/sim/toque", []() { M.toqueAte = millis() + 150; responde("{\"ok\":1}"); });
   server.on("/sim/levanta", []() { M.levantado = argF("v", 1) > 0; responde("{\"ok\":1}"); });
   server.on("/sim/config", []() {
     if (server.hasArg("imu")) M.imu = argF("imu", 1) > 0;

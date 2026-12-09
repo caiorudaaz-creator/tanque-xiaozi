@@ -6,7 +6,7 @@ import * as tq from './tanque.js';
 
 // p = [largura, altura, palpebra de cima do lado de FORA, palpebra de cima do lado de DENTRO, palpebra de baixo (sobe no meio), deslocamento vertical]
 const EMOCOES = {
-  normal:     { p: [1.0, 1.0, 0, 0, 0, 0],             c: '#38BDF8', led: 'normal' },
+  normal:     { p: [1.0, 1.0, 0, 0, 0, 0],             c: '#2DD4BF', led: 'normal' },
   feliz:      { p: [1.0, 1.0, 0, 0, 0.42, -0.04],      c: '#34D399', led: 'feliz' },
   rindo:      { p: [1.1, 0.9, 0, 0, 0.66, -0.06],      c: '#34D399', led: 'rindo' },
   triste:     { p: [1.0, 0.9, 0.5, 0.05, 0, 0.08],     c: '#60A5FA', led: 'triste' },
@@ -16,10 +16,10 @@ const EMOCOES = {
   sono:       { p: [1.0, 1.0, 0.58, 0.58, 0, 0.04],    c: '#A78BFA', led: 'sono' },
   cansado:    { p: [1.0, 0.9, 0.55, 0.3, 0.1, 0.08],   c: '#94A3B8', led: 'cansado' },
   amor:       { p: [1.0, 1.0, 0, 0, 0, 0],             c: '#F472B6', led: 'amor' },
-  piscadinha: { p: [1.0, 1.0, 0, 0, 0.3, 0],           c: '#38BDF8', led: 'piscadinha' },
+  piscadinha: { p: [1.0, 1.0, 0, 0, 0.3, 0],           c: '#2DD4BF', led: 'piscadinha' },
   tonto:      { p: [0.85, 0.85, 0, 0, 0, 0],           c: '#C084FC', led: 'surpresa' },
-  curioso:    { p: [1.0, 1.0, 0, 0, 0, -0.03],         c: '#38BDF8', led: 'curioso' },
-  pensando:   { p: [1.0, 0.92, 0.18, 0.18, 0, -0.02],  c: '#38BDF8', led: 'curioso' },
+  curioso:    { p: [1.0, 1.0, 0, 0, 0, -0.03],         c: '#2DD4BF', led: 'curioso' },
+  pensando:   { p: [1.0, 0.92, 0.18, 0.18, 0, -0.02],  c: '#2DD4BF', led: 'curioso' },
   dormindo:   { p: [1.05, 0.06, 0, 0, 0, 0.1],         c: '#818CF8', led: 'sono' },
 };
 const DO_XIAOZHI = { neutral: 'normal', happy: 'feliz', laughing: 'rindo', funny: 'rindo', sad: 'triste', crying: 'triste', angry: 'bravo',
@@ -109,7 +109,7 @@ function desenha(t) {
 function olhos(cx, cy, s, nome, cor, fechado, t) {
   const P = est.P, tam = s * 0.3, voz = est.pulso;
   g.save();
-  g.shadowColor = cor; g.shadowBlur = s * 0.05; g.fillStyle = cor;   // o brilho em volta dos olhos
+  g.shadowColor = cor; g.shadowBlur = s * 0.03; g.fillStyle = cor;   // o brilho em volta dos olhos
   for (const lado of [-1, 1]) {
     const resp = rosto.dormindo ? 1 : 1 + Math.sin(t / 650) * 0.018;
     let w = tam * P[0] * resp * (1 + voz * 0.05), h = tam * P[1] * resp * (1 + voz * 0.12);

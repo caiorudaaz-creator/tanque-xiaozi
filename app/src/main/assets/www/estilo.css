@@ -4,12 +4,12 @@ html, body { margin: 0; height: 100%; background: var(--fundo); color: var(--tex
 #olhos { position: fixed; inset: 0; width: 100%; height: 100%; }
 .oculto { display: none !important; }
 #abreMenu { position: fixed; top: 10px; right: 12px; z-index: 5; width: 44px; height: 44px; border-radius: 14px; border: 0; background: rgba(255,255,255,.05); color: rgba(232,238,248,.45); font-size: 22px; }
-#mic { position: fixed; left: 50%; bottom: 14px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: #334; z-index: 4; pointer-events: none; transition: background .25s, box-shadow .25s; }
-#mic.ouvindo { background: #34D399; box-shadow: 0 0 10px #34D399; }
-#mic.falando { background: #38BDF8; box-shadow: 0 0 10px #38BDF8; }
-#mic.pensando { background: #FBBF24; box-shadow: 0 0 8px #FBBF24; }
-#mic.pausa { background: #556; } #mic.atencao { background: #FBBF24; } #mic.erro { background: #F87171; }
-#parar { position: fixed; right: 16px; bottom: 16px; z-index: 6; padding: 16px 26px; border: 0; border-radius: 18px; background: var(--verm); color: #fff; font-weight: 800; font-size: 18px; box-shadow: 0 6px 20px rgba(255,80,80,.35); }
+#mic { position: fixed; left: 14px; top: 12px; width: 30px; height: 30px; z-index: 4; pointer-events: none; color: #38BDF8; opacity: 0; transition: opacity .25s; }
+#mic svg { width: 100%; height: 100%; display: block; }
+#mic.ouvindo { opacity: .95; animation: micPulsa 1.4s ease-in-out infinite; }
+@keyframes micPulsa { 50% { transform: scale(1.15); } }
+#parar { position: fixed; right: 16px; bottom: 16px; z-index: 6; width: 52px; height: 52px; border: 0; border-radius: 50%; background: rgba(248,113,113,.85); box-shadow: 0 4px 16px rgba(255,80,80,.3); }
+#parar::after { content: ''; position: absolute; left: 18px; top: 18px; width: 16px; height: 16px; border-radius: 3px; background: #fff; }
 #ativacao { position: fixed; inset: 0; background: rgba(0,0,0,.75); display: flex; align-items: center; justify-content: center; z-index: 20; }
 #codigo { font-size: 54px; letter-spacing: 8px; font-weight: 800; color: var(--azul); text-align: center; margin: 12px 0; }
 .cartao { background: var(--cartao); border-radius: 22px; padding: 22px 26px; max-width: 520px; }

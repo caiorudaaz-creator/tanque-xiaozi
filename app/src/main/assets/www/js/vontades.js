@@ -65,10 +65,48 @@ ouve('visao:cena', c => {
   }
 });
 
-// colo e chao
+// colo e chao: pede para voltar para o chao (e pede de novo se continuar no colo)
+const NO_COLO = ['Me coloca no chão, por favor, eu gosto de ficar no chão!', 'Ei, me põe no chão, por favor! Eu gosto de ficar no chão.',
+  'Opa, tô voando! Me coloca no chão, por favor?'];
+let tColo = 0, vezesColo = 0;
+function pedeChao() {
+  if (!tanque.e.pego || vezesColo >= 3) return;
+  vezesColo++;
+  emocao(vezesColo > 1 ? 'triste' : 'assustado', 3000);
+  voz.diz(NO_COLO[(vezesColo - 1) % NO_COLO.length], { forca: true });
+  tColo = setTimeout(pedeChao, 15000 + vezesColo * 5000);
+}
 ouve('tanque:evento', ev => {
-  if (ev.tipo === 'imu:pego') { acoes.para('me pegaram'); emocao('assustado', 3000); voz.diz(sorteia(['Opa! Tô voando!', 'Ei, me põe no chão!']), { forca: true }); }
-  if (ev.tipo === 'imu:chao') emocao('feliz', 2000);
+  if (ev.tipo === 'imu:pego') { acoes.para('me pegaram'); clearTimeout(tColo); vezesColo = 0; pedeChao(); }
+  if (ev.tipo === 'imu:chao') {
+    clearTimeout(tColo); emocao('feliz', 2500);
+    if (vezesColo) voz.diz(sorteia(['Obrigado! Aqui no chão é melhor.', 'Ahh, bem melhor! Obrigado!']), { forca: true });
+    vezesColo = 0;
+  }
+});
+
+// toquinho: parado e quieto, alguem da um toque nele -> o giroscopio deixa de estar "quieto" por um instante.
+// So vale se o proprio robo nao se mexeu nem pediu nada a placa, nao esta falando nem tocando musica.
+const TOQUE = ['Ei! Quem me cutucou?', 'Hihi, isso faz cócegas!', 'Oi! Tô aqui! Quer brincar?', 'Opa! Pode falar, estou ouvindo.',
+  'Ai, que susto! Oi!', 'Toc toc! Quem é?', 'Hum? Me chamou?'];
+let quietoAntes = null, saiuQuieto = 0, ultToque = 0;
+ouve('tanque:estado', e => {
+  const agora = Date.now();
+  const calmo = e.mov === 'parado' && !e.pego && agora - tanque.ultPedido > 2500 && !acoes.ocupado()
+    && voz.estado !== 'falando' && !voz.falando() && !e.cal && !menuAberto() && !musica.tocando();
+  if (!calmo) { quietoAntes = null; saiuQuieto = 0; return; }
+  if (quietoAntes === true && !e.quieto) saiuQuieto = agora;
+  if (e.quieto && saiuQuieto) {
+    const durou = agora - saiuQuieto; saiuQuieto = 0;
+    if (durou < 2500 && agora - ultToque > 8000 && cfg.reageToque !== false) {
+      ultToque = agora; log('toque!');
+      emocao(sorteia(['surpresa', 'feliz', 'piscadinha']), 2500);
+      olha(0, -0.3, 1200);
+      const f = sorteia(TOQUE.filter(x => x !== v.ultFraseToque)); v.ultFraseToque = f;
+      voz.diz(f, { forca: true });
+    }
+  } else if (saiuQuieto && agora - saiuQuieto > 2500) saiuQuieto = 0;   // mexeu muito tempo: empurraram, nao foi toque
+  quietoAntes = !!e.quieto;
 });
 
 // a cada 5 s: tedio, sono

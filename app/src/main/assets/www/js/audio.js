@@ -5,6 +5,10 @@ import { cfg, log } from './nucleo.js';
 // ------------------------------------------------------------------ microfone
 export const mic = {
   pronto: false, nivel: 0, envia: null,   // envia(Uint8Array) e ligado pela voz so enquanto ouve
+  aoQuadro: null,                         // (pico 0..1) a cada 60 ms, sempre (escuta continua: interromper a fala)
+  antes: [],                              // ultimos pedacos Opus (~0,5 s), para nao perder o comeco de quem interrompe
+  /** entrega e esvazia o que foi gravado logo antes (o comeco da frase de quem interrompeu) */
+  preRoll() { const a = this.antes; this.antes = []; return a; },
   async inicia() {
     if (this.pronto) return;
     if (!window.AudioEncoder) throw new Error('Este celular não tem codificador de áudio: atualize o "Android System WebView" na Play Store.');
@@ -18,7 +22,11 @@ export const mic = {
     ctx.createMediaStreamSource(fluxo).connect(no); no.connect(mudo); mudo.connect(ctx.destination);
     let ts = 0;
     const enc = new AudioEncoder({
-      output: pedaco => { if (this.envia) { const b = new Uint8Array(pedaco.byteLength); pedaco.copyTo(b); this.envia(b); } },
+      output: pedaco => {
+        const b = new Uint8Array(pedaco.byteLength); pedaco.copyTo(b);
+        if (this.envia) this.envia(b);
+        else { this.antes.push(b); if (this.antes.length > 8) this.antes.shift(); }
+      },
       error: e => log('codificador:', String(e)),
     });
     enc.configure({ codec: 'opus', sampleRate: 16000, numberOfChannels: 1, bitrate: 32000, opus: { frameDuration: 60000, complexity: 8 } });
@@ -26,7 +34,7 @@ export const mic = {
       const pcm = ev.data;
       let m = 0; for (let i = 0; i < pcm.length; i += 8) m = Math.max(m, Math.abs(pcm[i]));
       this.nivel = this.nivel * 0.6 + m * 0.4;
-      if (!this.envia) return;
+      if (this.aoQuadro) try { this.aoQuadro(m); } catch (e) { }
       const d = new AudioData({ format: 'f32', sampleRate: 16000, numberOfFrames: 960, numberOfChannels: 1, timestamp: ts, data: pcm });
       ts += 60000; enc.encode(d); d.close();
     };

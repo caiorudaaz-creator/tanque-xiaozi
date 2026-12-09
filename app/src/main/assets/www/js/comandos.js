@@ -46,7 +46,7 @@ export const FERRAMENTAS = [
     faz: a => acoes.comeca('andar', f => tq.andaCm(Math.max(-300, Math.min(300, +a.cm || 0)), 70, () => f.cancelado)) },
   { nome: 'self.tanque.girar', desc: 'Gira no lugar pelo giroscópio. Positivo = direita, negativo = esquerda. 360 = uma volta.',
     params: S({ graus: num('graus, -720 a 720') }, ['graus']), age: true,
-    pronto: a => { const g = Math.round(+a.graus || 0), m = Math.abs(g); return m === 360 ? 'Pronto, dei uma volta!' : m === 180 ? 'Pronto, dei meia volta.' : 'Pronto, girei ' + m + ' graus para a ' + lado(g) + '.'; },
+    pronto: a => { const g = Math.round(+a.graus || 0), m = Math.abs(g); return 'Pronto, girei ' + m + ' graus' + (m % 360 ? ' para a ' + lado(g) : '') + '!'; },
     faz: a => acoes.comeca('girar', f => tq.gira(Math.max(-720, Math.min(720, +a.graus || 0)), () => f.cancelado)) },
   { nome: 'self.tanque.parar', desc: 'Para tudo na hora: movimento, seguir, explorar, dança.', params: S({}),
     faz: () => { acoes.para('pedido'); musica.danca(false); return 'parei'; } },
@@ -56,7 +56,7 @@ export const FERRAMENTAS = [
     faz: a => a.para === 'meio' ? tq.rostoMeio() : tq.rosto(a.para === 'cima' ? 100 : 0) },
   { nome: 'self.tanque.manobra', desc: 'Faz uma manobra divertida.',
     params: S({ nome: { type: 'string', enum: ['danca', 'sacode', 'zigue', 'treme'] } }, ['nome']), age: true,
-    pronto: a => a.nome === 'danca' ? 'Pronto, dancei!' : 'Pronto!',
+    pronto: a => a.nome === 'danca' ? 'Pronto, dancei! Você gostou?' : a.nome === 'sacode' ? 'Pronto, me sacudi todinho!' : 'Pronto!',
     faz: a => acoes.comeca('manobra', f => tq.manobra(a.nome, () => f.cancelado)) },
   { nome: 'self.tanque.velocidade', desc: 'Muda a velocidade do tanque (20 a 100%).', params: S({ pct: num('porcentagem') }, ['pct']),
     pronto: a => 'Pronto, velocidade ' + Math.round(+a.pct) + ' por cento.',
@@ -91,7 +91,7 @@ export const FERRAMENTAS = [
     faz: a => acoes.comeca('ir até ' + a.nome, f => vaiAte(a.nome, f)) },
   { nome: 'self.mapa.lugares', desc: 'Lista as coisas e cômodos marcados no mapa e onde estou.', params: S({}),
     faz: () => { const l = memoria.lugares(); return (l.length ? 'marcados: ' + l.map(x => x.nome + ' (' + Math.round(mapa.distancia(x) / 10) * 10 + ' cm daqui)').join(', ') : 'nada marcado ainda') + (mapa.ondeEstou() ? '. Estou perto de: ' + mapa.ondeEstou() : ''); } },
-  { nome: 'self.camera.o_que_vejo', desc: 'O que a câmera vê agora, sem foto: pessoas (com nome se conheço) e coisas.', params: S({}), faz: () => descreve() },
+  { nome: 'self.camera.o_que_vejo', desc: 'Tira uma foto NOVA agora e diz o que aparece (pessoas, coisas, o que acontece). Chame de novo a cada "o que você vê?": a cena muda.', params: S({}), faz: () => vendoAgora() },
   { nome: 'self.camera.cor', desc: 'Diz a cor do que está bem no meio da câmera ("que cor é essa?").', params: S({}),
     faz: () => { const c = corDoMeio(); return c ? 'a cor no meio da câmera é ' + c : 'a câmera não está mandando imagem agora'; } },
   { nome: 'self.camera.take_photo', desc: 'Tira uma foto e pergunta a um modelo de visão (para ler, cores, detalhes).',
@@ -135,9 +135,9 @@ export const FERRAMENTAS = [
 ];
 
 // ------------------------------------------------------------------ foto para o servidor de visao do XiaoZhi
-async function perguntaFoto(pergunta, ctx) {
+async function perguntaFoto(pergunta, ctx, largura = 640) {
   const v = (ctx && ctx.url) ? ctx : voz.visao;
-  const jpeg = foto();
+  const jpeg = foto(largura, 0.85);
   if (!jpeg) return 'a câmera não está mandando imagem agora';
   if (!v || !v.url) return descreve() + ' (sem servidor de visão: descrição feita pelo celular)';
   const ids = JSON.parse(agora('ids')), cab = { 'Device-Id': ids.mac, 'Client-Id': ids.uuid };
@@ -145,6 +145,31 @@ async function perguntaFoto(pergunta, ctx) {
   emocao('curioso', 3000);
   const r = await pede('foto', { url: v.url, cab, pergunta: pergunta || 'O que você vê?', jpeg });
   return r.status === 200 ? r.texto : 'não consegui mandar a foto (' + r.status + '). Pelo celular: ' + descreve();
+}
+
+/** "o que voce esta vendo?": sempre um quadro novo da camera, analisado agora (servidor de visao), mais quem o celular reconhece */
+const PERGUNTA_VER = 'Descreva em português do Brasil, em 2 ou 3 frases curtas, o que aparece nesta foto agora: pessoas (o que estão fazendo), ' +
+  'objetos e animais com cor e onde estão (na frente, ao lado, no fundo) e que lugar parece ser. Seja específico, não invente.';
+async function vendoAgora() {
+  const local = descreve();
+  const v = voz.visao;
+  if (!v || !v.url || !foto(320, 0.5)) return local;
+  const r = await perguntaFoto(PERGUNTA_VER, null, 800);
+  if (/^não consegui/.test(r)) return local;
+  let txt = r;
+  try { const j = JSON.parse(r); txt = j.response || j.text || j.message || j.result || r; } catch (e) { }
+  const nomes = visao.cena.rostos.map(x => x.nome).filter(Boolean);
+  return String(txt) + (nomes.length ? ' (Reconheci: ' + nomes.join(', ') + '.)' : '');
+}
+let vendo = false;
+async function contaOQueVe() {
+  if (vendo) return; vendo = true;
+  emocao('curioso', 4000);
+  try {
+    const d = await vendoAgora();
+    if (!voz.conectado()) { voz.diz('Estou vendo ' + d.replace(/^vejo /, ''), { forca: true }); return; }
+    voz.conta('(Agora mesmo a câmera tirou uma foto nova. O que ela mostra: ' + d + ' Conte para a criança o que você está vendo, em 1 ou 2 frases curtas e animadas, em primeira pessoa.)');
+  } finally { vendo = false; }
 }
 
 // ------------------------------------------------------------------ executar (vale para MCP, voz direta, menu)
@@ -232,6 +257,43 @@ const AQUI_E = /^aqui [eé] (?:o |a )?(.+)$/;
 const CADE = /^(?:cad[eê]|onde (?:est[aá]|fica)|vai at[eé]|vai para|vai pra|me leva (?:at[eé]|para|pra)) (?:o |a |os |as )?(.+?)$/;
 const COMODOS = /^(sala|cozinha|quarto|banheiro|varanda|corredor|escrit[oó]rio|lavanderia|garagem|quintal)\b/;
 // sem acento (comparadas com simples(t))
+// numeros falados: "360", "trezentos e sessenta", "noventa", "um metro e meio"
+const UN = { zero: 0, um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, onze: 11, doze: 12, treze: 13,
+  quatorze: 14, catorze: 14, quinze: 15, dezesseis: 16, dezessete: 17, dezoito: 18, dezenove: 19, vinte: 20, trinta: 30, quarenta: 40, cinquenta: 50, sessenta: 60,
+  setenta: 70, oitenta: 80, noventa: 90, cem: 100, cento: 100, duzentos: 200, trezentos: 300, quatrocentos: 400, quinhentos: 500, seiscentos: 600, setecentos: 700,
+  oitocentos: 800, novecentos: 900, mil: 1000, meia: 0.5, meio: 0.5 };
+export function numero(txt) {
+  const t = String(txt || '').trim();
+  if (/^\d+([.,]\d+)?$/.test(t)) return parseFloat(t.replace(',', '.'));
+  let n = 0, achou = false;
+  for (const p of t.split(/\s+/)) { if (p === 'e') continue; if (!(p in UN)) return NaN; n += UN[p]; achou = true; }
+  return achou ? n : NaN;
+}
+// movimentos com numero: comecam na hora (o app corta o anuncio da IA e fala o "pronto" no fim)
+const GIRO = /^(?:gira|gire|girar|vira|vire|virar|roda|rode|rodar)(?: (.+?))?(?: graus?)?(?: (?:pra|para|a) (?:a )?(direita|esquerda))?$/;
+const ANDA = /^(?:anda|ande|andar|vai|va|ir)(?: (?:pra|para) (frente|tras))? (.+?) (centimetros?|cm|metros?)(?: (?:pra|para) (frente|tras))?$/;
+function movimento(st) {
+  let m;
+  if ((m = GIRO.exec(st)) && (m[1] || m[2])) {
+    let g = m[1] ? numero(m[1].replace(/^(uns|umas|mais) /, '')) : 90;
+    if (m[1] && /^(uma )?volta( completa| inteira)?$/.test(m[1])) g = 360;
+    if (!isFinite(g) || g <= 0 || g > 720) return false;
+    executa('self.tanque.girar', { graus: m[2] === 'esquerda' ? -g : g }, null, { fala: 'eu' }); return true;
+  }
+  if ((m = ANDA.exec(st))) {
+    let n = numero(m[2]); if (!isFinite(n) || n <= 0) return false;
+    if (/^metro/.test(m[3])) n *= 100;
+    const tras = (m[1] || m[4]) === 'tras';
+    executa('self.tanque.andar', { cm: Math.min(300, Math.round(n)) * (tras ? -1 : 1) }, null, { fala: 'eu' }); return true;
+  }
+  if (/^(?:faz|faca|faz ai|mostra) (?:uma |a )?danc(?:a|inha)|^danc(?:a|ar|e)(?: (?:uma )?(?:dancinha|pra mim|um pouco))?$|^(?:uma )?dancinha$/.test(st)) {
+    executa('self.tanque.manobra', { nome: 'danca' }, null, { fala: 'eu' }); return true;
+  }
+  if (/sacode|cachorrinho/.test(st) && st.split(' ').length <= 5) { executa('self.tanque.manobra', { nome: 'sacode' }, null, { fala: 'eu' }); return true; }
+  if (/^(?:faz (?:um )?)?zigue[ -]?zague$/.test(st)) { executa('self.tanque.manobra', { nome: 'zigue' }, null, { fala: 'eu' }); return true; }
+  if (/^(?:olha|olhe) (?:pra|para) (cima|baixo|frente)$/.test(st)) { const p = /cima/.test(st) ? 'cima' : /baixo/.test(st) ? 'baixo' : 'meio'; executa('self.tanque.cabeca', { para: p }, null, { fala: 'eu' }); return true; }
+  return false;
+}
 const RAPIDAS = [
   [/^(me segue|me siga|vem comigo|segue eu)$/, () => executa('self.tanque.seguir', { alvo: 'eu' }, null, { fala: 'eu' })],
   [/^(?:segue|siga|vai atras d[aoe]) (.+)$/, m => executa('self.tanque.seguir', { alvo: m[1] }, null, { fala: 'eu' })],
@@ -249,12 +311,13 @@ const RAPIDAS = [
   [/^(?:para|pare) a musiquinha$/, () => executa('self.baba.musiquinha', { nome: 'parar' }, null, { fala: 'eu' })],
   [/^ensina (?:ela |a [a-z]+ )?a falar (.+)$/, (m, t) => executa('self.baba.ensinar_palavra', { palavra: (/a falar (.+)$/.exec(t) || m)[1] }, null, { fala: 'eu' })],
   [/^velocidade normal$/, () => executa('self.tanque.velocidade', { pct: 60 }, null, { fala: 'eu' })],
+  [/^(?:o )?que (?:(?:voce|vc|tu) )?(?:esta|ta|tas|estas) vendo(?: agora)?$|^o que (?:voce|vc|tu) (?:ve|ves|enxerga)(?: agora)?$|^(?:me )?(?:diz|fala|conta) o que (?:voce|vc) (?:esta |ta )?vendo$/, () => contaOQueVe()],
   [/^(que|qual (e )?a) cor (e )?(essa|esse|isso|dessa|desse)$/, () => { const c = corDoMeio(); if (c) voz.diz('É ' + c + '!', { forca: true }); }],
 ];
 const LEMBRA = /^(?:salv[ae]|guard[ae]|grav[ae]|anot[ae])(?: isso)? na (?:sua )?mem[oó]ria(?: que|:)? (.+)$|^(?:lembr[ae]|lembre-se) (?:para sempre )?(?:que|de que) (.+)$/;
 const CASA = /^(liga|ligue|acende|acenda|desliga|desligue|apaga|apague) (?:o |a |os |as )?(.+)$/;
 export function fraseDireta(dito) {
-  const t = String(dito || '').toLowerCase().replace(/[.,!?¿¡]+/g, '').replace(/\s+/g, ' ').trim(), st = simples(t);
+  const t = String(dito || '').toLowerCase().replace(/[.,!?¿¡]+/g, '').replace(/\s+/g, ' ').trim().replace(/^(?:ei |oi |o |ô )?amiguinho /, ''), st = simples(t);
   if (/^(muito bem|gostei|adorei|legal|boa|isso ai)$/.test(st)) avisa('nota', 1);   // nota para o que ele acabou de fazer (a IA responde tambem)
   if (/^(nao gostei|nao faz isso|feio)$/.test(st)) avisa('nota', -1);
   if (PARA.test(st)) { voz.corta(); executa('self.tanque.parar', {}, null, { fala: 'eu' }); return true; }
@@ -269,6 +332,11 @@ export function fraseDireta(dito) {
   if ((m = CASA.exec(st)) && tuya.configurada() && tuya.achaJa(m[2])) {
     voz.corta(); executa('self.casa.aparelho', { nome: m[2], ligar: !/^(desliga|apaga)/.test(m[1]) }, null, { fala: 'eu' }); return true;
   }
+  if (tuya.pendente) {   // resposta para "qual?" da casa
+    const r = tuya.resolve(t);
+    if (r) { voz.corta(); Promise.resolve(r).then(x => voz.diz(/^(liguei|desliguei)/.test(x) ? 'Pronto, ' + x + '.' : x, { forca: true })); return true; }
+  }
+  if (movimento(st)) { voz.corta(); return true; }
   for (const [re, fn] of RAPIDAS) { const r = re.exec(st); if (r) { voz.corta(); fn(r, t); return true; } }
   return false;
 }

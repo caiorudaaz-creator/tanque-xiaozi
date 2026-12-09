@@ -36,8 +36,17 @@ A lista de 87 itens que o Caior marcou (fica / sai / depois) é a base da versã
 - 12 musiquinhas infantis de domínio público tocadas pelo próprio celular (sem internet): "toca uma musiquinha", "toca ciranda cirandinha".
 - Ensinar a falar: "ensina a falar papai" ou os botões papai, mamãe, vovó, vovô, titia, au-au (ou outra palavra) na página. Ele repete com variações ("Pa... pa... papai! Lívia, fala papai!") com a voz do XiaoZhi, sem parar de cuidar.
 
-## 2.3 — na fila
-- Placa: batidinha, sacudida, tontura, queda, de lado, cachorrinho. Falas guardadas com a voz do XiaoZhi.
+## 2.3 — só o app (placa fica na 6.4: o USB quebrou) ✅ 09/12/2026
+- Tela só com os olhos (sem texto, sem boca, sem bolinha); ícone de microfone aparece só quando está ouvindo. Olhos com a cor e o brilho do 1.29.
+- Movimentos começam na hora da frase ("gira trezentos e sessenta graus", "faz uma dancinha", ré…) e no fim ele confirma ("Pronto, girei 360 graus!").
+- Ré reta: o app anda de ré pelo /dirige (a placa segura o rumo pelo giroscópio), contornando o erro do /anda de ré da placa 6.4.
+- Escuta contínua: dá para interromper enquanto ele fala (compara o microfone com o próprio eco), sem obedecer a própria voz; o começo da frase de quem interrompe não se perde.
+- No colo: "Me coloca no chão, por favor, eu gosto de ficar no chão!" (repete se continuar no colo, agradece quando volta). Toquinho com ele parado: reage falando.
+- "O que você está vendo?": foto nova a cada pergunta, analisada pelo servidor de visão do XiaoZhi, mais os rostos que ele conhece.
+- Tuya como no 1.x: cada botão de um interruptor múltiplo vira um aparelho com o nome do Smart Life (ventilador, luz da escada, luz…), com apelidos e "qual?" quando há dúvida.
+
+## Depois (precisa da placa)
+- Placa: batidinha, sacudida, tontura, queda, de lado, cachorrinho como eventos da placa. Falas guardadas com a voz do XiaoZhi.
 
 ## 2.4 — na fila
 - Estátua, esconde-esconde, pega-pega, pedra/papel/tesoura com placar (X/quadrado/triângulo), 9 dancinhas que aprendem, previsão do tempo, recados, botões e apelidos da Tuya.
