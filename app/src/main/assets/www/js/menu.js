@@ -72,7 +72,7 @@ const AGORA = [
   { ic: '🚶', nome: 'Me seguir', sub: 'segue você com a câmera', faz: () => faz('self.tanque.seguir', { alvo: 'eu' }) },
   { ic: '✋', nome: 'Seguir a mão', sub: 'mostre a mão para ele', faz: () => faz('self.tanque.seguir', { alvo: 'mão' }) },
   { ic: '🧭', nome: 'Explorar', sub: 'passeia e desenha o mapa', faz: () => faz('self.tanque.explorar') },
-  { ic: '🔎', nome: 'Procurar pessoa', sub: 'gira procurando alguém', faz: () => faz('self.tanque.procurar_pessoa', {}) },
+  { ic: '🔎', nome: 'Procurar pessoa', sub: 'gira procurando alguém', faz: () => faz('self.tanque.procurar', {}) },
   { ic: '💃', nome: 'Dançar', sub: 'uma dancinha', faz: () => faz('self.tanque.manobra', { nome: 'danca' }) },
   { ic: '👶', nome: 'Babá eletrônica', sub: () => 'cuida de ' + (cfg.babaNome || 'neném') + ' de longe', faz: () => faz('self.baba.ligar', {}) },
   { ic: '🗺️', nome: 'Mapa', sub: 'onde estão as coisas', painel: painelMapa },
@@ -132,8 +132,9 @@ function painelMusica(p) {
       bt('🔉', () => musica.controla('menos')), bt('🔊', () => musica.controla('mais')))),
     grupo('Dança', linha(h('span', { textContent: 'O tanque dança no ritmo da música que está tocando.' }),
       bt('Dançar', () => { musica.danca(true); fecha(); }, 'forte'), bt('Parar', () => musica.danca(false)))),
-    grupo('Tocar sem sair do rosto', h('small', { textContent: musica.porTras() ? 'Liberado ✓: com o Spotify aberto em segundo plano, ele toca por trás.' : 'Libere o "acesso às notificações" para o Amiguinho; assim, com o Spotify aberto em segundo plano, ele toca sem mostrar a tela do Spotify.' }),
-      bt('Liberar acesso', () => musica.pedePorTras())),
+    grupo('Tocar sem sair do rosto',
+      h('small', { textContent: '1) Acesso às notificações: ' + (musica.porTras() ? 'liberado ✓' : 'falta') + '. 2) Sobrepor a outros apps: ' + (musica.podeVoltar() ? 'liberado ✓' : 'falta') + '. Com as duas, ele toca e troca de música sem sair dos olhos.' }),
+      linha(bt('Liberar notificações', () => musica.pedePorTras()), bt('Liberar sobrepor', () => agora('spotify', { acao: 'pedeVoltar' })))),
     painelBluetooth());
 }
 function painelBluetooth() {

@@ -7,7 +7,7 @@ import { tanque } from './tanque.js';
 import * as tq from './tanque.js';
 import * as acoes from './acoes.js';
 import { voz } from './voz.js';
-import { visao, descreve, foto, fotoNova, aprendeCoisa, oQueEIsso, aprendeRosto, coisasConhecidas, corDoMeio } from './visao.js';
+import { visao, descreve, foto, fotoNova, aprendeCoisa, oQueEIsso, rotuloDe, aprendeRosto, coisasConhecidas, corDoMeio } from './visao.js';
 import { memoria } from './memoria.js';
 import { mapa, vaiAte } from './mapa.js';
 import { segue, alvoDoTexto } from './seguir.js';
@@ -28,6 +28,44 @@ function prontoDe(f, a, r) {
   if (typeof r === 'string' && FIM[r]) return FIM[r];
   return f.pronto ? f.pronto(a, r) : (typeof r === 'string' && /^(não|nao|erro)/i.test(r) ? r : 'Pronto!');
 }
+// PROCURAR uma coisa: gira devagar (passos de 25 graus pelo giroscopio), espera a camera firmar e olha.
+// Coisa ensinada: compara com as fotos guardadas; coisa que o detector conhece (planta, bola...): pelo detector;
+// outra coisa: pergunta ao servidor de visao a cada passo. Achou duas vezes seguidas: centraliza, para e avisa.
+const CAMPO = 62;
+async function procuraCoisa(nome, ficha) {
+  const rotulo = rotuloDe(nome);
+  tq.rostoMeio();
+  visao.querCoisa++; visao.procurando = rotulo || nome;
+  try {
+    let girado = 0, visto = 0;
+    while (!ficha.cancelado && girado <= 360) {
+      await espera(rotulo ? 900 : 300);             // camera firma e o detector olha uns quadros
+      if (ficha.cancelado) break;
+      let x = null;
+      if (rotulo) {
+        const o = visao.cena.objetos.filter(o => o.rotulo === rotulo && (o.aprendida || o.score >= 0.5)).sort((a, b) => b.score - a.score)[0];
+        if (o) x = o.x;
+      } else {
+        const r = await perguntaFoto('Tem ' + nome + ' nesta foto? Responda só com uma palavra: ESQUERDA, MEIO ou DIREITA (onde está na foto), ou NAO se não tiver.', null, 480);
+        const t = simples(String(r));
+        if (/esquerda/.test(t)) x = 0.2; else if (/direita/.test(t)) x = 0.8; else if (/\bmeio\b|centro/.test(t)) x = 0.5;
+        if (x !== null && cfg.camEspelho) x = 1 - x;
+      }
+      if (x !== null) {
+        if (++visto >= (rotulo ? 2 : 1)) {
+          const g = Math.round((x - 0.5) * CAMPO);
+          if (Math.abs(g) > 6) await tq.gira(g, () => ficha.cancelado);
+          return ficha.cancelado ? 'cancelado' : 'achei';
+        }
+        continue;                                      // viu uma vez: olha de novo antes de dizer que achou
+      }
+      visto = 0;
+      await tq.gira(25, () => ficha.cancelado); girado += 25;
+    }
+    return ficha.cancelado ? 'cancelado' : 'nao achei';
+  } finally { visao.querCoisa--; visao.procurando = ''; }
+}
+
 async function procuraPessoa(nome, ficha) {
   tq.rostoMeio();
   for (let i = 0; i < 12 && !ficha.cancelado; i++) {
@@ -74,10 +112,12 @@ export const FERRAMENTAS = [
       if (!f.cancelado) tq.para();
       return 'parou';
     }) },
-  { nome: 'self.tanque.procurar_pessoa', desc: 'Gira procurando alguém (ou uma pessoa pelo nome) com a câmera.',
-    params: S({ nome: txt('nome (opcional)') }), age: true,
-    faz: a => acoes.comeca('procurar', f => procuraPessoa(a.nome, f).then(r => { return r; })),
-    pronto: (a, r) => r === 'achei' ? (a.nome ? 'Achei você, ' + a.nome + '!' : 'Achei!') : 'Não achei ninguém.' },
+  { nome: 'self.tanque.procurar', desc: 'Gira devagar olhando até achar alguém (vazio/nome) ou uma coisa ("a planta").',
+    params: S({ nome: txt('pessoa ou coisa (vazio = alguém)') }), age: true,
+    faz: a => acoes.comeca('procurar', f => ehPessoa(a.nome) ? procuraPessoa(a.nome, f) : procuraCoisa(a.nome, f)),
+    pronto: (a, r) => ehPessoa(a.nome)
+      ? (r === 'achei' ? (a.nome ? 'Achei você, ' + a.nome + '!' : 'Achei!') : 'Não achei ninguém.')
+      : (r === 'achei' ? achouFrase(a.nome) : 'Dei uma volta inteira e não encontrei ' + a.nome + '. Me mostra onde está?') },
   { nome: 'self.tanque.estado', desc: 'Bateria, distância na frente, se está andando, onde está no mapa.', params: S({}),
     faz: () => { const e = tanque.e; if (!tanque.online) return 'a placa do tanque não está conectada';
       return `bateria ${e.bat}%; obstáculo a ${e.dok ? e.d + ' cm' : '? cm'}; ${e.mov}; ${mapa.ondeEstou() ? 'perto de ' + mapa.ondeEstou() : 'posição ' + Math.round(tanque.pose.x) + ',' + Math.round(tanque.pose.y)}; giroscópio ${e.imu ? 'ok' : 'desligado'}`; } },
@@ -93,7 +133,7 @@ export const FERRAMENTAS = [
     faz: () => { const l = memoria.lugares(); return (l.length ? 'marcados: ' + l.map(x => x.nome + ' (' + Math.round(mapa.distancia(x) / 10) * 10 + ' cm daqui)').join(', ') : 'nada marcado ainda') + (mapa.ondeEstou() ? '. Estou perto de: ' + mapa.ondeEstou() : ''); } },
   { nome: 'self.camera.o_que_vejo', desc: 'Tira uma foto NOVA agora e diz o que aparece (pessoas, coisas, o que acontece). Chame de novo a cada "o que você vê?": a cena muda.', params: S({}), faz: () => vendoAgora() },
   { nome: 'self.camera.coisa', desc: 'Coisas que me ensinam: acao aprender (mostram e dizem o nome), o_que_e (o que está na frente), esquecer.',
-    params: S({ acao: { type: 'string', enum: ['aprender', 'o_que_e', 'esquecer'] }, nome: txt('nome') }, ['acao']), faz: a => coisaEnsinada(a.acao, a.nome) },
+    params: S({ acao: { type: 'string', enum: ['aprender', 'o_que_e', 'esquecer'] }, nome: txt('nome'), historia: txt('história') }, ['acao']), faz: a => coisaEnsinada(a.acao, a.nome, a.historia) },
   { nome: 'self.camera.cor', desc: 'Diz a cor do que está bem no meio da câmera ("que cor é essa?").', params: S({}),
     faz: () => { const c = corDoMeio(); return c ? 'a cor no meio da câmera é ' + c : 'a câmera não está mandando imagem agora'; } },
   { nome: 'self.camera.take_photo', desc: 'Tira uma foto e pergunta a um modelo de visão (para ler, cores, detalhes).',
@@ -110,7 +150,7 @@ export const FERRAMENTAS = [
   { nome: 'self.rosto.emocao', desc: 'Mostra uma emoção nos olhos e nas luzes.', params: S({ emocao: { type: 'string', enum: emocoes() } }, ['emocao']),
     faz: a => emocao(a.emocao, 5000) ? 'ok' : 'não conheço essa emoção' },
   { nome: 'self.musica.tocar', desc: 'Toca uma música no Spotify (nome, artista ou estilo).', params: S({ busca: txt('o que tocar') }, ['busca']), age: true,
-    pronto: a => 'Pronto, coloquei ' + a.busca + '.', faz: a => musica.toca(a.busca) },
+    pronto: (a, r) => r === 'ok' ? 'Pronto, coloquei ' + a.busca + '.' : r, faz: a => musica.toca(a.busca) },
   { nome: 'self.musica.controlar', desc: 'Controla a música e a dança: pausa, continua, próxima, anterior, mais alto, mais baixo, dançar, parar de dançar.',
     params: S({ acao: { type: 'string', enum: ['pausa', 'continua', 'proxima', 'anterior', 'mais', 'menos', 'dancar', 'parar_danca'] } }, ['acao']),
     faz: a => a.acao === 'dancar' ? musica.danca(true) : a.acao === 'parar_danca' ? musica.danca(false) : musica.controla(a.acao) },
@@ -150,12 +190,13 @@ async function perguntaFoto(pergunta, ctx, largura = 640) {
   return r.status === 200 ? r.texto : 'não consegui mandar a foto (' + r.status + '). Pelo celular: ' + descreve();
 }
 
-async function coisaEnsinada(acao, nome) {
+async function coisaEnsinada(acao, nome, historia = '') {
   nome = String(nome || '').trim().replace(/^(o|a|um|uma) /i, '');
   if (acao === 'aprender') {
     if (!nome) return 'preciso do nome da coisa';
     emocao('curioso', 5000);
-    try { await aprendeCoisa(nome); } catch (e) { return 'não consegui aprender: ' + (e.message || e); }
+    try { await aprendeCoisa(nome, historia); } catch (e) { return 'não consegui aprender: ' + (e.message || e); }
+    if (historia) memoria.lembra(nome + ': ' + historia);
     emocao('feliz', 3000);
     return 'aprendi: isso é ' + nome;
   }
@@ -163,6 +204,12 @@ async function coisaEnsinada(acao, nome) {
   const q = await oQueEIsso();
   if (q) return 'é ' + q.nome + ' (me ensinaram)';
   return vendoAgora();
+}
+const ehPessoa = nome => !nome || /^(alguem|alguém|gente|uma pessoa|pessoa|eu|mim)$/i.test(String(nome).trim()) || memoria.pessoas().some(p => p.rostos.length && simples(p.nome) === simples(nome));
+function achouFrase(nome) {
+  const c = memoria.coisa(nome), n = c ? c.nome : String(nome).replace(/^(o|a|os|as|um|uma) /i, '');
+  const art = /^(minha|meu|sua|seu)\b/i.test(n) ? '' : (/a$|agem$|ade$/i.test(n.split(' ')[0]) ? 'a ' : 'o ');
+  return sorteia(['Ó, encontrei ' + art + doRobo(n) + '! Está bem na minha frente.', 'Achei! ' + (art ? art.trim().toUpperCase() + ' ' : '') + doRobo(n) + ' está bem aqui na minha frente!']);
 }
 /** "o que voce esta vendo?": sempre um quadro novo da camera, analisado agora (servidor de visao), mais quem o celular reconhece */
 const PERGUNTA_VER = 'Descreva em português do Brasil, em 2 ou 3 frases curtas, o que aparece nesta foto agora: pessoas (o que estão fazendo), ' +
@@ -332,12 +379,31 @@ const RAPIDAS = [
   [/^(que|qual (e )?a) cor (e )?(essa|esse|isso|dessa|desse)$/, () => { const c = corDoMeio(); if (c) voz.diz('É ' + c + '!', { forca: true }); }],
 ];
 // ensinar coisas: "isso é a minha caneca", "essa aqui se chama Dudu", "aprende que isso é uma girafa"
-const ENSINA = /^(?:aprend[ae](?: que)? |grav[ae](?: que)? |olha |ó )?(?:isso|isto|esse|essa|este|esta)(?: aqui)? (?:e|se chama|chama) (?:o |a |um |uma )?((?:meu |minha |nosso |nossa |d[aoe] )?[a-zà-ú0-9-]+(?: (?:d[aoe] |[a-zà-ú0-9-]+)){0,3})$/;
+const ENSINA = /^(?:aprend[ae](?: que)? |grav[ae](?: que)? |olha |ó )?(?:isso|isto|esse|essa|este|esta)(?: aqui)? (?:e|se chama|chama) (?:o |a |um |uma )?((?:meu |minha |nosso |nossa |d[aoe] )?[a-zà-ú0-9-]+(?: (?!que )(?:d[aoe] |[a-zà-ú0-9-]+)){0,3}?)(?: (que .+))?$/;
 const doRobo = n => String(n).replace(/\bminha\b/g, 'sua').replace(/\bmeu\b/g, 'seu').replace(/\bnossa\b/g, 'nossa');
 const ENSINA_T = new RegExp(ENSINA.source.replace('(?:e|se chama|chama)', '(?:e|é|se chama|chama)'));
 const NAO_E_NOME = /^(que|quem|qual|pra|para|so|o que|um pouco|muito|bem|bom|boa|legal|lindo|linda|feio|feia|nada|tudo|certo|errado|verdade|mentira|assim|isso|demais|chato|chata|ruim|otimo|engracado|estranho|incrivel|meu deus)\b/;
 const O_QUE_E = /^(?:e )?(?:o )?que (?:que )?(?:e|eh) (?:isso|isto|esse|essa|este|esta)(?: aqui| ai)?$|^(?:voce )?sabe o que (?:e|eh) (?:isso|isto)(?: aqui)?$|^(?:isso|isto) (?:e|eh) o que$/;
+const ACHA = /^(?:encontr[ae]|ach[ae]|procur[ae]|busc[ae]|vai procurar|vai achar|tenta achar|tente achar)(?: (?:pra mim|para mim))? (?:o |a |os |as |meu |minha |o meu |a minha )?(.+?)(?: pra mim| para mim)?$/;
 const ESQUECE_COISA = /^(?:esquece|esqueca) (?:o |a |do |da )?(?:objeto |coisa )?(.+)$/;
+const CTRL_MUSICA = [
+  [/^(?:(?:a )?proxima(?: musica)?|pula(?: (?:essa|a musica|essa musica))?|passa(?: (?:essa|a musica))?|troca(?: de| a)? musica|outra musica|muda(?: de| a)? musica)$/, 'proxima'],
+  [/^(?:(?:a )?musica anterior|volta(?: a| uma)? musica|a anterior)$/, 'anterior'],
+  [/^(?:pausa|pausar|pause|(?:para|pare|desliga|desligue)(?: a)? musica|silencio)$/, 'pausa'],
+  [/^(?:continua(?: a musica)?|volta a tocar|play|solta(?: a)? musica|despausa)$/, 'continua'],
+  [/^(?:(?:mais )?alto|aumenta(?: o)?(?: volume| som)?|mais volume)$/, 'mais'],
+  [/^(?:(?:mais )?baixo|abaixa(?: o)?(?: volume| som)?|menos volume)$/, 'menos'],
+];
+const TOCA = /^(?:toca|toque|coloca|coloque|bota|bote|poe|ponha|quero ouvir|tocar)(?: a| o| uma| um)?(?: musica| musicas| cancao)?(?: d[aoe]| d[ao]s)? (.+)$/;
+function comandoDeMusica(st, t) {
+  for (const [re, acao] of CTRL_MUSICA) if (re.test(st)) return () => executa('self.musica.controlar', { acao }, null, {});
+  const m = TOCA.exec(st);
+  if (m && !/musiquinha|^aqui$|^ai$|^isso$/.test(m[1]) && m[1].split(' ').length <= 6) {
+    const n = m[1].split(' ').length, busca = t.split(' ').slice(-n).join(' ');   // com acentos, como foi dito
+    return () => executa('self.musica.tocar', { busca }, null, { fala: 'eu' });
+  }
+  return null;
+}
 const LEMBRA = /^(?:salv[ae]|guard[ae]|grav[ae]|anot[ae])(?: isso)? na (?:sua )?mem[oó]ria(?: que|:)? (.+)$|^(?:lembr[ae]|lembre-se) (?:para sempre )?(?:que|de que) (.+)$/;
 const CASA = /^(liga|ligue|acende|acenda|desliga|desligue|apaga|apague) (?:o |a |os |as )?(.+)$/;
 export function fraseDireta(dito) {
@@ -347,6 +413,9 @@ export function fraseDireta(dito) {
   if (PARA.test(st)) { voz.corta(); executa('self.tanque.parar', {}, null, { fala: 'eu' }); return true; }
   // nao obedece a propria voz nem a letra da musica
   if (voz.ecoDaPropria(t)) { log('ignorei (era a minha voz):', t); return false; }
+  // musica: funciona mesmo com a musica tocando (o resto e ignorado para nao obedecer a letra da musica)
+  const mc = comandoDeMusica(st, t);
+  if (mc) { voz.corta(); mc(); return true; }
   if (musica.tocando()) return false;
   let m;
   if ((m = AQUI_E.exec(t)) && COMODOS.test(m[1])) { voz.corta(); executa('self.mapa.marcar', { nome: m[1], tipo: 'comodo' }, null, { fala: 'eu' }); return true; }
@@ -354,14 +423,21 @@ export function fraseDireta(dito) {
   if ((m = CADE.exec(t)) && memoria.lugar(m[1])) { voz.corta(); executa('self.mapa.ir_ate', { nome: m[1] }, null, { fala: 'eu' }); return true; }
   if (O_QUE_E.test(st)) {
     voz.corta();
-    oQueEIsso().then(q => q ? voz.diz(sorteia(['Isso é ' + doRobo(q.nome) + '!', 'Eu sei! É ' + doRobo(q.nome) + '!']), { forca: true }) : contaOQueVe('Diga o que é a coisa que está no meio da foto, bem na frente da câmera.'));
+    oQueEIsso().then(q => { const c = q && memoria.coisa(q.nome); return c && c.historia && voz.conectado()
+      ? voz.conta('(A câmera reconheceu uma coisa que te ensinaram: ' + c.nome + '. A história: "' + c.historia + '" (quem contou foi a pessoa falando com você). Diga numa frase curta e carinhosa o que é, lembrando a história.)')
+      : q ? voz.diz(sorteia(['Isso é ' + doRobo(q.nome) + '!', 'Eu sei! É ' + doRobo(q.nome) + '!']), { forca: true }) : contaOQueVe('Diga o que é a coisa que está no meio da foto, bem na frente da câmera.'); });
     return true;
   }
   if ((m = ENSINA.exec(st)) && !NAO_E_NOME.test(m[1])) {
-    const nome = (ENSINA_T.exec(t) || m)[1];
+    const mt = ENSINA_T.exec(t) || m, nome = mt[1], historia = mt[2] || '';
     voz.corta();
-    coisaEnsinada('aprender', nome).then(r => voz.diz(/^aprendi/.test(r) ? sorteia(['Oba! Aprendi: isso é ' + doRobo(nome) + '!', 'Pronto, guardei! Isso é ' + doRobo(nome) + '.']) : 'Ops, ' + r + '. Mostra de novo bem na frente da câmera?', { forca: true }));
+    voz.diz(sorteia(['Deixa eu ver... vira devagar para eu ver de vários lados!', 'Hum, deixa eu olhar bem... mostra de vários lados!']), { forca: true });
+    coisaEnsinada('aprender', nome, historia).then(r => voz.diz(/^aprendi/.test(r) ? (historia ? 'Pronto, guardei na memória: ' + doRobo(nome) + ', e a história também!' : sorteia(['Oba! Aprendi: isso é ' + doRobo(nome) + '!', 'Pronto, guardei! Isso é ' + doRobo(nome) + '.'])) : 'Ops, ' + r + '. Mostra de novo bem na frente da câmera?', { forca: true }));
     return true;
+  }
+  if ((m = ACHA.exec(st)) || (/^(?:cade|onde (?:esta|fica)) /.test(st) && (m = CADE.exec(st)) && !memoria.lugar(m[1]))) {
+    const alvo = m[1].replace(/^(o |a |os |as )/, '');
+    voz.corta(); executa('self.tanque.procurar', { nome: alvo }, null, { fala: 'eu' }); return true;
   }
   if ((m = ESQUECE_COISA.exec(st)) && memoria.coisa(m[1])) { voz.corta(); const c = memoria.coisa(m[1]).nome; memoria.esqueceCoisa(c); voz.diz('Pronto, esqueci ' + c + '.', { forca: true }); return true; }
   if ((m = LEMBRA.exec(t))) { voz.corta(); executa('self.memoria.lembrar', { fato: m[1] || m[2] }, null, { fala: 'eu' }); return true; }

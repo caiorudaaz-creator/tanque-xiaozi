@@ -6,7 +6,7 @@ import { FaceDetector, ObjectDetector, PoseLandmarker, ImageEmbedder, FilesetRes
 import { cfg, log, avisa, espera, simples } from './nucleo.js';
 import { memoria } from './memoria.js';
 
-export const visao = { ligada: false, cena: { t: 0, rostos: [], objetos: [], pose: null, alvo: null }, querPose: 0, querCoisa: 0 };
+export const visao = { ligada: false, cena: { t: 0, rostos: [], objetos: [], pose: null, alvo: null }, querPose: 0, querCoisa: 0, procurando: '' };
 let video, detRosto, detCoisas, detPose, faceapi = null, quadro = 0, ultReconhece = 0, simuladaAte = 0;
 
 /** cena vinda de fora (testes no tanque virtual): a camera de verdade fica em segundo plano por ms */
@@ -157,6 +157,7 @@ export const quadroIdade = () => ultQuadroEm ? Date.now() - ultQuadroEm : 1e9;
 // ------------------------------------------------------------------ coisas que ensinaram (impressao digital da imagem)
 // "isso e a minha caneca": guarda vetores do MobileNet do meio da camera; depois compara com o meio e com as caixas do detector.
 let embedder = null, embCarregando = null, fsVisao = null, aprendidas = [], ultAprendidas = 0;
+const ultVista = {};
 const SIM_MIN = 0.78, FOLGA_MIN = 0.03;
 async function carregaEmbedder() {
   if (embedder) return embedder;
@@ -179,17 +180,19 @@ function vetorDe(cx, cy, lado) {
   try { const r = embedder.embed(ec); return Float32Array.from(r.embeddings[0].floatEmbedding); } catch (e) { return null; }
 }
 /** aprende a coisa que esta bem no meio da camera: varias amostras em ~3 s, em tamanhos diferentes */
-export async function aprendeCoisa(nome) {
+export async function aprendeCoisa(nome, historia = '') {
   if (!visao.ligada) throw new Error('a câmera não está ligada');
   if (!await carregaEmbedder()) throw new Error('o modelo de aprender coisas não carregou');
+  // ~5 s olhando enquanto a pessoa vira a coisa devagar: varios angulos e tamanhos
   const vs = [];
-  for (const lado of [0.45, 0.6, 0.75, 0.5, 0.65, 0.55]) {
+  for (const lado of [0.45, 0.6, 0.75, 0.5, 0.65, 0.55, 0.4, 0.7, 0.6, 0.5]) {
     await fotoNova(160, 0.3);   // espera um quadro novo
     const v = vetorDe(0.5, 0.5, lado); if (v) vs.push(v);
-    await espera(350);
+    await espera(400);
   }
   if (vs.length < 3) throw new Error('não consegui ver direito');
-  memoria.guardaCoisa(nome, vs);
+  const jpeg = foto(240, 0.6);   // uma fotinho para lembrar (aparece na pagina do outro celular)
+  memoria.guardaCoisa(nome, vs, { historia, foto: jpeg });
   return vs.length;
 }
 /** o que e isso no meio da camera (so as coisas que me ensinaram) */
@@ -210,6 +213,8 @@ function procuraAprendidas(objetos) {
   for (const l of lugares) {
     const v = vetorDe(l.x, l.y, l.lado), q = v && memoria.qualCoisa(v);
     if (!q || q.sim < SIM_MIN || q.folga < FOLGA_MIN) continue;
+    // reconheceu com folga mas de um jeito um pouco diferente: guarda mais esse angulo (aprende sozinho, devagar)
+    if (q.sim < 0.9 && q.sim > SIM_MIN + 0.04 && q.folga > 0.08 && Date.now() - (ultVista[q.nome] || 0) > 60000) { ultVista[q.nome] = Date.now(); memoria.vistaNova(q.nome, v); }
     const ant = achadas.get(q.nome);
     if (!ant || q.sim > ant.score) achadas.set(q.nome, { rotulo: '@' + q.nome, nome: q.nome, score: q.sim, aprendida: true, x: espelha(l.x), y: l.y, w: l.lado * 0.75, h: l.lado });
   }
@@ -253,7 +258,7 @@ async function laco() {
           const b = d.boundingBox, cat = d.categories[0];
           return { rotulo: cat.categoryName, nome: nomeDaCoisa(cat.categoryName), score: cat.score, x: espelha((b.originX + b.width / 2) / W), y: (b.originY + b.height / 2) / H, w: b.width / W, h: b.height / H };
         });
-        if (quadro % 6 === 0 || String(alvoRotulo).startsWith('@')) procuraAprendidas(novo.objetos);
+        if (quadro % 6 === 0 || String(alvoRotulo).startsWith('@') || String(visao.procurando).startsWith('@')) procuraAprendidas(novo.objetos);
         if (Date.now() - ultAprendidas < 2500) novo.objetos = novo.objetos.concat(aprendidas);
         if (visao.querCoisa > 0 && alvoRotulo) {   // confirma o alvo (ou trava nele na primeira vez que aparece)
           const cx = o2 => espelha(o2.x);   // volta para a imagem crua (espelhar duas vezes desfaz)

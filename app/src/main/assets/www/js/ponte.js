@@ -58,7 +58,7 @@ const navegador = {
       }
       case 'wsFecha': { const w = this.ws; this.ws = null; if (w) w.close(); return 'ok'; }
       case 'fala': (window.falasDoTeste = window.falasDoTeste || []).push(a.texto); return 'ok';
-      case 'spotify': (window.spotifyDoTeste = window.spotifyDoTeste || []).push(a); return a.acao === 'tem' ? 'sim' : 'ok';
+      case 'spotify': (window.spotifyDoTeste = window.spotifyDoTeste || []).push(a); return ['tem', 'porTras', 'podeVoltar'].includes(a.acao) ? 'sim' : a.acao === 'tocando' ? 'nao' : 'ok';
       case 'memoriaGuarda': localStorage.setItem('_copia', a.json); return 'navegador (teste)';
       case 'memoriaLe': return localStorage.getItem('_copia') || '';
       case 'rede': return '{"wifiTanque":true,"celular":false,"redes":"navegador"}';

@@ -158,5 +158,5 @@ setInterval(() => {
     tq.rostoMeio();
   });
   if (o === 'passear') { if (podeFalar(60000)) voz.diz(sorteia(['Vou dar uma voltinha!', 'Que tédio... vou passear.'])); executa('self.tanque.explorar'); setTimeout(() => acoes.atividade.nome === 'explorar' && acoes.para('fim do passeio'), 40000); }
-  if (o === 'procurar') executa('self.tanque.procurar_pessoa', {});
+  if (o === 'procurar') executa('self.tanque.procurar', {});
 }, 5000);

@@ -289,6 +289,9 @@ final class Ponte {
             case "tocando": return musica.tocando() ? "sim" : "nao";
             case "porTras": return musica.podePorTras() ? "sim" : "nao";
             case "pedePorTras": musica.pedePorTras(); return "ok";
+            case "podeVoltar": return musica.podeVoltar() ? "sim" : "nao";
+            case "pedeVoltar": musica.pedeVoltar(); return "ok";
+            case "jeito": return musica.jeito;
             case "ritmo": return musica.ouveRitmo(f -> evento("batida", Musica.fmt(f))) ? "ok" : "";
             case "semRitmo": musica.paraRitmo(); return "ok";
             default: musica.controla(acao); return "ok";

@@ -31,6 +31,7 @@ function salva() {
   clearTimeout(timerCopia);
   timerCopia = setTimeout(() => { const onde = agora('memoriaGuarda', { json: JSON.stringify(m) }); if (!onde) log('não consegui gravar a cópia da memória'); }, 3000);
 }
+const curto = v => Array.from(v, x => Math.round(x * 1000) / 1000);
 const chave = nome => simples(nome).replace(/^(o|a|os|as) /, '');
 
 export const memoria = {
@@ -69,11 +70,15 @@ export const memoria = {
   esqueceLugar(nome) { const l = this.lugar(nome); if (!l) return false; delete m.lugares[chave(l.nome)]; salva(); return true; },
 
   // ---------------- coisas que ensinaram ("isso é a minha caneca"): impressoes digitais da imagem (vetores do MobileNet)
-  guardaCoisa(nome, vetores) {
-    const k = chave(nome), c = m.coisas[k] || (m.coisas[k] = { nome: String(nome).trim(), vetores: [], quando: Date.now() });
-    c.vetores = c.vetores.concat(vetores.map(v => Array.from(v, x => Math.round(x * 1000) / 1000))).slice(-10);
+  guardaCoisa(nome, vetores, { historia = '', foto = '' } = {}) {
+    const k = chave(nome), c = m.coisas[k] || (m.coisas[k] = { nome: String(nome).trim(), vetores: [], extras: [], quando: Date.now() });
+    c.vetores = c.vetores.concat(vetores.map(curto)).slice(-30);   // cada vez que ensinam de novo, junta mais angulos
+    if (historia) c.historia = historia;
+    if (foto) c.foto = foto;
     c.quando = Date.now(); salva();
   },
+  /** viu a coisa de um jeito novo (outro angulo/luz) e reconheceu com certeza: guarda essa vista tambem */
+  vistaNova(nome, v) { const c = this.coisa(nome); if (!c) return; c.extras = (c.extras || []).concat([curto(v)]).slice(-12); salva(); },
   coisas: () => Object.values(m.coisas),
   coisa(nome) {
     const k = chave(nome).replace(/^(minha|meu|sua|seu|nossa|nosso) /, '');
@@ -86,7 +91,7 @@ export const memoria = {
     let melhor = null, sim = 0, segundo = 0;
     for (const c of Object.values(m.coisas)) {
       let s = 0;
-      for (const r of c.vetores) { let d = 0; const n = Math.min(r.length, v.length); for (let i = 0; i < n; i++) d += r[i] * v[i]; if (d > s) s = d; }
+      for (const r of c.vetores.concat(c.extras || [])) { let d = 0; const n = Math.min(r.length, v.length); for (let i = 0; i < n; i++) d += r[i] * v[i]; if (d > s) s = d; }
       if (s > sim) { segundo = sim; sim = s; melhor = c.nome; } else if (s > segundo) segundo = s;
     }
     return melhor ? { nome: melhor, sim, folga: sim - segundo } : null;

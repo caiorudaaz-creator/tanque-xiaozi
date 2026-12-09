@@ -4,16 +4,30 @@ import { log, avisa, cfg, salvaCfg, simples } from './nucleo.js';
 import * as tq from './tanque.js';
 import { emocao } from './rosto.js';
 
-let dancando = false, ultPasso = 0, lado = 1;
+let dancando = false, ultPasso = 0, lado = 1, pendente = '';
 export const musica = {
   temSpotify: () => agora('spotify', { acao: 'tem' }) === 'sim',
   tocando: () => agora('spotify', { acao: 'tocando' }) === 'sim',
   toca(busca) {
     if (!this.temSpotify()) return 'o Spotify não está instalado neste celular';
-    agora('spotify', { acao: 'toca', busca: busca || 'músicas infantis' });
+    busca = busca || 'músicas infantis';
+    // para tocar sem sair do rosto o Android pede duas liberacoes (uma vez so): acesso as notificacoes
+    // (mandar no Spotify por tras) e sobrepor a outros apps (voltar para o rosto se o Spotify precisar abrir)
+    const falta = !this.porTras() ? 'porTras' : !this.podeVoltar() ? 'voltar' : '';
+    if (falta) {
+      pendente = busca;
+      setTimeout(() => falta === 'porTras' ? this.pedePorTras() : agora('spotify', { acao: 'pedeVoltar' }), 5000);
+      log('spotify: falta liberar', falta);
+      return falta === 'porTras'
+        ? 'Para tocar sem sair da minha carinha, preciso de uma liberação, só uma vez: vou abrir a tela do Android, ative o Amiguinho e volte. Aí eu toco ' + busca + '.'
+        : 'Falta uma liberação, só uma vez: vou abrir a tela, ative "sobrepor a outros apps" para o Amiguinho e volte. Aí eu toco ' + busca + '.';
+    }
+    agora('spotify', { acao: 'toca', busca });
     log('spotify: tocar', busca);
+    setTimeout(() => log('spotify: tocou', agora('spotify', { acao: 'jeito' }) || '?'), 8000);
     return 'ok';
   },
+  podeVoltar: () => agora('spotify', { acao: 'podeVoltar' }) !== 'nao',
   controla(acao) { agora('spotify', { acao }); return 'ok'; },
   volume(pct) { return +agora('volume', pct === undefined ? {} : { pct }) || 0; },
   danca(liga) {
@@ -49,4 +63,15 @@ aoEvento('batida', f => {
   ultPasso = Date.now(); lado = -lado;
   tq.dirige(0, lado * (35 + 40 * (+f || 0.5)));
   if (Math.random() < 0.2) emocao('feliz', 1500);
+});
+
+// voltou das liberacoes do Android: pede a proxima que falta ou toca a musica que estava esperando
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !pendente) return;
+  setTimeout(() => {
+    const b = pendente; pendente = '';
+    const r = musica.toca(b);
+    if (r !== 'ok') return import('./voz.js').then(m => m.voz.diz(r.replace(/^Para tocar sem sair da minha carinha, preciso de uma liberação, só uma vez/, 'Ainda falta a liberação'), { forca: true }));
+    import('./voz.js').then(m => m.voz.diz('Obrigado! Agora vou tocar ' + b + '.', { forca: true }));
+  }, 1200);
 });

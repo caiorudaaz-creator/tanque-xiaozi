@@ -67,26 +67,73 @@ final class Musica {
         return null;
     }
 
-    void toca(String busca) {
-        ui.post(() -> {
-            MediaController c = controleSpotify();
-            if (c != null) {
-                try {
-                    c.getTransportControls().playFromSearch(busca, new Bundle());
-                    final long ate = System.currentTimeMillis() + 4000;
-                    // confere: se o Spotify nao comecou por tras, abre do jeito normal
-                    ui.postDelayed(new Runnable() { public void run() {
-                        if (am.isMusicActive()) return;
-                        if (System.currentTimeMillis() < ate) ui.postDelayed(this, 300); else abreSpotify(busca);
-                    } }, 500);
-                    return;
-                } catch (Exception ignorado) { }
-            }
-            abreSpotify(busca);
-        });
+    /** como tocou da ultima vez: porTras | acordou | abriu (para o registro) */
+    volatile String jeito = "";
+
+    void toca(String busca) { ui.post(() -> tocaPorTras(busca, 0)); }
+
+    private void tocaPorTras(String busca, int tentativa) {
+        MediaController c = controleSpotify();
+        if (c != null) {
+            try {
+                final String antes = titulo(c);
+                c.getTransportControls().playFromSearch(busca, new Bundle());
+                final long ate = System.currentTimeMillis() + 6000;
+                // confere: a musica mudou (ou comecou)? Senao, abre do jeito normal
+                ui.postDelayed(new Runnable() { public void run() {
+                    MediaController c2 = controleSpotify();
+                    String agora = c2 != null ? titulo(c2) : "";
+                    boolean tocando = c2 != null && c2.getPlaybackState() != null && c2.getPlaybackState().getState() == android.media.session.PlaybackState.STATE_PLAYING;
+                    if (tocando && !agora.isEmpty() && !agora.equals(antes)) { jeito = tentativa == 0 ? "porTras" : "acordou"; return; }
+                    if (System.currentTimeMillis() < ate) ui.postDelayed(this, 300);
+                    else if (tocando) jeito = "porTras";   // continua tocando (talvez a mesma musica): fica no rosto
+                    else abreSpotify(busca);
+                } }, 600);
+                return;
+            } catch (Exception ignorado) { }
+        }
+        if (podePorTras() && tentativa == 0) {
+            // Spotify fechado: aperta "play" direto nele (como o botao do fone de ouvido). Ele liga por tras,
+            // cria a sessao de midia e ai da para pedir a musica sem sair do rosto.
+            acordaSpotify();
+            final long ate = System.currentTimeMillis() + 5000;
+            ui.postDelayed(new Runnable() { public void run() {
+                if (controleSpotify() != null) { ui.postDelayed(() -> tocaPorTras(busca, 1), 400); return; }
+                if (System.currentTimeMillis() < ate) ui.postDelayed(this, 300); else abreSpotify(busca);
+            } }, 400);
+            return;
+        }
+        abreSpotify(busca);
+    }
+
+    private static String titulo(MediaController c) {
+        try {
+            android.media.MediaMetadata m = c.getMetadata();
+            if (m == null) return "";
+            String t = m.getString(android.media.MediaMetadata.METADATA_KEY_TITLE);
+            return t == null ? "" : t + "|" + m.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST);
+        } catch (Exception e) { return ""; }
+    }
+
+    private void acordaSpotify() {
+        for (int acao : new int[]{KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) {
+            try {
+                Intent i = new Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(SPOTIFY);
+                i.putExtra(Intent.EXTRA_KEY_EVENT, new KeyEvent(acao, KeyEvent.KEYCODE_MEDIA_PLAY));
+                a.sendBroadcast(i);
+            } catch (Exception ignorado) { }
+        }
+    }
+
+    /** "sobrepor a outros apps" liberado: o Android deixa o app voltar para a frente sozinho depois de abrir o Spotify */
+    boolean podeVoltar() { return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(a); }
+
+    void pedeVoltar() {
+        try { a.startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + a.getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignorado) { }
     }
 
     private void abreSpotify(String busca) {
+        jeito = "abriu";
         try {
             Intent i = new Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH);
             i.setPackage(SPOTIFY);
@@ -116,12 +163,47 @@ final class Musica {
         am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, codigo));
     }
 
-    void controla(String acao) {
+    /** tecla de midia so para o Spotify (como o botao do fone): nao vai parar em outro app que tenha som */
+    private void teclaSpotify(int codigo) {
+        for (int acao : new int[]{KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) {
+            try {
+                Intent i = new Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(SPOTIFY);
+                i.putExtra(Intent.EXTRA_KEY_EVENT, new KeyEvent(acao, codigo));
+                a.sendBroadcast(i);
+            } catch (Exception ignorado) { }
+        }
+    }
+
+    /** pausa / continua / proxima / anterior: direto na sessao do Spotify (mais garantido); sem ela, tecla so para o Spotify */
+    private boolean controlaSpotify(String acao) {
+        MediaController c = controleSpotify();
+        if (c != null) {
+            try {
+                MediaController.TransportControls t = c.getTransportControls();
+                switch (acao) {
+                    case "pausa": t.pause(); return true;
+                    case "continua": t.play(); return true;
+                    case "proxima": t.skipToNext(); return true;
+                    case "anterior": t.skipToPrevious(); return true;
+                    default: return false;
+                }
+            } catch (Exception ignorado) { }
+        }
+        int k;
         switch (acao) {
-            case "pausa": tecla(KeyEvent.KEYCODE_MEDIA_PAUSE); break;
-            case "continua": tecla(KeyEvent.KEYCODE_MEDIA_PLAY); break;
-            case "proxima": tecla(KeyEvent.KEYCODE_MEDIA_NEXT); break;
-            case "anterior": tecla(KeyEvent.KEYCODE_MEDIA_PREVIOUS); break;
+            case "pausa": k = KeyEvent.KEYCODE_MEDIA_PAUSE; break;
+            case "continua": k = KeyEvent.KEYCODE_MEDIA_PLAY; break;
+            case "proxima": k = KeyEvent.KEYCODE_MEDIA_NEXT; break;
+            case "anterior": k = KeyEvent.KEYCODE_MEDIA_PREVIOUS; break;
+            default: return false;
+        }
+        if (temSpotify()) { teclaSpotify(k); return true; }
+        tecla(k); return true;
+    }
+
+    void controla(String acao) {
+        if (controlaSpotify(acao)) return;
+        switch (acao) {
             case "mais": case "menos":
                 for (int k = 0; k < 2; k++)
                     am.adjustStreamVolume(AudioManager.STREAM_MUSIC, "mais".equals(acao) ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, 0);

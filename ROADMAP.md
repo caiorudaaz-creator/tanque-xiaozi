@@ -51,6 +51,13 @@ A lista de 87 itens que o Caior marcou (fica / sai / depois) é a base da versã
 - Cumprimenta quem chega (conhecido pelo nome; desconhecido: "Oi! Quem é você?") e quem se aproxima ("Oi, Lívia! Chegou pertinho!").
 - Ensinar coisas: "isso é a minha caneca", "essa aqui se chama Dudu" → aprende pela imagem; "o que é isso?" responde; "segue a minha caneca" segue; "esquece a caneca". Fica na memória permanente (com a cópia em Downloads).
 
+## 2.3.2 — Spotify sem sair dos olhos e procurar coisas ✅ 09/12/2026
+- Spotify: com o Spotify fechado, o app aperta "play" nele por trás (como o botão do fone), espera ele ligar e pede a música, sem abrir a tela. Confere se a música mudou; só abre o Spotify se não der, e volta sozinho para os olhos (com "sobrepor a outros apps" liberado).
+- Na primeira vez que pedir música sem as liberações, ele avisa, abre a tela certa do Android e, ao voltar, toca a música pedida.
+- Próxima, anterior, pausa, continua, mais alto/baixo e "toca X" funcionam por frase direta, mesmo com música tocando, e vão direto para o Spotify (sessão de mídia), não para outro app.
+- "Encontre a planta" / "acha a minha caneca" / "cadê o ursinho": gira devagar (25° por vez pelo giroscópio), olhando a câmera; quando vê duas vezes, centraliza, para e diz "Ó, encontrei a planta! Está bem na minha frente." Sem achar numa volta inteira, avisa. Pessoas pelo nome também.
+- Ensinar com história: "isso é a planta que eu ganhei da vovó" → olha ~5 s enquanto você vira o objeto (vários ângulos), guarda as vistas, uma fotinho e a história; "o que é isso?" responde lembrando a história. Quando reconhece com certeza de um ângulo novo, guarda essa vista também.
+
 ## Depois (precisa da placa)
 - Placa: batidinha, sacudida, tontura, queda, de lado, cachorrinho como eventos da placa. Falas guardadas com a voz do XiaoZhi.
 

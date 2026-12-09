@@ -197,8 +197,8 @@ for (const [dito, nome] of [['Amiguinho, gire trezentos e sessenta graus.', 'gir
 // 4) "para!" direto (sem esperar a IA)
 manda({ type: 'stt', text: 'anda para frente um metro e meio' }); await espera(200);
 const andarR = mcp('tools/call', { name: 'self.tanque.andar', arguments: { cm: 150 } });   // responde so no fim
-await espera(1100);
-const andando = (await S('/estado')).mov;
+let andando = '';
+for (let i = 0; i < 20 && andando !== 'anda'; i++) { await espera(150); andando = (await S('/estado')).mov; }
 manda({ type: 'stt', text: 'Para!' }); await espera(500);
 T('"para!" para na hora', andando === 'anda' && (await S('/estado')).mov === 'parado', andando);
 const andarTxt = (await andarR).result.content[0].text;
@@ -394,6 +394,38 @@ await pag.click('.card b:text-is("Mapa")'); await espera(800); await foto('7_map
 await pag.click('#voltaMenu'); await pag.click('.card b:text-is("Controle")'); await espera(300); await foto('8_controle');
 await pag.click('#voltaMenu'); await pag.click('[data-aba=config]'); await pag.click('.card b:text-is("Jeito dele")'); await espera(200); await foto('9_jeito');
 
+// Spotify: com as liberações, manda tocar por trás (sem abrir tela) e confirma depois
+{
+  const r = await conversa('toca Ivete Sangalo', [['self.musica.tocar', { busca: 'Ivete Sangalo' }]], 'Tá bom!', 300);
+  const sp = await A(() => (window.spotifyDoTeste || []).filter(x => x.acao === 'toca').map(x => x.busca));
+  T('Spotify: pede para tocar por trás', sp.some(b => /ivete sangalo/i.test(b)), sp.join(','));
+  T('Spotify: confirma "coloquei"', /coloquei ivete sangalo/i.test(JSON.stringify(r)), JSON.stringify(r).slice(0, 120));
+}
+// música: controles funcionam por frase direta (mesmo com música tocando)
+{
+  manda({ type: 'stt', text: 'Próxima música' }); await espera(600);
+  manda({ type: 'stt', text: 'Pausa' }); await espera(600);
+  const nAntes = await A(() => (window.spotifyDoTeste || []).filter(x => x.acao === 'toca').length);
+  manda({ type: 'stt', text: 'Toca Anitta' }); await espera(800);
+  const sp = await A(() => (window.spotifyDoTeste || []).map(x => x.acao + ':' + (x.busca || '')));
+  const nDepois = sp.filter(x => x.startsWith('toca:')).length;
+  T('música: próxima e pausa', sp.includes('proxima:') && sp.includes('pausa:'), sp.slice(-6).join(','));
+  T('música: "toca Anitta" direto', nDepois > nAntes && sp.includes('toca:anitta'), sp.slice(-3).join(','));
+}
+// encontrar: gira olhando até achar a planta, para e avisa
+{
+  await A(() => amiguinho.injeta({ rostos: [], objetos: [] }, 1e9));
+  const a0 = xz.recebidos.length, h0 = (await S('/estado')).rumo;
+  manda({ type: 'stt', text: 'Encontre a planta' }); await espera(3500);
+  await A(() => amiguinho.injeta({ rostos: [], objetos: [{ rotulo: 'potted plant', nome: 'planta', score: 0.8, x: 0.5, y: 0.5, w: 0.2, h: 0.3 }] }, 1e9));
+  await espera(4000);
+  const h1 = (await S('/estado')).rumo;
+  const f5 = xz.recebidos.slice(a0).filter(o => o.type === 'listen' && o.state === 'detect').map(o => o.text);
+  T('encontrar: gira procurando', Math.abs(dif(h1, h0)) > 20, (h1 - h0).toFixed(0) + '°');
+  T('encontrar: para e diz que encontrou', f5.some(t => /encontrei|Achei/i.test(t)), f5.join(' | ').slice(0, 140));
+  T('encontrar: parou de girar', (await A(() => amiguinho.acoes.atividade.nome)) === '', '');
+  await A(() => amiguinho.injeta({}, 1e9));
+}
 T('sem erros de JavaScript na página', erros.length === 0, erros.slice(0, 3).join(' | '));
 console.log(`\n${ok} ok, ${falhas} falha(s)`);
 await nav.close(); sim.kill(); www.close(); servXz.close();
