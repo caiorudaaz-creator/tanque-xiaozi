@@ -62,6 +62,8 @@ A lista de 87 itens que o Caior marcou (fica / sai / depois) é a base da versã
 - Placa: batidinha, sacudida, tontura, queda, de lado, cachorrinho como eventos da placa. Falas guardadas com a voz do XiaoZhi.
 
 ## 2.4 — na fila
+- Estátua (só app): toca música, dança e para de repente gritando "Estátua!"; pela câmera compara o corpo de cada pessoa por uns segundos, diz quem mexeu ("Te peguei, Lívia, você mexeu o braço!") e conta os pontos.
+- Giroscópio do próprio celular (sem mexer na placa): sentir toques e sacudidas com mais precisão.
 - Estátua, esconde-esconde, pega-pega, pedra/papel/tesoura com placar (X/quadrado/triângulo), 9 dancinhas que aprendem, previsão do tempo, recados, botões e apelidos da Tuya.
 - Modo bebê, mapear sozinho, cômodo pela imagem, controle por outro celular.
 - Depois: gestos, convidar para brincar, rotina de dormir/acordar.
