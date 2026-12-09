@@ -1,13 +1,13 @@
 // COMANDOS: a lista unica do que o amiguinho sabe fazer. A IA do XiaoZhi chama pelo MCP;
 // algumas frases simples ("para!", "a arvore fica aqui", "cade a arvore?") tambem funcionam direto, sem esperar a IA.
 // Faz primeiro e fala depois ("Pronto, girei 90 graus"); uma acao nova cancela a anterior.
-import { VERSAO, log, simples, ouve, avisa, espera, cfg, salvaCfg } from './nucleo.js';
+import { VERSAO, log, simples, ouve, avisa, espera, cfg, salvaCfg, sorteia } from './nucleo.js';
 import { pede, agora } from './ponte.js';
 import { tanque } from './tanque.js';
 import * as tq from './tanque.js';
 import * as acoes from './acoes.js';
 import { voz } from './voz.js';
-import { visao, descreve, foto, aprendeRosto, coisasConhecidas, corDoMeio } from './visao.js';
+import { visao, descreve, foto, fotoNova, aprendeCoisa, oQueEIsso, aprendeRosto, coisasConhecidas, corDoMeio } from './visao.js';
 import { memoria } from './memoria.js';
 import { mapa, vaiAte } from './mapa.js';
 import { segue, alvoDoTexto } from './seguir.js';
@@ -92,6 +92,8 @@ export const FERRAMENTAS = [
   { nome: 'self.mapa.lugares', desc: 'Lista as coisas e cômodos marcados no mapa e onde estou.', params: S({}),
     faz: () => { const l = memoria.lugares(); return (l.length ? 'marcados: ' + l.map(x => x.nome + ' (' + Math.round(mapa.distancia(x) / 10) * 10 + ' cm daqui)').join(', ') : 'nada marcado ainda') + (mapa.ondeEstou() ? '. Estou perto de: ' + mapa.ondeEstou() : ''); } },
   { nome: 'self.camera.o_que_vejo', desc: 'Tira uma foto NOVA agora e diz o que aparece (pessoas, coisas, o que acontece). Chame de novo a cada "o que você vê?": a cena muda.', params: S({}), faz: () => vendoAgora() },
+  { nome: 'self.camera.coisa', desc: 'Coisas que me ensinam: acao aprender (mostram e dizem o nome), o_que_e (o que está na frente), esquecer.',
+    params: S({ acao: { type: 'string', enum: ['aprender', 'o_que_e', 'esquecer'] }, nome: txt('nome') }, ['acao']), faz: a => coisaEnsinada(a.acao, a.nome) },
   { nome: 'self.camera.cor', desc: 'Diz a cor do que está bem no meio da câmera ("que cor é essa?").', params: S({}),
     faz: () => { const c = corDoMeio(); return c ? 'a cor no meio da câmera é ' + c : 'a câmera não está mandando imagem agora'; } },
   { nome: 'self.camera.take_photo', desc: 'Tira uma foto e pergunta a um modelo de visão (para ler, cores, detalhes).',
@@ -137,8 +139,9 @@ export const FERRAMENTAS = [
 // ------------------------------------------------------------------ foto para o servidor de visao do XiaoZhi
 async function perguntaFoto(pergunta, ctx, largura = 640) {
   const v = (ctx && ctx.url) ? ctx : voz.visao;
-  const jpeg = foto(largura, 0.85);
+  const jpeg = await fotoNova(largura, 0.85);
   if (!jpeg) return 'a câmera não está mandando imagem agora';
+  log('foto para a visão:', Math.round(jpeg.length * 0.75 / 1024) + ' KB');
   if (!v || !v.url) return descreve() + ' (sem servidor de visão: descrição feita pelo celular)';
   const ids = JSON.parse(agora('ids')), cab = { 'Device-Id': ids.mac, 'Client-Id': ids.uuid };
   if (v.token) cab.Authorization = 'Bearer ' + v.token;
@@ -147,26 +150,40 @@ async function perguntaFoto(pergunta, ctx, largura = 640) {
   return r.status === 200 ? r.texto : 'não consegui mandar a foto (' + r.status + '). Pelo celular: ' + descreve();
 }
 
+async function coisaEnsinada(acao, nome) {
+  nome = String(nome || '').trim().replace(/^(o|a|um|uma) /i, '');
+  if (acao === 'aprender') {
+    if (!nome) return 'preciso do nome da coisa';
+    emocao('curioso', 5000);
+    try { await aprendeCoisa(nome); } catch (e) { return 'não consegui aprender: ' + (e.message || e); }
+    emocao('feliz', 3000);
+    return 'aprendi: isso é ' + nome;
+  }
+  if (acao === 'esquecer') return memoria.esqueceCoisa(nome) ? 'esqueci ' + nome : 'não conheço ' + nome;
+  const q = await oQueEIsso();
+  if (q) return 'é ' + q.nome + ' (me ensinaram)';
+  return vendoAgora();
+}
 /** "o que voce esta vendo?": sempre um quadro novo da camera, analisado agora (servidor de visao), mais quem o celular reconhece */
 const PERGUNTA_VER = 'Descreva em português do Brasil, em 2 ou 3 frases curtas, o que aparece nesta foto agora: pessoas (o que estão fazendo), ' +
   'objetos e animais com cor e onde estão (na frente, ao lado, no fundo) e que lugar parece ser. Seja específico, não invente.';
-async function vendoAgora() {
+async function vendoAgora(foco = '') {
   const local = descreve();
   const v = voz.visao;
-  if (!v || !v.url || !foto(320, 0.5)) return local;
-  const r = await perguntaFoto(PERGUNTA_VER, null, 800);
+  if (!v || !v.url) return local;
+  const r = await perguntaFoto(PERGUNTA_VER + (foco ? ' ' + foco : ''), null, 480);
   if (/^não consegui/.test(r)) return local;
   let txt = r;
   try { const j = JSON.parse(r); txt = j.response || j.text || j.message || j.result || r; } catch (e) { }
-  const nomes = visao.cena.rostos.map(x => x.nome).filter(Boolean);
-  return String(txt) + (nomes.length ? ' (Reconheci: ' + nomes.join(', ') + '.)' : '');
+  const nomes = visao.cena.rostos.map(x => x.nome).filter(Boolean).concat(visao.cena.objetos.filter(o => o.aprendida).map(o => o.nome));
+  return String(txt) + (nomes.length ? ' (Reconheci: ' + [...new Set(nomes)].join(', ') + '.)' : '');
 }
 let vendo = false;
-async function contaOQueVe() {
+async function contaOQueVe(foco = '') {
   if (vendo) return; vendo = true;
   emocao('curioso', 4000);
   try {
-    const d = await vendoAgora();
+    const d = await vendoAgora(foco);
     if (!voz.conectado()) { voz.diz('Estou vendo ' + d.replace(/^vejo /, ''), { forca: true }); return; }
     voz.conta('(Agora mesmo a câmera tirou uma foto nova. O que ela mostra: ' + d + ' Conte para a criança o que você está vendo, em 1 ou 2 frases curtas e animadas, em primeira pessoa.)');
   } finally { vendo = false; }
@@ -311,9 +328,16 @@ const RAPIDAS = [
   [/^(?:para|pare) a musiquinha$/, () => executa('self.baba.musiquinha', { nome: 'parar' }, null, { fala: 'eu' })],
   [/^ensina (?:ela |a [a-z]+ )?a falar (.+)$/, (m, t) => executa('self.baba.ensinar_palavra', { palavra: (/a falar (.+)$/.exec(t) || m)[1] }, null, { fala: 'eu' })],
   [/^velocidade normal$/, () => executa('self.tanque.velocidade', { pct: 60 }, null, { fala: 'eu' })],
-  [/^(?:o )?que (?:(?:voce|vc|tu) )?(?:esta|ta|tas|estas) vendo(?: agora)?$|^o que (?:voce|vc|tu) (?:ve|ves|enxerga)(?: agora)?$|^(?:me )?(?:diz|fala|conta) o que (?:voce|vc) (?:esta |ta )?vendo$/, () => contaOQueVe()],
+  [/^(?:e )?(?:o )?que (?:que )?(?:(?:voce|vc|tu) )?(?:esta|ta|tas|estas) (?:vendo|enxergando)(?: agora| ai| ali| aqui| ai agora)?$|^(?:e )?(?:o )?que (?:que )?(?:voce|vc|tu) (?:ve|ves|enxerga)(?: agora| ai| ali| aqui)?$|^(?:me )?(?:diz|fala|conta|descreve|descreva) o que (?:voce|vc) (?:esta |ta )?(?:vendo|ve)(?: agora| ai)?$|^(?:voce|vc) (?:esta|ta) vendo o que$|^olha (?:ai|aqui) e (?:me )?(?:diz|fala) o que (?:voce|vc) (?:ve|esta vendo)$/, () => contaOQueVe()],
   [/^(que|qual (e )?a) cor (e )?(essa|esse|isso|dessa|desse)$/, () => { const c = corDoMeio(); if (c) voz.diz('É ' + c + '!', { forca: true }); }],
 ];
+// ensinar coisas: "isso é a minha caneca", "essa aqui se chama Dudu", "aprende que isso é uma girafa"
+const ENSINA = /^(?:aprend[ae](?: que)? |grav[ae](?: que)? |olha |ó )?(?:isso|isto|esse|essa|este|esta)(?: aqui)? (?:e|se chama|chama) (?:o |a |um |uma )?((?:meu |minha |nosso |nossa |d[aoe] )?[a-zà-ú0-9-]+(?: (?:d[aoe] |[a-zà-ú0-9-]+)){0,3})$/;
+const doRobo = n => String(n).replace(/\bminha\b/g, 'sua').replace(/\bmeu\b/g, 'seu').replace(/\bnossa\b/g, 'nossa');
+const ENSINA_T = new RegExp(ENSINA.source.replace('(?:e|se chama|chama)', '(?:e|é|se chama|chama)'));
+const NAO_E_NOME = /^(que|quem|qual|pra|para|so|o que|um pouco|muito|bem|bom|boa|legal|lindo|linda|feio|feia|nada|tudo|certo|errado|verdade|mentira|assim|isso|demais|chato|chata|ruim|otimo|engracado|estranho|incrivel|meu deus)\b/;
+const O_QUE_E = /^(?:e )?(?:o )?que (?:que )?(?:e|eh) (?:isso|isto|esse|essa|este|esta)(?: aqui| ai)?$|^(?:voce )?sabe o que (?:e|eh) (?:isso|isto)(?: aqui)?$|^(?:isso|isto) (?:e|eh) o que$/;
+const ESQUECE_COISA = /^(?:esquece|esqueca) (?:o |a |do |da )?(?:objeto |coisa )?(.+)$/;
 const LEMBRA = /^(?:salv[ae]|guard[ae]|grav[ae]|anot[ae])(?: isso)? na (?:sua )?mem[oó]ria(?: que|:)? (.+)$|^(?:lembr[ae]|lembre-se) (?:para sempre )?(?:que|de que) (.+)$/;
 const CASA = /^(liga|ligue|acende|acenda|desliga|desligue|apaga|apague) (?:o |a |os |as )?(.+)$/;
 export function fraseDireta(dito) {
@@ -328,6 +352,18 @@ export function fraseDireta(dito) {
   if ((m = AQUI_E.exec(t)) && COMODOS.test(m[1])) { voz.corta(); executa('self.mapa.marcar', { nome: m[1], tipo: 'comodo' }, null, { fala: 'eu' }); return true; }
   if ((m = FICA_AQUI.exec(t))) { voz.corta(); executa('self.mapa.marcar', { nome: m[1], tipo: COMODOS.test(m[1]) ? 'comodo' : 'coisa' }, null, { fala: 'eu' }); return true; }
   if ((m = CADE.exec(t)) && memoria.lugar(m[1])) { voz.corta(); executa('self.mapa.ir_ate', { nome: m[1] }, null, { fala: 'eu' }); return true; }
+  if (O_QUE_E.test(st)) {
+    voz.corta();
+    oQueEIsso().then(q => q ? voz.diz(sorteia(['Isso é ' + doRobo(q.nome) + '!', 'Eu sei! É ' + doRobo(q.nome) + '!']), { forca: true }) : contaOQueVe('Diga o que é a coisa que está no meio da foto, bem na frente da câmera.'));
+    return true;
+  }
+  if ((m = ENSINA.exec(st)) && !NAO_E_NOME.test(m[1])) {
+    const nome = (ENSINA_T.exec(t) || m)[1];
+    voz.corta();
+    coisaEnsinada('aprender', nome).then(r => voz.diz(/^aprendi/.test(r) ? sorteia(['Oba! Aprendi: isso é ' + doRobo(nome) + '!', 'Pronto, guardei! Isso é ' + doRobo(nome) + '.']) : 'Ops, ' + r + '. Mostra de novo bem na frente da câmera?', { forca: true }));
+    return true;
+  }
+  if ((m = ESQUECE_COISA.exec(st)) && memoria.coisa(m[1])) { voz.corta(); const c = memoria.coisa(m[1]).nome; memoria.esqueceCoisa(c); voz.diz('Pronto, esqueci ' + c + '.', { forca: true }); return true; }
   if ((m = LEMBRA.exec(t))) { voz.corta(); executa('self.memoria.lembrar', { fato: m[1] || m[2] }, null, { fala: 'eu' }); return true; }
   if ((m = CASA.exec(st)) && tuya.configurada() && tuya.achaJa(m[2])) {
     voz.corta(); executa('self.casa.aparelho', { nome: m[2], ligar: !/^(desliga|apaga)/.test(m[1]) }, null, { fala: 'eu' }); return true;

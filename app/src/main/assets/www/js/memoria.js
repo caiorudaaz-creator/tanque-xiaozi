@@ -3,8 +3,9 @@
 import { agora } from './ponte.js';
 import { guarda, guardado, log, simples, avisa } from './nucleo.js';
 
-const VAZIA = () => ({ versao: 2, pessoas: {}, lugares: {}, fatos: [], criada: Date.now() });
+const VAZIA = () => ({ versao: 2, pessoas: {}, lugares: {}, fatos: [], coisas: {}, criada: Date.now() });
 const m = Object.assign(VAZIA(), guardado('memoria', {}));
+if (!m.coisas) m.coisas = {};
 let timerCopia = 0;
 
 // vindo do app 1.x: traz os rostos e o que as pessoas contaram, e os fatos guardados (o mapa antigo nao serve: outra referencia)
@@ -34,7 +35,7 @@ const chave = nome => simples(nome).replace(/^(o|a|os|as) /, '');
 
 export const memoria = {
   dados: m,
-  vazia: () => !Object.keys(m.pessoas).length && !Object.keys(m.lugares).length && !m.fatos.length,
+  vazia: () => !Object.keys(m.pessoas).length && !Object.keys(m.lugares).length && !m.fatos.length && !Object.keys(m.coisas).length,
 
   // ---------------- pessoas
   pessoa(nome) {
@@ -67,6 +68,31 @@ export const memoria = {
   lugares: () => Object.values(m.lugares),
   esqueceLugar(nome) { const l = this.lugar(nome); if (!l) return false; delete m.lugares[chave(l.nome)]; salva(); return true; },
 
+  // ---------------- coisas que ensinaram ("isso é a minha caneca"): impressoes digitais da imagem (vetores do MobileNet)
+  guardaCoisa(nome, vetores) {
+    const k = chave(nome), c = m.coisas[k] || (m.coisas[k] = { nome: String(nome).trim(), vetores: [], quando: Date.now() });
+    c.vetores = c.vetores.concat(vetores.map(v => Array.from(v, x => Math.round(x * 1000) / 1000))).slice(-10);
+    c.quando = Date.now(); salva();
+  },
+  coisas: () => Object.values(m.coisas),
+  coisa(nome) {
+    const k = chave(nome).replace(/^(minha|meu|sua|seu|nossa|nosso) /, '');
+    if (k.length < 3) return m.coisas[k] || null;
+    const sem = n => chave(n).replace(/^(minha|meu|sua|seu|nossa|nosso) /, '');
+    return m.coisas[chave(nome)] || Object.values(m.coisas).find(c => sem(c.nome) === k) || Object.values(m.coisas).find(c => { const n = sem(c.nome); return n.length > 2 && (n.includes(k) || k.includes(n)); }) || null;
+  },
+  /** qual coisa ensinada parece com este vetor? {nome, sim} (cosseno; vetores ja normalizados) */
+  qualCoisa(v) {
+    let melhor = null, sim = 0, segundo = 0;
+    for (const c of Object.values(m.coisas)) {
+      let s = 0;
+      for (const r of c.vetores) { let d = 0; const n = Math.min(r.length, v.length); for (let i = 0; i < n; i++) d += r[i] * v[i]; if (d > s) s = d; }
+      if (s > sim) { segundo = sim; sim = s; melhor = c.nome; } else if (s > segundo) segundo = s;
+    }
+    return melhor ? { nome: melhor, sim, folga: sim - segundo } : null;
+  },
+  esqueceCoisa(nome) { const c = this.coisa(nome); if (!c) return false; delete m.coisas[chave(c.nome)]; salva(); return true; },
+
   // ---------------- fatos soltos ("meu aniversario e em maio")
   lembra(fato) { fato = String(fato).trim(); if (fato && !m.fatos.some(f => simples(f.texto) === simples(fato))) { m.fatos.push({ texto: fato, quando: Date.now() }); if (m.fatos.length > 200) m.fatos.shift(); salva(); } },
   busca(texto) {
@@ -85,8 +111,9 @@ export const memoria = {
     const d = JSON.parse(json);
     if (!d || typeof d !== 'object' || !d.pessoas || !d.lugares) throw new Error('arquivo não é uma memória do amiguinho');
     Object.assign(m, VAZIA(), d);
+    if (!m.coisas) m.coisas = {};
     salva();
-    return { pessoas: Object.keys(m.pessoas).length, lugares: Object.keys(m.lugares).length, fatos: m.fatos.length };
+    return { pessoas: Object.keys(m.pessoas).length, lugares: Object.keys(m.lugares).length, fatos: m.fatos.length, coisas: Object.keys(m.coisas || {}).length };
   },
   /** app novo (ou reinstalado) com memoria vazia: tenta trazer a copia de Downloads */
   recuperaSeVazia() {

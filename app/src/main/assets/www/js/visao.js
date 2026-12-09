@@ -2,7 +2,7 @@
 // rostos (MediaPipe), coisas (MediaPipe, 80 tipos), corpo (MediaPipe Pose, so quando precisa) e quem e quem (face-api).
 // Coordenadas sempre do ponto de vista do robo: x 0 = esquerda dele, 1 = direita; y 0 = em cima.
 import { R } from './rastreio.js';
-import { FaceDetector, ObjectDetector, PoseLandmarker, FilesetResolver } from '../mp/vision_bundle.mjs';
+import { FaceDetector, ObjectDetector, PoseLandmarker, ImageEmbedder, FilesetResolver } from '../mp/vision_bundle.mjs';
 import { cfg, log, avisa, espera, simples } from './nucleo.js';
 import { memoria } from './memoria.js';
 
@@ -27,7 +27,7 @@ const NOMES = { person: 'pessoa', bicycle: 'bicicleta', car: 'carro', motorcycle
   toilet: 'vaso sanitário', tv: 'televisão', laptop: 'notebook', mouse: 'mouse', remote: 'controle remoto', keyboard: 'teclado', 'cell phone': 'celular',
   microwave: 'micro-ondas', oven: 'forno', toaster: 'torradeira', sink: 'pia', refrigerator: 'geladeira', book: 'livro', clock: 'relógio', vase: 'vaso',
   scissors: 'tesoura', 'teddy bear': 'ursinho', 'hair drier': 'secador', toothbrush: 'escova de dentes' };
-export const nomeDaCoisa = rotulo => NOMES[rotulo] || rotulo;
+export const nomeDaCoisa = rotulo => NOMES[rotulo] || String(rotulo).replace(/^@/, '');
 export const coisasConhecidas = () => Object.values(NOMES);
 // jeitos de falar que o detector entende (bolinha = bola...)
 const APELIDOS = { bolinha: 'sports ball', 'bola de futebol': 'sports ball', bola: 'sports ball', gatinho: 'cat', gata: 'cat', cao: 'dog', cachorrinho: 'dog', cachorra: 'dog',
@@ -36,6 +36,8 @@ const APELIDOS = { bolinha: 'sports ball', 'bola de futebol': 'sports ball', bol
   vasinho: 'potted plant', plantinha: 'potted plant', livrinho: 'book', mochilinha: 'backpack' };
 /** o rotulo do detector para o que foi dito ("a bolinha" -> sports ball), ou '' se a camera nao conhece */
 export function rotuloDe(texto) {
+  const ensinada = memoria.coisa(simples(texto).replace(/^(a |o |os |as |aquela |aquele |essa |esse )+/, ''));
+  if (ensinada) return '@' + ensinada.nome;   // coisa que me ensinaram tem preferencia ("segue a minha caneca")
   const t = simples(texto).replace(/^(a |o |os |as |minha |meu |aquela |aquele |essa |esse )+/, '').replace(/\s+(azul|vermelh[oa]|verde|amarel[oa]|branc[oa]|pret[oa]|rosa|grande|pequen[oa])$/, '');
   if (APELIDOS[t]) return APELIDOS[t];
   for (const k in NOMES) if (simples(NOMES[k]) === t || k === t) return k;
@@ -59,14 +61,24 @@ export function soltaAlvo() { alvoRotulo = ''; R.esquece(); visao.cena.alvo = nu
 
 const espelha = x => cfg.camEspelho ? 1 - x : x;
 
+let ligando = false, ultTentativa = 0;
 export async function liga() {
-  if (visao.ligada) return true;
+  if (visao.ligada || ligando) return visao.ligada;
+  ligando = true; ultTentativa = Date.now();
   try {
+    if (video) video.remove();
     video = document.createElement('video');
     video.muted = true; video.playsInline = true;
-    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 360 }, frameRate: { ideal: 15 } }, audio: false });
+    video.srcObject = await navigator.mediaDevices.getUserMedia(PEDE_CAM);
+    // o video fica NA pagina (quase invisivel): fora da pagina o Android para de atualizar os quadros
+    // (so o primeiro aparecia, e "o que voce esta vendo" dizia sempre a mesma coisa)
+    video.style.cssText = 'position:fixed;left:0;top:0;width:4px;height:3px;opacity:0.02;pointer-events:none;z-index:0';
+    document.body.appendChild(video);
+    seguraQuadros(video);
+    vigiaTrilha();
     await video.play();
-    const fs = await FilesetResolver.forVisionTasks(new URL('mp/wasm', location.href).href);
+    ultQuadroEm = Date.now();
+    const fs = fsVisao = await FilesetResolver.forVisionTasks(new URL('mp/wasm', location.href).href);
     const modelo = (arq, d) => ({ modelAssetPath: new URL('mp/' + arq, location.href).href, delegate: d });
     detRosto = await FaceDetector.createFromOptions(fs, { baseOptions: modelo('face.tflite', 'GPU'), runningMode: 'VIDEO', minDetectionConfidence: 0.6 })
       .catch(() => FaceDetector.createFromOptions(fs, { baseOptions: modelo('face.tflite', 'CPU'), runningMode: 'VIDEO', minDetectionConfidence: 0.6 }));
@@ -81,8 +93,127 @@ export async function liga() {
     return true;
   } catch (e) {
     log('câmera não ligou:', e.message || e);
+    try { if (video && video.srcObject) video.srcObject.getTracks().forEach(t => t.stop()); } catch (er) { }
     return false;
+  } finally { ligando = false; }
+}
+
+// quadros de verdade: requestVideoFrameCallback avisa cada quadro novo que a camera entrega
+// (o relogio do video anda mesmo com a camera travada, entao nao serve para saber se a imagem mudou)
+const PEDE_CAM = { video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 360 }, frameRate: { ideal: 15, max: 20 } }, audio: false };
+const TEM_RVFC = typeof HTMLVideoElement !== 'undefined' && 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
+let nReal = 0, ultQuadroEm = 0, reabrindo = null;
+function seguraQuadros(v) {
+  if (!TEM_RVFC) return;
+  const cb = () => { nReal++; ultQuadroEm = Date.now(); v.requestVideoFrameCallback(cb); };
+  v.requestVideoFrameCallback(cb);
+}
+/** camera travada (o Android as vezes para de mandar quadros): reabre so o video, sem recarregar os modelos */
+export function reabre() {
+  if (reabrindo || !visao.ligada) return reabrindo || Promise.resolve(false);
+  reabrindo = (async () => {
+    log('câmera sem quadro novo: reabrindo');
+    try { if (video.srcObject) video.srcObject.getTracks().forEach(t => t.stop()); } catch (e) { }
+    try {
+      video.srcObject = await navigator.mediaDevices.getUserMedia(PEDE_CAM);
+      vigiaTrilha();
+      await video.play(); ultQuadroEm = Date.now(); visao.reaberturas = (visao.reaberturas || 0) + 1;
+      return true;
+    } catch (e) { log('não consegui reabrir a câmera:', e.message || e); return false; }
+    finally { reabrindo = null; }
+  })();
+  return reabrindo;
+}
+// a camera acabou (outro app usou, o Android tirou): reabre sozinho
+function vigiaTrilha() {
+  try { for (const t of video.srcObject.getVideoTracks()) t.onended = () => { log('câmera fechada pelo sistema'); setTimeout(reabre, 500); }; } catch (e) { }
+}
+// voltou para o app (depois do Spotify, por exemplo): confere a camera
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !visao.ligada || !video) return;
+  const viva = video.srcObject && video.srcObject.getVideoTracks().some(t => t.readyState === 'live');
+  if (!viva) reabre(); else if (video.paused) video.play().catch(() => { });
+});
+setInterval(() => {
+  if (!visao.ligada) { if (!ligando && Date.now() - ultTentativa > 10000) liga(); return; }   // camera sempre ligada: tenta de novo
+  if (!video || Date.now() < simuladaAte) return;
+  if (video.paused) video.play().catch(() => { });                  // o sistema pausou o video: volta a tocar
+  if (TEM_RVFC && ultQuadroEm && Date.now() - ultQuadroEm > 3000) reabre();
+}, 1000);
+/** foto garantidamente nova: espera um quadro novo da camera (reabre se travou) */
+export async function fotoNova(largura = 640, qualidade = 0.85) {
+  if (!visao.ligada || !video) return '';
+  for (let tentativa = 0; tentativa < 2; tentativa++) {
+    const marca = () => TEM_RVFC ? nReal : video.currentTime;
+    const t = marca(), ini = Date.now();
+    while (Date.now() - ini < 1500 && marca() === t) await espera(50);
+    if (marca() !== t) return foto(largura, qualidade);
+    await reabre();
   }
+  return '';
+}
+export const quadroIdade = () => ultQuadroEm ? Date.now() - ultQuadroEm : 1e9;
+
+// ------------------------------------------------------------------ coisas que ensinaram (impressao digital da imagem)
+// "isso e a minha caneca": guarda vetores do MobileNet do meio da camera; depois compara com o meio e com as caixas do detector.
+let embedder = null, embCarregando = null, fsVisao = null, aprendidas = [], ultAprendidas = 0;
+const SIM_MIN = 0.78, FOLGA_MIN = 0.03;
+async function carregaEmbedder() {
+  if (embedder) return embedder;
+  if (!embCarregando) embCarregando = (async () => {
+    const fs = fsVisao || await FilesetResolver.forVisionTasks(new URL('mp/wasm', location.href).href);
+    embedder = await ImageEmbedder.createFromOptions(fs, { baseOptions: { modelAssetPath: new URL('mp/embedder.tflite', location.href).href, delegate: 'CPU' }, runningMode: 'IMAGE', l2Normalize: true, quantize: false });
+    log('aprender coisas: pronto');
+    return embedder;
+  })().catch(e => { embCarregando = null; log('modelo de coisas falhou:', e.message || e); return null; });
+  return embCarregando;
+}
+const ec = document.createElement('canvas'); ec.width = ec.height = 224;
+const ecx = ec.getContext('2d', { willReadFrequently: true });
+/** vetor de um pedaco da imagem crua (x,y = centro 0..1, lado = fracao do menor lado da imagem) */
+function vetorDe(cx, cy, lado) {
+  if (!embedder || !video || video.readyState < 2) return null;
+  const W = video.videoWidth, H = video.videoHeight, l = Math.min(W, H) * lado;
+  const x0 = Math.max(0, Math.min(W - l, cx * W - l / 2)), y0 = Math.max(0, Math.min(H - l, cy * H - l / 2));
+  ecx.drawImage(video, x0, y0, l, l, 0, 0, 224, 224);
+  try { const r = embedder.embed(ec); return Float32Array.from(r.embeddings[0].floatEmbedding); } catch (e) { return null; }
+}
+/** aprende a coisa que esta bem no meio da camera: varias amostras em ~3 s, em tamanhos diferentes */
+export async function aprendeCoisa(nome) {
+  if (!visao.ligada) throw new Error('a câmera não está ligada');
+  if (!await carregaEmbedder()) throw new Error('o modelo de aprender coisas não carregou');
+  const vs = [];
+  for (const lado of [0.45, 0.6, 0.75, 0.5, 0.65, 0.55]) {
+    await fotoNova(160, 0.3);   // espera um quadro novo
+    const v = vetorDe(0.5, 0.5, lado); if (v) vs.push(v);
+    await espera(350);
+  }
+  if (vs.length < 3) throw new Error('não consegui ver direito');
+  memoria.guardaCoisa(nome, vs);
+  return vs.length;
+}
+/** o que e isso no meio da camera (so as coisas que me ensinaram) */
+export async function oQueEIsso() {
+  if (!memoria.coisas().length || !await carregaEmbedder()) return null;
+  await fotoNova(160, 0.3);
+  let melhor = null;
+  for (const lado of [0.45, 0.6, 0.75]) { const v = vetorDe(0.5, 0.5, lado); const q = v && memoria.qualCoisa(v); if (q && (!melhor || q.sim > melhor.sim)) melhor = q; }
+  return melhor && melhor.sim >= SIM_MIN - 0.03 ? melhor : null;
+}
+/** procura as coisas ensinadas no meio e nas caixas do detector (~1 vez por segundo) */
+function procuraAprendidas(objetos) {
+  if (!memoria.coisas().length) { aprendidas = []; return; }
+  if (!embedder) { carregaEmbedder(); return; }
+  const lugares = [{ x: 0.5, y: 0.5, lado: 0.55 }];
+  for (const o of objetos.filter(o => o.rotulo !== 'person' && !o.aprendida).slice(0, 2)) lugares.push({ x: espelha(o.x), y: o.y, lado: Math.min(1, Math.max(o.w, o.h) * 1.15 * Math.max(video.videoWidth, video.videoHeight) / Math.min(video.videoWidth, video.videoHeight)) });
+  const achadas = new Map();
+  for (const l of lugares) {
+    const v = vetorDe(l.x, l.y, l.lado), q = v && memoria.qualCoisa(v);
+    if (!q || q.sim < SIM_MIN || q.folga < FOLGA_MIN) continue;
+    const ant = achadas.get(q.nome);
+    if (!ant || q.sim > ant.score) achadas.set(q.nome, { rotulo: '@' + q.nome, nome: q.nome, score: q.sim, aprendida: true, x: espelha(l.x), y: l.y, w: l.lado * 0.75, h: l.lado });
+  }
+  aprendidas = [...achadas.values()]; ultAprendidas = Date.now();
 }
 
 async function carregaReconhecimento() {
@@ -122,6 +253,8 @@ async function laco() {
           const b = d.boundingBox, cat = d.categories[0];
           return { rotulo: cat.categoryName, nome: nomeDaCoisa(cat.categoryName), score: cat.score, x: espelha((b.originX + b.width / 2) / W), y: (b.originY + b.height / 2) / H, w: b.width / W, h: b.height / H };
         });
+        if (quadro % 6 === 0 || String(alvoRotulo).startsWith('@')) procuraAprendidas(novo.objetos);
+        if (Date.now() - ultAprendidas < 2500) novo.objetos = novo.objetos.concat(aprendidas);
         if (visao.querCoisa > 0 && alvoRotulo) {   // confirma o alvo (ou trava nele na primeira vez que aparece)
           const cx = o2 => espelha(o2.x);   // volta para a imagem crua (espelhar duas vezes desfaz)
           const caixas = novo.objetos.filter(o2 => o2.rotulo === alvoRotulo).map(o2 => ({ cx: cx(o2), cy: o2.y, w: o2.w, h: o2.h }));

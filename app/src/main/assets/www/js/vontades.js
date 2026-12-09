@@ -34,10 +34,38 @@ ouve('visao:reconheceu', nome => {
   v.ultPessoa = Date.now(); v.tedio = 0;
   if (!cfg.vontades || acoes.ocupado() || voz.estado === 'falando') return;
   const sumido = Date.now() - antes;
-  if (antes && sumido < 30 * 60000) return;
+  if (antes && sumido < 10 * 60000) return;
   emocao('feliz', 4000);
   const fatos = memoria.pessoa(nome).fatos.slice(-3).join('; ');
   falaSozinho('Você acabou de ver ' + nome + (antes ? ' (não via há ' + Math.round(sumido / 3600000) + ' horas)' : '') + '. Cumprimente pelo nome' + (fatos ? '. Você sabe: ' + fatos : '') + '.', 'Oi, ' + nome + '!');
+});
+
+// chegou alguem / chegou pertinho: a camera fica sempre ligada vigiando. Conhecidos sao cumprimentados pelo nome
+// (visao:reconheceu, acima); quem a camera nao conhece recebe um "oi, quem e voce?". Quem se aproxima ganha um oi.
+const c2 = { ultRosto: 0, chegouEm: 0, menorW: 1, ultOi: 0, ultPerto: 0 };
+const podeCumprimentar = () => cfg.vontades && !acoes.ocupado() && !menuAberto() && voz.estado !== 'falando' && voz.estado !== 'pensando'
+  && Date.now() - v.ultConversa > 15000 && !musica.tocando();
+ouve('visao:cena', c => {
+  const agora = Date.now(), f = c.rostos[0];
+  if (!f) { if (agora - c2.ultRosto > 5000) { c2.chegouEm = 0; c2.menorW = 1; } return; }
+  if (agora - c2.ultRosto > 45000) c2.chegouEm = agora;          // ninguem havia 45 s: chegou alguem
+  c2.ultRosto = agora;
+  c2.menorW = Math.min(c2.menorW, f.w);
+  // desconhecido: espera ~3,5 s o reconhecimento; se ninguem tem esse rosto, cumprimenta e pergunta o nome
+  if (c2.chegouEm && agora - c2.chegouEm > 3500) {
+    const conhecido = c.rostos.some(r => r.nome);
+    c2.chegouEm = 0;
+    if (!conhecido && agora - c2.ultOi > 180000 && podeCumprimentar()) {
+      c2.ultOi = agora; emocao('feliz', 3000);
+      falaSozinho('Chegou uma pessoa que você ainda não conhece na sua frente. Cumprimente com simpatia, numa frase curta, e pergunte o nome dela.', sorteia(['Oi! Tudo bem? Quem é você?', 'Olá! Eu sou o amiguinho. Qual é o seu nome?']));
+    }
+  }
+  // chegou pertinho (o rosto ficou bem maior)
+  if (f.w > Math.max(0.2, c2.menorW * 1.8) && agora - c2.ultPerto > 120000 && agora - c2.ultOi > 20000 && podeCumprimentar()) {
+    c2.ultPerto = agora; c2.menorW = f.w;
+    emocao(sorteia(['feliz', 'amor']), 3000);
+    voz.diz(f.nome ? sorteia(['Oi, ' + f.nome + '! Chegou pertinho!', 'Oba, ' + f.nome + ' veio me ver!']) : sorteia(['Oi! Chegou pertinho!', 'Olá! Veio me ver?']));
+  }
 });
 
 // o que a camera ve: olhar natural (rosto e olhos acompanham quem esta perto) e curiosidade

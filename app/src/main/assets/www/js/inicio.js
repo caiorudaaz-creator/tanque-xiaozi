@@ -5,7 +5,7 @@ import { tanque, inicia as iniciaTanque } from './tanque.js';
 import { voz } from './voz.js';
 import { saida, bipe } from './audio.js';
 import * as rosto from './rosto.js';
-import { liga as ligaCamera, visao, injeta } from './visao.js';
+import { liga as ligaCamera, visao, injeta, fotoNova } from './visao.js';
 import { mcp, executa } from './comandos.js';
 import * as acoes from './acoes.js';
 import { memoria } from './memoria.js';
@@ -62,4 +62,4 @@ aoEvento('voltar', () => menu.volta());
 ligaCamera();
 voz.liga();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (voz.estado === 'desligado') voz.liga(); } });
-window.amiguinho = { voz, tanque, acoes, memoria, cfg, visao, injeta, tique, musiquinha: musiquinhaTocando };   // para testes e depuracao
+window.amiguinho = { voz, tanque, acoes, memoria, cfg, visao, injeta, fotoNova, tique, musiquinha: musiquinhaTocando };   // para testes e depuracao

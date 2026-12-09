@@ -45,6 +45,12 @@ A lista de 87 itens que o Caior marcou (fica / sai / depois) é a base da versã
 - "O que você está vendo?": foto nova a cada pergunta, analisada pelo servidor de visão do XiaoZhi, mais os rostos que ele conhece.
 - Tuya como no 1.x: cada botão de um interruptor múltiplo vira um aparelho com o nome do Smart Life (ventilador, luz da escada, luz…), com apelidos e "qual?" quando há dúvida.
 
+## 2.3.1 — câmera de verdade ✅ 09/12/2026
+- Corrigido: "o que você está vendo?" repetia a mesma coisa porque o vídeo da câmera ficava fora da página e o Android congelava o quadro (o 1.x já tinha essa correção). Agora o vídeo fica na página, cada foto espera um quadro novo e a câmera reabre sozinha se travar ou depois de abrir o Spotify.
+- Câmera sempre ligada (tenta de novo a cada 10 s se não ligar).
+- Cumprimenta quem chega (conhecido pelo nome; desconhecido: "Oi! Quem é você?") e quem se aproxima ("Oi, Lívia! Chegou pertinho!").
+- Ensinar coisas: "isso é a minha caneca", "essa aqui se chama Dudu" → aprende pela imagem; "o que é isso?" responde; "segue a minha caneca" segue; "esquece a caneca". Fica na memória permanente (com a cópia em Downloads).
+
 ## Depois (precisa da placa)
 - Placa: batidinha, sacudida, tontura, queda, de lado, cachorrinho como eventos da placa. Falas guardadas com a voz do XiaoZhi.
 

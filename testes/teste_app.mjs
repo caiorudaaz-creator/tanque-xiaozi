@@ -349,6 +349,22 @@ T('pegar no colo: pede para voltar ao chão', falas.some(t => /Me coloca no chã
   const f2 = xz.recebidos.slice(a0).filter(o => o.type === 'listen' && o.state === 'detect').map(o => o.text);
   T('toquinho parado: ele reage', f2.some(t => /cutucou|cócegas|brincar|estou ouvindo|susto|Toc toc|chamou/.test(t)), f2.join(' | ').slice(0, 120));
 }
+// câmera: fotos seguidas são quadros novos (o vídeo fica na página; fora dela o Android congela o quadro)
+{
+  const r = await A(async () => { const a = await amiguinho.fotoNova(320, 0.6); await new Promise(z => setTimeout(z, 400)); const b = await amiguinho.fotoNova(320, 0.6); return { a: a.length, b: b.length, igual: a === b, naPagina: !!document.querySelector('body > video') }; });
+  T('câmera: vídeo fica na página', r.naPagina, '');
+  T('câmera: cada foto é um quadro novo', r.a > 1000 && r.b > 1000 && !r.igual, r);
+}
+// ensinar uma coisa: aprende, reconhece, continua depois de reiniciar (memória)
+{
+  const a0 = xz.recebidos.length;
+  manda({ type: 'stt', text: 'Isso é a minha caneca.' }); await espera(7000);
+  manda({ type: 'stt', text: 'O que é isso?' }); await espera(3000);
+  const f4 = xz.recebidos.slice(a0).filter(o => o.type === 'listen' && o.state === 'detect').map(o => o.text);
+  T('ensinar: aprende "isso é a minha caneca"', f4.some(t => /Aprendi|guardei/.test(t)), f4.join(' | ').slice(0, 160));
+  T('ensinar: "o que é isso?" reconhece', f4.some(t => /sua caneca/.test(t) && /Isso é|Eu sei/.test(t)), f4.slice(-1).join('').slice(0, 120));
+  T('ensinar: fica na memória', await A(() => !!amiguinho.memoria.coisa('caneca')), '');
+}
 // "o que você está vendo?": pergunta direto, com foto nova
 {
   const a0 = xz.recebidos.length;
