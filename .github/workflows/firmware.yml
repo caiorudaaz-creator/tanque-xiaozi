@@ -3,6 +3,8 @@ on:
   push:
     paths: ['firmware/**', '.github/workflows/firmware.yml']
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   compila:
     runs-on: ubuntu-latest
@@ -33,8 +35,29 @@ jobs:
             arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs --output-dir saida6 --warnings default firmware/amiguinho_v6
           fi
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: firmware-${{ matrix.placa }}${{ matrix.core == '' && '-atual' || '-2.0.17' }}
           path: |
             saida/*.bin
             saida6/*.bin
+      - name: Renomear os .bin para baixar no celular
+        if: github.event_name == 'workflow_dispatch' && matrix.core == '@2.0.17'
+        run: |
+          mkdir -p pub
+          if [ "${{ matrix.placa }}" = cam ]; then
+            cp saida/receptor_ps3_esp32cam.ino.merged.bin pub/esp32cam_receptor_ps3_COMPLETO_0x0.bin 2>/dev/null || true
+            cp saida/receptor_ps3_esp32cam.ino.bin pub/esp32cam_receptor_ps3.bin
+          else
+            cp saida6/amiguinho_v6.ino.merged.bin pub/placa_amiguinho_v6_COMPLETO_0x0.bin 2>/dev/null || true
+            cp saida6/amiguinho_v6.ino.bin pub/placa_amiguinho_v6_atualizar_pelo_wifi.bin
+          fi
+          ls -la pub
+      - name: Publicar os .bin na pagina de Releases
+        if: github.event_name == 'workflow_dispatch' && matrix.core == '@2.0.17'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: placa-6.5-${{ github.run_number }}
+          name: Placa 6.5 e ESP32-CAM (firmware ${{ github.run_number }})
+          files: pub/*.bin
+          body: "placa_amiguinho_v6_COMPLETO_0x0.bin: primeira gravacao pelo cabo (endereco 0x0). placa_amiguinho_v6_atualizar_pelo_wifi.bin: atualizar pelo app (Menu > Configurar > Sensores). esp32cam_receptor_ps3*.bin: o ESP32-CAM do controle."

@@ -1,6 +1,6 @@
 // MENU em tela cheia: "Fazer agora" (o que o amiguinho faz) e "Configurar" (ajustes). Cada cartao abre um painel simples.
 import { cfg, salvaCfg, registro, VERSAO, log, espera } from './nucleo.js';
-import { agora } from './ponte.js';
+import { agora, pede } from './ponte.js';
 import { tanque } from './tanque.js';
 import * as tq from './tanque.js';
 import { voz } from './voz.js';
@@ -12,6 +12,7 @@ import { musica } from './musica.js';
 import { tuya } from './tuya.js';
 import * as calibracao from './calibracao.js';
 import { tique } from './tiques.js';
+import { sentidos } from './sentidos.js';
 import { JEITOS, jeito } from './jeito.js';
 
 const $ = id => document.getElementById(id);
@@ -176,10 +177,119 @@ const CONFIG = [
   { ic: '🎵', nome: 'Spotify', sub: () => musica.temSpotify() ? 'instalado ✓' : 'não instalado', painel: painelMusica },
   { ic: '🧠', nome: 'Memória', sub: () => memoria.pessoas().length + ' pessoas, ' + memoria.lugares().length + ' lugares', painel: painelMemoria },
   { ic: '🙂', nome: 'Jeito dele', sub: 'vontades, seguir, câmera', painel: painelJeito },
+  { ic: '🎮', nome: 'Controle de PS3', sub: () => tanque.e.ps3 ? 'conectado ✓' : 'botões e funções', painel: painelPs3 },
+  { ic: '🙆', nome: 'Cabeça (servo)', sub: () => 'limites ' + (tanque.e.v ? 'e velocidade' : ''), painel: painelServo },
+  { ic: '📡', nome: 'Sensores', sub: 'giroscópio, distância, batidas', painel: painelSensores },
   { ic: '📶', nome: 'Wi-Fi do tanque', sub: () => tanque.online ? 'placa em ' + tanque.host : 'procurando a placa…', painel: painelWifi },
   { ic: '📱', nome: 'Outro celular', sub: () => agora('webEndereco') || 'sem Wi-Fi', painel: painelOutro },
   { ic: '📋', nome: 'Registro', sub: 'versão ' + VERSAO, painel: painelRegistro },
 ];
+
+// ------------------------------------------------------------------ cabeca: limites e velocidade do servo (protege engrenagem de plastico)
+function painelServo(p) {
+  const st = h('p', { className: 'cal-medida', textContent: 'lendo…' }), val = {};
+  const barra = (k, rot) => {
+    const n = h('b'), r = h('input', { type: 'range', min: 15, max: 165, step: 1 });
+    r.oninput = () => { n.textContent = r.value + '°'; val[k] = +r.value; };
+    r.onchange = () => tq.rostoGraus(+r.value);      // o servo vai devagar ate la para voce ver
+    return { el: linha(h('span', { textContent: rot }), r, n), r, n };
+  };
+  const b = { rostoBaixo: barra('rostoBaixo', 'Mínimo (mais baixo)'), rostoCima: barra('rostoCima', 'Máximo (mais alto)'), rostoMeio: barra('rostoMeio', 'Olhando reto') };
+  const vn = h('b'), vr = h('input', { type: 'range', min: 20, max: 180, step: 5, oninput: () => { vn.textContent = vr.value + '°/s'; }, onchange: () => tq.rostoVel(+vr.value) });
+  tq.ajustes().then(aj => {
+    if (!aj) { st.textContent = 'Tanque desconectado.'; return; }
+    for (const k in b) { b[k].r.value = aj[k]; b[k].n.textContent = aj[k] + '°'; val[k] = aj[k]; }
+    vr.value = tanque.e.rostoVel || 60; vn.textContent = vr.value + '°/s';
+    st.textContent = tq.placaNova() ? 'Placa ' + tanque.e.v + ': o servo nunca passa de 15° a 165° e não fica forçando no limite.' : 'Grave a placa 6.5 para ter a proteção do servo e a velocidade.';
+  });
+  const salva = async () => {
+    if (Math.abs(val.rostoCima - val.rostoBaixo) < 15) { st.textContent = 'Mínimo e máximo muito perto: deixe pelo menos 15° de diferença.'; return; }
+    for (const k of ['rostoBaixo', 'rostoCima', 'rostoMeio']) await tq.ajuste(k, val[k]);
+    tq.rostoMeio(); st.textContent = 'Salvo na placa ✓';
+  };
+  const testa = async () => { st.textContent = 'Testando o curso devagar…'; for (const k of ['rostoBaixo', 'rostoCima', 'rostoMeio']) { tq.rostoGraus(val[k]); await espera(2200); } st.textContent = 'Pronto. Se encostou ou fez barulho, diminua o limite.'; };
+  p.append(grupo('Cabeça (servo do rosto)', st,
+    h('small', { textContent: 'O celular fica na cabeça e o servo tem engrenagem de plástico: deixe uma folga antes do batente (se o servo zumbir parado, o limite está demais). Arraste e solte cada barra: o servo vai até lá devagar.' }),
+    b.rostoBaixo.el, b.rostoCima.el, b.rostoMeio.el,
+    linha(h('span', { textContent: 'Velocidade (mais devagar = menos tranco)' }), vr, vn),
+    linha(bt('Testar o curso', testa), bt('Salvar', salva, 'forte'))));
+}
+
+// ------------------------------------------------------------------ controle de PS3: qual botao faz o que (fica salvo na placa)
+const NOME_ACAO = { nada: '— nada —', parar: 'Parar tudo', ouvir: 'Segurar para falar', segue: 'Seguir você', danca: 'Dancinha', busca: 'Buscar pessoa',
+  distMais: 'Distância mínima +5 cm', distMenos: 'Distância mínima −5 cm', exprProx: 'Próxima expressão', exprAnt: 'Expressão anterior', autonomo: 'Passear sozinho (liga/desliga)',
+  jogos: 'Jogos', baba: 'Babá eletrônica', buzina: 'Buzina / frase', rostoMeio: 'Rosto no meio', turbo: 'Turbo (segurando)', zigue: 'Zigue-zague', gira360: 'Dar uma volta',
+  sacode: 'Sacudir', careta: 'Careta', aprova: 'Gostei', reprova: 'Não gostei', base: 'Voltar para a base', guardaAlvo: 'Seguir o que está vendo', velMais: 'Mais rápido', velMenos: 'Mais devagar' };
+const NOME_BOTAO = { X: 'X', O: 'Bola', QUADRADO: 'Quadrado', TRIANGULO: 'Triângulo', L1: 'L1', R1: 'R1', ESQ: 'Seta ←', DIR: 'Seta →', CIMA: 'Seta ↑', BAIXO: 'Seta ↓',
+  START: 'START', SELECT: 'SELECT', PS: 'PS', L3: 'L3 (apertar analógico)', R3: 'R3 (apertar analógico)', L2: 'L2', R2: 'R2' };
+function painelPs3(p) {
+  const st = h('p', { className: 'cal-medida', textContent: 'lendo da placa…' }), lista = h('div', {});
+  const monta = m => {
+    if (!m || !m.mapa) { st.textContent = tanque.online ? 'Esta placa ainda não deixa trocar os botões: grave a placa 6.5.' : 'Tanque desconectado.'; return; }
+    st.textContent = tanque.e.ps3 ? 'Controle conectado ✓' : 'Controle desligado (aperte PS no controle)';
+    const sel = (b, l1) => {
+      const s = h('select', { onchange: async () => monta(await tq.ps3Mapa(b, s.value, l1)) }, ...m.acoes.map(a => h('option', { value: a, textContent: NOME_ACAO[a] || a })));
+      s.value = (l1 ? m.l1 : m.mapa)[b]; return s;
+    };
+    lista.replaceChildren(
+      grupo('Botões', ...Object.keys(m.mapa).map(b => linha(h('span', { textContent: NOME_BOTAO[b] || b }), sel(b, false)))),
+      grupo('Segurando L1 + outro botão', ...Object.keys(m.l1).filter(b => b !== 'L1').map(b => linha(h('span', { textContent: 'L1 + ' + (NOME_BOTAO[b] || b) }), sel(b, true)))));
+  };
+  p.append(grupo('Controle de PS3', st, h('small', { textContent: 'Analógico esquerdo dirige. Direito: cima/baixo mexe o rosto, lados mexem os olhos. R2 acelera e L2 freia (pela pressão). Fica salvo na placa: funciona sem o celular também.' }),
+    linha(bt('Voltar ao padrão', async () => monta(await tq.ps3MapaPadrao())))), lista);
+  tq.ps3Mapa().then(monta);
+}
+
+// ------------------------------------------------------------------ sensores ao vivo + modo distancia + sensibilidade + atualizar a placa
+function painelSensores(p) {
+  const cv = h('canvas', { width: 600, height: 220, className: 'mapa' }), txt = h('p', { className: 'cal-medida' });
+  const dist = h('b', { textContent: (tanque.e.distPara || 20) + ' cm' });
+  const rg = h('input', { type: 'range', min: 8, max: 100, step: 1, value: tanque.e.distPara || 20, oninput: () => { dist.textContent = rg.value + ' cm'; },
+    onchange: async () => { await tq.distanciaMinima(+rg.value); log('distância mínima', rg.value, 'cm'); } });
+  const hist = [];
+  const desenha = (im) => {
+    const g = cv.getContext('2d'), W = cv.width, H = cv.height, e = tanque.e;
+    g.fillStyle = '#0b1020'; g.fillRect(0, 0, W, H);
+    // bussola do rumo
+    const cx = 100, cy = 110, r = 80, ang = (e.rumo || 0) * Math.PI / 180;
+    g.strokeStyle = '#334'; g.lineWidth = 3; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.stroke();
+    g.strokeStyle = '#2DD4BF'; g.lineWidth = 6; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.sin(ang) * r, cy - Math.cos(ang) * r); g.stroke();
+    g.fillStyle = '#ccd'; g.font = '16px sans-serif'; g.fillText('rumo ' + Math.round(e.rumo || 0) + '°', cx - 40, cy + r + 20 > H ? H - 4 : cy + r + 18);
+    // inclinacao e distancia em barras
+    const barra = (x, rot, v, max, cor) => { g.fillStyle = '#223'; g.fillRect(x, 20, 40, 160); g.fillStyle = cor; const hh = Math.max(0, Math.min(1, v / max)) * 160; g.fillRect(x, 180 - hh, 40, hh); g.fillStyle = '#ccd'; g.fillText(rot, x - 6, 205); };
+    barra(220, 'incl ' + Math.round(e.incl || 0) + '°', e.incl || 0, 90, '#FBBF24');
+    barra(290, (e.dok ? Math.round(e.d) + ' cm' : 'sonar —'), e.dok ? e.d : 0, 200, (e.dok && e.d < (e.distPara || 20) + 10) ? '#F87171' : '#34D399');
+    // trancos (placa e celular) no tempo
+    hist.push([im ? im.pico || im.lin || 0 : (e.lin || 0), sentidos.lin / 9.81]); if (hist.length > 60) hist.shift();
+    g.strokeStyle = '#556'; g.strokeRect(370, 20, 220, 160);
+    for (const [k, cor] of [[0, '#60A5FA'], [1, '#F472B6']]) { g.strokeStyle = cor; g.lineWidth = 2; g.beginPath(); hist.forEach((v, i) => { const y = 180 - Math.min(1.5, v[k]) / 1.5 * 160, x = 370 + i * 220 / 60; i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke(); }
+    g.fillStyle = '#ccd'; g.fillText('trancos: placa (azul) celular (rosa)', 372, 16);
+  };
+  repete(async () => {
+    const im = tanque.online && tq.placaNova() ? await tq.imu() : null;
+    desenha(im);
+    const e = tanque.e;
+    txt.textContent = 'posição x ' + Math.round(tanque.pose.x) + ' y ' + Math.round(tanque.pose.y) + ' cm · ' + (e.pego ? 'no colo' : 'no chão') + (sentidos.virado ? ' · virado de ' + sentidos.virado : '') +
+      (im ? ' · acel ' + im.a.map(v => v.toFixed(2)).join(' ') + ' g · giro ' + im.g.map(v => Math.round(v)).join(' ') + ' °/s' : '') +
+      ' · celular: ' + (sentidos.funciona ? 'incl ' + Math.round(sentidos.incl) + '°, último: ' + (sentidos.ultimo || '—') : 'sem sensor');
+  }, 120);
+  const bin = h('input', { type: 'file', accept: '.bin', className: 'oculto' }), stOta = h('p', { className: 'cal-medida' });
+  const sensPlaca = h('select', { onchange: () => tq.corpo(+sensPlaca.value) }, ...[1, 2, 3].map(n => h('option', { value: n, textContent: ['pouca', 'normal', 'muita'][n - 1] })));
+  tq.corpo().then(c => { if (c) sensPlaca.value = c.sens; });
+  p.append(grupo('Ao vivo', cv, txt),
+    grupo('Modo distância', linha(h('span', { textContent: 'Nunca chegar mais perto que' }), rg, dist),
+      h('small', { textContent: 'Vale para andar, passear sozinho, seguir e o controle. Setas ↑ ↓ do controle mudam de 5 em 5 cm. Pela voz: "fica a 40 centímetros das coisas".' })),
+    grupo('Sentir o corpo', linha(h('span', { textContent: 'Sensibilidade da placa' }), sensPlaca), troca('Reage a batida, sacudida, queda, empurrão e tombo', 'reageSentidos'), deslizante('Sensibilidade do celular (1 pouca, 3 muita)', 'sensSentidos', 1, 3, '')),
+    grupo('Atualizar a placa', h('small', { textContent: 'Placa ' + (tanque.e.v || '—') + '. Da 6.5 em diante dá para gravar pelo Wi-Fi: baixe o arquivo amiguinho_v6.ino.bin no celular e escolha aqui.' }),
+      linha(bt('Escolher o .bin e gravar', () => bin.click(), 'forte')), bin, stOta));
+  bin.onchange = async () => {
+    const f = bin.files[0]; if (!f) return;
+    stOta.textContent = 'Gravando ' + f.name + ' (' + Math.round(f.size / 1024) + ' KB)… não desligue o tanque.';
+    const b64 = await new Promise(r => { const l = new FileReader(); l.onload = () => r(String(l.result).split(',')[1]); l.readAsDataURL(f); });
+    const r = await pede('placaGrava', { url: 'http://' + (tanque.host || '192.168.4.1') + '/atualiza', b64 });
+    stOta.textContent = r.status === 200 && /Gravado/.test(r.texto) ? 'Gravado! A placa está reiniciando.' : 'Não deu: ' + (r.texto || r.status).toString().replace(/<[^>]+>/g, '').slice(0, 120);
+  };
+}
 
 function painelOutro(p) {
   const end = agora('webEndereco');
@@ -197,7 +307,7 @@ function painelAmiguinho(p) {
   repete(() => { st.textContent = voz.estado + (voz.erro ? ' — ' + voz.erro : ''); }, 500);
   const ota = h('input', { type: 'text', value: cfg.ota });
   p.append(grupo('Conexão', st, linha(bt('Conectar', () => voz.liga(), 'forte'), bt('Desconectar', () => voz.desliga()))),
-    grupo('Conversa', troca('Continuar ouvindo depois de responder', 'conversaSempre'), troca('Voz tocada pelo Android (mais lisa)', 'vozNativa'), troca('Cancelar eco do microfone', 'eco'), troca('Dá para interromper enquanto ele fala', 'interromper'), troca('Bipe de "pode falar"', 'bipe')),
+    grupo('Conversa', troca('Continuar ouvindo depois de responder', 'conversaSempre'), troca('Voz tocada pelo Android (mais lisa)', 'vozNativa'), troca('Cancelar eco do microfone', 'eco'), troca('Filtro de ruído (esteiras, chiado)', 'filtroRuido'), deslizante('Força do filtro (1 leve, 3 forte)', 'filtroForca', 1, 3, ''), troca('Dá para interromper enquanto ele fala', 'interromper'), troca('Bipe de "pode falar"', 'bipe')),
     grupo('Servidor (avançado)', linha(ota, bt('Salvar', () => { cfg.ota = ota.value.trim(); salvaCfg(); voz.desliga(); voz.liga(); }))),
     grupo('Identidade', ...painelId()));
 }

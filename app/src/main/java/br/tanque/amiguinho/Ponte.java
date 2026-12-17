@@ -153,6 +153,11 @@ final class Ponte {
                         st = Integer.parseInt(r[0]); txt = r[1];
                         break;
                     }
+                    case "placaGrava": {
+                        String[] r = redes.tanqueGrava(a.getString("url"), Base64.decode(a.getString("b64"), Base64.NO_WRAP));
+                        st = Integer.parseInt(r[0]); txt = r[1];
+                        break;
+                    }
                     case "acha": txt = redes.acha(); st = txt.isEmpty() ? 404 : 200; break;
                     case "http": {
                         Request.Builder rb = new Request.Builder().url(a.getString("url"));

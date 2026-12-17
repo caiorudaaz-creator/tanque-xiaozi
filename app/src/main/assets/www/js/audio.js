@@ -1,6 +1,6 @@
 // AUDIO: microfone -> Opus (16 kHz, 60 ms) e voz do XiaoZhi -> alto-falante (no Android, ou WebCodecs no navegador).
 import { agora } from './ponte.js';
-import { cfg, log } from './nucleo.js';
+import { cfg, log, ouve } from './nucleo.js';
 
 // ------------------------------------------------------------------ microfone
 export const mic = {
@@ -19,6 +19,8 @@ export const mic = {
     await ctx.audioWorklet.addModule('js/mic16k.js');
     const no = new AudioWorkletNode(ctx, 'mic16k'), mudo = ctx.createGain();
     mudo.gain.value = 0;
+    const filtro = () => no.port.postMessage({ filtro: cfg.filtroRuido !== false, forca: cfg.filtroForca || 2 });
+    filtro(); ouve('cfg', filtro);
     ctx.createMediaStreamSource(fluxo).connect(no); no.connect(mudo); mudo.connect(ctx.destination);
     let ts = 0;
     const enc = new AudioEncoder({

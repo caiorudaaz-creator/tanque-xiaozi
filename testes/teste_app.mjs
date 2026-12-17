@@ -376,9 +376,9 @@ manda({ type: 'stt', text: 'Para!' }); await espera(800);
   extraCena = { gestos: [{ gesto: 'pedra', score: 0.9, x: 0.5, y: 0.5 }] };
   a0 = xz.recebidos.length;
   manda({ type: 'stt', text: 'vamos jogar pedra papel e tesoura' }); await espera(800);
-  for (let i = 0; i < 30 && !/tirei|tiraram|Empat/.test(falas(a0)); i++) await espera(500);
+  for (let i = 0; i < 30 && !/tirei|tiraram|Empat|ganha de/.test(falas(a0)); i++) await espera(500);
   const fJ = falas(a0);
-  T('jokenpô: vê a mão e diz o resultado', /tirei|tiraram|Empat/.test(fJ), fJ.slice(-160));
+  T('jokenpô: vê a mão e diz o resultado', /tirei|tiraram|Empat|ganha de/.test(fJ), fJ.slice(-160));
   manda({ type: 'stt', text: 'Para!' }); await espera(800);
   extraCena = {};
 }
@@ -399,14 +399,14 @@ for (let i = 0; i < 40 && await A(() => amiguinho.voz.estado) !== 'ouvindo'; i++
 const antes = xz.recebidos.length;
 await S('/sim/levanta?v=1'); await espera(2500); await S('/sim/levanta?v=0'); await espera(2000);
 const falas = xz.recebidos.slice(antes).filter(o => o.type === 'listen' && o.state === 'detect').map(o => o.text);
-T('pegar no colo: pede para voltar ao chão', falas.some(t => /Me coloca no chão|me põe no chão/.test(t)), falas.join(' | ').slice(0, 120));
+T('pegar no colo: pede para voltar ao chão', falas.some(t => /coloca no chão|põe no chão/i.test(t)), falas.join(' | ').slice(0, 120));
 // toquinho parado: ele reage
 {
   await espera(3500);
   const a0 = xz.recebidos.length;
   await S('/sim/toque'); await espera(1800);
   const f2 = xz.recebidos.slice(a0).filter(o => o.type === 'listen' && o.state === 'detect').map(o => o.text);
-  T('toquinho parado: ele reage', f2.some(t => /cutucou|cócegas|brincar|estou ouvindo|susto|Toc toc|chamou/.test(t)), f2.join(' | ').slice(0, 120));
+  T('toquinho parado: ele reage', f2.some(t => /cutucou|estou ouvindo|susto|Toc toc|chamou|Tô aqui|Cutucou/.test(t)), f2.join(' | ').slice(0, 120));
 }
 // câmera: fotos seguidas são quadros novos (o vídeo fica na página; fora dela o Android congela o quadro)
 {

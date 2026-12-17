@@ -8,6 +8,7 @@ import { tanque } from './tanque.js';
 import * as acoes from './acoes.js';
 import { voz } from './voz.js';
 import { emocao, olha } from './rosto.js';
+import { jeito } from './jeito.js';
 
 const G = 9.81;
 // limiares (m/s2) por sensibilidade: 1 = pouca, 2 = normal, 3 = muita
@@ -49,6 +50,13 @@ const FALAS = {
   cabeca: ['Tô de cabeça pra baixo. Me desvira!', 'Virei de ponta-cabeça. Socorro, sério.'],
   desvirou: ['Valeu. Bem melhor.', 'Obrigado. Agora sim.'],
 };
+// jeito fofinho (Menu > Jeito dele > Personalidade): as mesmas reacoes, com carinho
+const FOFO = {
+  bateuFrente: ['Ai! Bati de frente!', 'Opa, trombei!'], bateuInvisivel: ['Ui, bati em alguma coisa que eu não vi!'],
+  pancada: ['Ai! Isso doeu!', 'Ei, cuidado comigo!'], sacudida: ['Uaaa, que sacolejo! Tô ficando tonto!'], sacudidaDeNovo: ['De novo? Minha cabeça tá girando!'],
+  rodado: ['Uiii, tudo rodando!'], empurrado: ['Ei, pra onde você tá me levando?'], queda: ['Socorro! Tô caindo!'], caiu: ['Ai, que tombo!'],
+  lado: ['Ai, caí de lado! Me desvira, por favor?'], cabeca: ['Tô de cabeça pra baixo! Me ajuda!'], desvirou: ['Ufa, obrigado!'],
+};
 const ultFala = {};
 const esperaPor = { pancada: 6000, sacudida: 8000, rodado: 8000, empurrado: 10000, bateu: 4000, queda: 3000, virado: 15000 };
 const ultTipo = {};
@@ -65,6 +73,7 @@ function reage(tipo, falas, emo, { olharY = 0, grupo = tipo } = {}) {
   ultTipo[grupo] = agora; s.ultReacao = agora;
   if (emo) emocao(emo, 3000);
   if (olharY) olha(0, olharY, 1500);
+  if (jeito() === 'fofo' && FOFO[tipo]) falas = FOFO[tipo];
   const f = sorteia(falas.filter(x => x !== ultFala[tipo])) || falas[0];
   ultFala[tipo] = f;
   voz.diz(f, { forca: true });
@@ -166,7 +175,7 @@ export function processa(a, r, t) {
       reage(pos, FALAS[pos], 'assustado', { grupo: 'virado' });
     } else if (!pos && s.virado && s.incl < 20 && calmoHa > 800) {
       s.virado = '';
-      if (cfg.reageSentidos !== false) { emocao('feliz', 2500); voz.diz(sorteia(FALAS.desvirou), { forca: true }); }
+      if (cfg.reageSentidos !== false) { emocao('feliz', 2500); voz.diz(sorteia(jeito() === 'fofo' ? FOFO.desvirou : FALAS.desvirou), { forca: true }); }
       avisa('sentidos:evento', 'desvirou');
     }
   }
@@ -192,7 +201,7 @@ function aoMovimento(ev) {
   const g = ev.accelerationIncludingGravity, r = ev.rotationRate;
   if (!g || g.x == null) return;
   ultimaLeitura = Date.now();
-  processa([g.x, g.y, g.z], r ? [r.alpha || 0, r.beta || 0, r.gamma || 0] : null, performance.now());
+  processa([g.x, g.y, g.z], r ? [r.beta || 0, r.gamma || 0, r.alpha || 0] : null, performance.now());   // giro em volta de x, y, z
 }
 export function inicia() {
   if (typeof window === 'undefined' || !('DeviceMotionEvent' in window)) { log('sentidos: este celular não tem acelerômetro para a página'); return; }
@@ -203,3 +212,17 @@ sentidos.processa = processa;
 sentidos.reaprende = reaprende;
 // o app pausado (Spotify na frente) nao recebe leituras: ao voltar, recomeca as contas
 ouve('tanque:reiniciou', () => { batidaPendente = null; });
+
+// a placa 6.5 sente o mesmo pelo acelerometro dela (na hora, mesmo sem o celular): quem sentir primeiro fala; o outro fica quieto
+const DA_PLACA = {
+  'imu:batida': ev => /frente/.test(ev.txt) ? ['bateuFrente', FALAS.bateuFrente, 'assustado', 'bateu'] : ['bateuInvisivel', FALAS.bateuInvisivel, 'assustado', 'bateu'],
+  'imu:pancada': () => ['pancada', FALAS.pancada, 'bravo', 'pancada'],
+  'imu:sacode': () => ['sacudida', FALAS.sacudida, 'tonto', 'sacudida'],
+  'imu:queda': () => ['queda', FALAS.queda, 'assustado', 'queda'],
+};
+ouve('tanque:evento', ev => {
+  const f = DA_PLACA[ev.tipo]; if (!f) return;
+  const [tipo, falas, emo, grupo] = f(ev);
+  if (tipo === 'bateuFrente' || tipo === 'bateuInvisivel') { if (acoes.ocupado()) acoes.para('bati'); }
+  reage(tipo, falas, emo, { grupo });
+});

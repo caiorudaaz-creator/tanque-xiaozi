@@ -70,11 +70,11 @@ async function procuraCoisa(nome, ficha) {
 }
 
 export const FERRAMENTAS = [
-  { nome: 'self.tanque.andar', desc: 'Anda para frente (cm positivo) ou de ré (negativo). O tanque para sozinho antes de bater.',
+  { nome: 'self.tanque.andar', desc: 'Anda em cm (negativo = ré). Para sozinho antes de bater.',
     params: S({ cm: num('distância em cm, -300 a 300') }, ['cm']), age: true,
     pronto: a => (+a.cm < 0 ? 'Pronto, andei ' + Math.abs(Math.round(+a.cm)) + ' centímetros de ré.' : 'Pronto, andei ' + Math.round(+a.cm) + ' centímetros.'),
     faz: a => acoes.comeca('andar', f => tq.andaCm(Math.max(-300, Math.min(300, +a.cm || 0)), 70, () => f.cancelado)) },
-  { nome: 'self.tanque.girar', desc: 'Gira no lugar pelo giroscópio. Positivo = direita, negativo = esquerda. 360 = uma volta.',
+  { nome: 'self.tanque.girar', desc: 'Gira no lugar (graus; + direita, − esquerda; 360 = volta).',
     params: S({ graus: num('graus, -720 a 720') }, ['graus']), age: true,
     pronto: a => { const g = Math.round(+a.graus || 0), m = Math.abs(g); return 'Pronto, girei ' + m + ' graus' + (m % 360 ? ' para a ' + lado(g) : '') + '!'; },
     faz: a => acoes.comeca('girar', f => tq.gira(Math.max(-720, Math.min(720, +a.graus || 0)), () => f.cancelado)) },
@@ -88,9 +88,14 @@ export const FERRAMENTAS = [
     params: S({ nome: { type: 'string', enum: ['danca', 'sacode', 'zigue', 'treme'] } }, ['nome']), age: true,
     pronto: a => a.nome === 'danca' ? 'Pronto, dancei! Você gostou?' : a.nome === 'sacode' ? 'Pronto, me sacudi todinho!' : 'Pronto!',
     faz: a => acoes.comeca('manobra', f => tq.manobra(a.nome, () => f.cancelado)) },
-  { nome: 'self.tanque.velocidade', desc: 'Muda a velocidade do tanque (20 a 100%).', params: S({ pct: num('porcentagem') }, ['pct']),
-    pronto: a => 'Pronto, velocidade ' + Math.round(+a.pct) + ' por cento.',
-    faz: async a => { await tq.velocidade(Math.max(20, Math.min(100, +a.pct || 60))); return 'velocidade ' + Math.round(+a.pct) + '%'; } },
+  { nome: 'self.tanque.velocidade', desc: 'Muda a velocidade (pct 20-100) e/ou a distância mínima dos obstáculos (cm 8-100).', params: S({ pct: num('%'), cm: num('cm') }),
+    pronto: a => a.cm ? 'Pronto, fico a ' + Math.round(+a.cm) + ' centímetros das coisas.' : 'Pronto, velocidade ' + Math.round(+a.pct) + ' por cento.',
+    faz: async a => {
+      const r = [];
+      if (+a.pct) { await tq.velocidade(Math.max(20, Math.min(100, +a.pct))); r.push('velocidade ' + Math.round(+a.pct) + '%'); }
+      if (+a.cm) { await tq.distanciaMinima(Math.max(8, Math.min(100, +a.cm))); r.push('distância mínima ' + Math.round(+a.cm) + ' cm'); }
+      return r.join(', ') || 'nada mudou';
+    } },
   { nome: 'self.tanque.seguir', desc: 'Segue pessoa (nome ou "eu"), parte do corpo (mão, pé) ou coisa (bola; "isso" = o do meio da câmera) até mandarem parar.',
     params: S({ alvo: txt('o que seguir') }, ['alvo']), age: true,
     continua: true, pronto: (a, r) => r === 'câmera desligada' ? 'Minha câmera está desligada.' : '', comecou: a => /^(eu|mim|me|voce|você)$/i.test(String(a.alvo).trim()) ? 'Pronto, estou te seguindo.' : 'Pronto, estou seguindo ' + a.alvo + '.',
@@ -130,7 +135,7 @@ export const FERRAMENTAS = [
     faz: () => { const c = corDoMeio(); return c ? 'a cor no meio da câmera é ' + c : 'a câmera não está mandando imagem agora'; } },
   { nome: 'self.camera.take_photo', desc: 'Tira uma foto e pergunta a um modelo de visão (para ler, cores, detalhes).',
     params: S({ question: txt('pergunta sobre a foto') }, ['question']), faz: (a, ctx) => perguntaFoto(a.question, ctx) },
-  { nome: 'self.pessoas.aprender_rosto', desc: 'Grava o rosto de quem está na frente da câmera com esse nome, para reconhecer depois.',
+  { nome: 'self.pessoas.aprender_rosto', desc: 'Grava o rosto de quem está na frente com esse nome.',
     params: S({ nome: txt('nome da pessoa') }, ['nome']),
     faz: async a => { emocao('curioso', 4000); const n = await aprendeRosto(a.nome); return 'aprendi o rosto de ' + a.nome + ' (' + n + ' fotos)'; } },
   { nome: 'self.memoria.lembrar', desc: 'Guarda para sempre algo que contaram (sobre uma pessoa ou geral).',
@@ -146,7 +151,7 @@ export const FERRAMENTAS = [
   { nome: 'self.musica.controlar', desc: 'Controla a música e a dança: pausa, continua, próxima, anterior, mais alto, mais baixo, dançar, parar de dançar.',
     params: S({ acao: { type: 'string', enum: ['pausa', 'continua', 'proxima', 'anterior', 'mais', 'menos', 'dancar', 'parar_danca'] } }, ['acao']),
     faz: a => a.acao === 'dancar' ? musica.danca(true) : a.acao === 'parar_danca' ? musica.danca(false) : musica.controla(a.acao) },
-  { nome: 'self.casa.aparelho', desc: 'Liga ou desliga um aparelho da casa (Tuya/Smart Life) pelo nome; ou lista os aparelhos.',
+  { nome: 'self.casa.aparelho', desc: 'Liga/desliga aparelho da casa (Tuya) pelo nome, ou lista.',
     params: S({ nome: txt('nome do aparelho (vazio para listar)'), ligar: { type: 'boolean' } }),
     faz: async a => { if (!tuya.configurada()) return 'a casa inteligente não está configurada (Menu > Configurar > Casa)';
       if (!a.nome) return 'aparelhos: ' + (await tuya.lista()).map(d => d.nome + (d.online ? '' : ' (desligado da tomada)')).join(', ');
@@ -161,7 +166,7 @@ export const FERRAMENTAS = [
   { nome: 'self.baba.musiquinha', desc: 'Toca uma musiquinha infantil no celular (sem Spotify). Vazio = sorteia; "parar" = para.',
     params: S({ nome: txt('nome, vazio ou parar') }),
     pronto: () => '', faz: a => /^parar$/i.test(a.nome || '') ? (paraMusiquinha(), 'parei a musiquinha') : 'tocando ' + tocaMusiquinha(a.nome) },
-  { nome: 'self.baba.ensinar_palavra', desc: 'Repete uma palavra para o bebê aprender a falar (papai, mamãe, vovó...). Vazio = para.',
+  { nome: 'self.baba.ensinar_palavra', desc: 'Repete uma palavra para o bebê aprender (papai...). Vazio = para.',
     params: S({ palavra: txt('palavra') }), pronto: (a, r) => 'Pronto, ' + r + '.', faz: a => ensina(a.palavra) },
   { nome: 'self.baba.distancia', desc: 'Distância mínima da babá até o bebê (cm).', params: S({ cm: num('cm') }, ['cm']),
     pronto: (a, r) => 'Pronto, ' + r + '.', faz: a => distancia(a.cm) },
@@ -346,6 +351,7 @@ function movimento(st) {
     const tras = (m[1] || m[4]) === 'tras';
     executa('self.tanque.andar', { cm: Math.min(300, Math.round(n)) * (tras ? -1 : 1) }, null, { fala: 'eu' }); return true;
   }
+  if (/^(?:inventa|invente|cria|crie|faz|faca) (?:uma )?(?:danca|dancinha) (?:nova|inventada|diferente)$|^(?:inventa|invente) (?:uma )?(?:danca|dancinha)$/.test(st)) { voz.corta(); avisa('pedido:dancaNova'); return true; }
   if (/^(?:faz|faca|faz ai|mostra) (?:uma |a )?danc(?:a|inha)|^danc(?:a|ar|e)(?: (?:uma )?(?:dancinha|pra mim|um pouco))?$|^(?:uma )?dancinha$/.test(st)) {
     executa('self.tanque.manobra', { nome: 'danca' }, null, { fala: 'eu' }); return true;
   }
@@ -368,6 +374,11 @@ const RAPIDAS = [
   [/^(vai |anda )?(pra|para) tras$|^(da )?(uma )?re$/, () => executa('self.tanque.andar', { cm: -30 }, null, { fala: 'eu' })],
   [/^(anda |vai )?(mais )?devagar(zinho)?$/, () => executa('self.tanque.velocidade', { pct: 35 }, null, { fala: 'eu' })],
   [/^(anda |vai )?(mais )?rapido$/, () => executa('self.tanque.velocidade', { pct: 90 }, null, { fala: 'eu' })],
+  [/^(?:fica|fique|para|pare|mantenha distancia)(?: sempre)? a (.+?) (centimetros?|cm|metros?) (?:das coisas|dos obstaculos|da parede|de distancia)$|^distancia minima (?:de )?(.+?) (centimetros?|cm|metros?)$/, m => {
+    const n = numero(m[1] || m[3]), un = m[2] || m[4]; const cm = /metro/.test(un) ? n * 100 : n;
+    if (!isFinite(cm) || cm < 5) return false;
+    executa('self.tanque.velocidade', { cm: Math.round(cm) }, null, { fala: 'eu' });
+  }],
   [/^(?:conecta|conecte|liga|ligue)(?: o| no| na)? (?:bluetooth|som|caixa de som|caixinha)(?: (?:d[aoe]|no|na) (.+))?$/, m => executa('self.audio.bluetooth', { nome: m[1] || '' }, null, { fala: 'eu' })],
   [/^(?:liga |ativa |modo )?(?:a )?baba(?: eletronica)?$|^(?:cuida|cuide|olha|olhe|vigia) (?:d[ao] |a )?(?:bebe|nenem|neném|livia)$/, () => executa('self.baba.ligar', {}, null, { fala: 'eu' })],
   [/^(?:toca|toque|canta|cante) (?:uma )?musiquinha(?: (.+))?$/, m => executa('self.baba.musiquinha', { nome: m[1] || '' }, null, { fala: 'eu' })],

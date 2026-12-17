@@ -14,8 +14,9 @@ import { executa } from './comandos.js';
 import { musica } from './musica.js';
 import { aberto as menuAberto } from './menu.js';
 import { sentidos } from './sentidos.js';
+import { danca } from './tiques.js';
 
-const v = { tedio: 0, ultConversa: Date.now(), ultFalaSozinho: 0, ultPessoa: 0, coisasVistas: new Map(), sonoAvisado: false, rostoPos: 50 };
+const v = { ultConvite: 0, humor: 0, tedio: 0, ultConversa: Date.now(), ultFalaSozinho: 0, ultPessoa: 0, coisasVistas: new Map(), sonoAvisado: false, rostoPos: 50 };
 export const vontades = v;
 
 // livre: ninguem conversando, nada pedido rodando, menu fechado, sem calibracao, e nao mandaram parar ha pouco
@@ -27,7 +28,11 @@ function falaSozinho(situacao, frase) {
   if (!voz.comenta(situacao)) voz.diz(frase);
 }
 
-ouve('voz:ouviu', () => { v.ultConversa = Date.now(); v.tedio = 0; });
+ouve('voz:ouviu', () => { v.ultConversa = Date.now(); v.tedio = 0; v.humor = Math.min(1, v.humor + 0.05); });
+// humor (-1 irritado .. 1 de bem): pancada, sacudida e tombo irritam; conversa, aprovacao e tempo acalmam
+ouve('sentidos:evento', t => { if (['pancada', 'sacudida', 'rodado', 'caiu', 'lado', 'cabeca'].includes(t)) v.humor = Math.max(-1, v.humor - 0.25); });
+ouve('nota', n => { v.humor = limita(v.humor + (n > 0 ? 0.3 : -0.2), -1, 1); });
+export const humor = () => v.humor;
 
 // quem chegou
 ouve('visao:reconheceu', nome => {
@@ -58,14 +63,14 @@ ouve('visao:cena', c => {
     c2.chegouEm = 0;
     if (!conhecido && agora - c2.ultOi > 180000 && podeCumprimentar()) {
       c2.ultOi = agora; emocao('feliz', 3000);
-      falaSozinho('Chegou uma pessoa que você ainda não conhece na sua frente. Cumprimente com simpatia, numa frase curta, e pergunte o nome dela.', sorteia(['Oi! Tudo bem? Quem é você?', 'Olá! Eu sou o amiguinho. Qual é o seu nome?']));
+      falaSozinho('Chegou uma pessoa que você ainda não conhece na sua frente. Cumprimente numa frase curta, do seu jeito, e pergunte o nome dela.', sorteia(['Opa, rosto novo. Quem é você?', 'Oi. Ainda não te conheço. Qual é o seu nome?']));
     }
   }
   // chegou pertinho (o rosto ficou bem maior)
   if (f.w > Math.max(0.2, c2.menorW * 1.8) && agora - c2.ultPerto > 120000 && agora - c2.ultOi > 20000 && podeCumprimentar()) {
     c2.ultPerto = agora; c2.menorW = f.w;
     emocao(sorteia(['feliz', 'amor']), 3000);
-    voz.diz(f.nome ? sorteia(['Oi, ' + f.nome + '! Chegou pertinho!', 'Oba, ' + f.nome + ' veio me ver!']) : sorteia(['Oi! Chegou pertinho!', 'Olá! Veio me ver?']));
+    voz.diz(f.nome ? sorteia(['E aí, ' + f.nome + '. Chegou perto, hein.', 'Oi, ' + f.nome + '. Precisa de mim?']) : sorteia(['Opa, chegou perto. Oi.', 'Oi. Veio me ver?']));
   }
 });
 
@@ -95,8 +100,8 @@ ouve('visao:cena', c => {
 });
 
 // colo e chao: pede para voltar para o chao (e pede de novo se continuar no colo)
-const NO_COLO = ['Me coloca no chão, por favor, eu gosto de ficar no chão!', 'Ei, me põe no chão, por favor! Eu gosto de ficar no chão.',
-  'Opa, tô voando! Me coloca no chão, por favor?'];
+const NO_COLO = ['Ei, me coloca no chão. Eu tenho esteira, não asa.', 'Me põe no chão, por favor. Aqui em cima eu não sirvo pra nada.',
+  'Opa, alto demais. Me coloca no chão?'];
 let tColo = 0, vezesColo = 0;
 function pedeChao() {
   if (!(tanque.e.pego || sentidos.pegoCelular) || vezesColo >= 3) return;
@@ -110,15 +115,15 @@ ouve('tanque:evento', ev => {
   if (ev.tipo === 'imu:pego') { acoes.para('me pegaram'); clearTimeout(tColo); vezesColo = 0; pedeChao(); }
   if (ev.tipo === 'imu:chao') {
     clearTimeout(tColo); emocao('feliz', 2500);
-    if (vezesColo) voz.diz(sorteia(['Obrigado! Aqui no chão é melhor.', 'Ahh, bem melhor! Obrigado!']), { forca: true });
+    if (vezesColo) voz.diz(sorteia(['Valeu. Chão firme, finalmente.', 'Bem melhor. Obrigado.']), { forca: true });
     vezesColo = 0;
   }
 });
 
 // toquinho: parado e quieto, alguem da um toque nele -> o giroscopio deixa de estar "quieto" por um instante.
 // So vale se o proprio robo nao se mexeu nem pediu nada a placa, nao esta falando nem tocando musica.
-const TOQUE = ['Ei! Quem me cutucou?', 'Hihi, isso faz cócegas!', 'Oi! Tô aqui! Quer brincar?', 'Opa! Pode falar, estou ouvindo.',
-  'Ai, que susto! Oi!', 'Toc toc! Quem é?', 'Hum? Me chamou?'];
+const TOQUE = ['Ei! Quem me cutucou?', 'Hum? Me chamou?', 'Opa. Pode falar, estou ouvindo.', 'Que foi? Tô aqui.',
+  'Ai, que susto. Fala.', 'Toc toc. Quem é?', 'Cutucou, agora fala.'];
 let quietoAntes = null, saiuQuieto = 0, ultToque = 0;
 ouve('tanque:estado', e => {
   const agora = Date.now();
@@ -143,15 +148,19 @@ ouve('tanque:estado', e => {
 setInterval(() => {
   if (!tanque.online) return;
   const e = tanque.e;
-  if (e.bat > 0 && e.bat < 20 && !v.sonoAvisado) { v.sonoAvisado = true; emocao('sono', 8000); voz.diz('Estou ficando com sono... minha bateria está fraca.'); }
+  if (e.bat > 0 && e.bat < 20 && !v.sonoAvisado) { v.sonoAvisado = true; emocao('sono', 8000); voz.diz('Minha bateria tá acabando. Me carrega antes que eu apague.'); }
   if (e.bat > 30) v.sonoAvisado = false;
   if (!livre()) return;
   v.tedio += Date.now() - v.ultPessoa > 120000 ? 3 : 1;
   if (v.tedio < 40) return;
   v.tedio = 0;
-  const opcoes = ['olhar'];
+  v.humor *= 0.97;   // o mau humor passa com o tempo
+  const opcoes = ['olhar', 'olhar'];
   if (e.bat > 30 && e.calibrado & 4) opcoes.push('passear');
   if (Date.now() - v.ultPessoa > 300000) opcoes.push('procurar');
+  if (e.bat > 25 && v.humor > -0.3) opcoes.push('dancar');                       // deu vontade de dancar (inventa os passos)
+  if (Date.now() - v.ultPessoa < 20000 && Date.now() - v.ultConvite > 900000) opcoes.push('convidar');   // tem gente perto: chama para brincar (no maximo a cada 15 min)
+  if (v.humor < -0.4 && podeFalar(240000)) opcoes.push('resmungar');
   const o = sorteia(opcoes);
   log('vontade:', o);
   if (o === 'olhar') acoes.comeca('olhar em volta', async f => {
@@ -159,6 +168,12 @@ setInterval(() => {
     if (!f.cancelado) await tq.gira(sorteia([-60, 60, 120]), () => f.cancelado);
     tq.rostoMeio();
   });
-  if (o === 'passear') { if (podeFalar(60000)) voz.diz(sorteia(['Vou dar uma voltinha!', 'Que tédio... vou passear.'])); executa('self.tanque.explorar'); setTimeout(() => acoes.atividade.nome === 'explorar' && acoes.para('fim do passeio'), 40000); }
+  if (o === 'passear') { if (podeFalar(60000)) voz.diz(sorteia(['Cansei de ficar parado. Vou dar uma volta.', 'Ninguém fala comigo... vou passear.'])); executa('self.tanque.explorar'); setTimeout(() => acoes.atividade.nome === 'explorar' && acoes.para('fim do passeio'), 40000); }
   if (o === 'procurar') executa('self.tanque.procurar', {});
+  if (o === 'dancar') acoes.comeca('dancinha sozinho', async f => { if (podeFalar(120000) && Math.random() < 0.5) voz.diz(sorteia(['Deu vontade de dançar.', 'Olha esse passo novo.', 'Inventei uma dança. Repara.'])); await danca(f); });
+  if (o === 'convidar') {
+    v.ultConvite = Date.now();
+    falaSozinho('Tem alguém perto de você e ninguém está conversando. Convide para uma brincadeira curta (pedra, papel e tesoura, estátua, ou me esconder e procurar), uma frase só, sem insistir.', sorteia(['Tá parado aí? Bora jogar pedra, papel e tesoura?', 'Quer brincar de estátua? Eu sou bom nisso.']));
+  }
+  if (o === 'resmungar') { emocao('bravo', 3000); falaSozinho('Você está meio irritado porque mexeram demais em você. Resmungue numa frase curta, com bom humor, sem ser grosseiro.', sorteia(['Hoje eu tô de pavio curto, viu.', 'Ainda tô bravo com aquela sacudida.'])); }
 }, 5000);
