@@ -247,17 +247,17 @@ await S('/sim/pessoa?x=-1');
 // 7) seguir: a "camera" ve a pessoa do tanque virtual (geometria), o tanque vira e chega perto
 let pessoa = { x: 300, y: 120 };
 await S('/sim/poe?x=150&y=100&h=0'); await S('/sim/pessoa?x=' + pessoa.x + '&y=' + pessoa.y);
-let segue = true, modo = 'pessoa', extraCena = {};
+let segue = true, modo = 'pessoa', extraCena = {}, altRosto = 100, oculto = false;
 const camera = (async () => {
   while (segue) {
     const s = await S('/sim/estado'), e = await S('/estado');
     const dx = pessoa.x - s.x, dy = pessoa.y - s.y, d = Math.hypot(dx, dy) - 15;
     const ang = dif(Math.atan2(dx, dy) * 180 / Math.PI, s.h);
     const rostos = [], objetos = [];
-    if (Math.abs(ang) < 32 && d > 10) {
+    if (Math.abs(ang) < 32 && d > 10 && !oculto) {
       // camera a 20 cm do chao; rosto a 100 cm, corpo de 0 a 110 cm. y na imagem pela inclinacao do rosto (servo)
       const inclina = (e.rosto - 50) / 100 * 60, Y = alt => 0.5 - (Math.atan2(alt - 20, d) * 180 / Math.PI - inclina) / 48;
-      const x = 0.5 + ang / 65, yr = Y(100);
+      const x = 0.5 + ang / 65, yr = Y(altRosto);
       if (modo === 'bola') { const yb = Y(15); if (yb > 0 && yb < 1) objetos.push({ rotulo: 'sports ball', nome: 'bola', score: 0.8, x, y: yb, w: Math.min(1, 25 / d), h: 25 / d }); }
       else if (modo !== 'corpo' && yr > 0.05 && yr < 0.95) rostos.push({ x, y: yr, w: Math.min(0.9, 12 / d), h: 12 / d, nome: '' });
       const topo = Math.max(0, Y(110)), base = Math.min(1, Y(0));
@@ -304,6 +304,7 @@ manda({ type: 'stt', text: 'para' }); await espera(500);
 // 7b) seguir só pelo corpo (de costas: sem rosto), sem passar do limite de distância
 {
   manda({ type: 'stt', text: 'Para!' }); await espera(800);
+  modo = 'corpo';
   const s0 = await S('/sim/estado'), r = (s0.h + 10) * Math.PI / 180;
   pessoa = { x: s0.x + Math.sin(r) * 200, y: s0.y + Math.cos(r) * 200 }; await S(`/sim/pessoa?x=${pessoa.x}&y=${pessoa.y}`);
   await espera(500);
@@ -313,6 +314,70 @@ manda({ type: 'stt', text: 'para' }); await espera(500);
   const sC = await S('/sim/estado'), dC = Math.hypot(pessoa.x - sC.x, pessoa.y - sC.y) - 15, aC = dif(Math.atan2(pessoa.x - sC.x, pessoa.y - sC.y) * 180 / Math.PI, sC.h);
   T('seguir pelo corpo (sem rosto): chega perto', Math.abs(aC) < 20 && dC < 130, `${aC.toFixed(0)}°, ${dC.toFixed(0)} cm`);
   T('seguir pelo corpo: não passa do limite (60 cm - 15)', minD > 40, 'mais perto: ' + minD.toFixed(0) + ' cm');
+  manda({ type: 'stt', text: 'Para!' }); await espera(800);
+  modo = 'pessoa';
+}
+// 7c) simulações da previsão: pessoa andando em volta, sumindo atrás de algo, sentando; bola rolando
+{
+  const rodaEm = async (cx, cy, raio, ang0, vel, segs, cada) => {   // move o alvo em círculo em volta de (cx, cy), vel em graus/s
+    const t0 = Date.now(); let erros = [];
+    while (Date.now() - t0 < segs * 1000) {
+      const a = (ang0 + vel * (Date.now() - t0) / 1000) * Math.PI / 180;
+      pessoa = { x: cx + Math.sin(a) * raio, y: cy + Math.cos(a) * raio }; await S(`/sim/pessoa?x=${pessoa.x}&y=${pessoa.y}`);
+      if (cada) await cada(Date.now() - t0);
+      const s = await S('/sim/estado'); erros.push(Math.abs(dif(Math.atan2(pessoa.x - s.x, pessoa.y - s.y) * 180 / Math.PI, s.h)));
+      await espera(100);
+    }
+    return erros;
+  };
+  manda({ type: 'stt', text: 'Para!' }); await espera(800);
+  modo = 'pessoa'; altRosto = 100; oculto = false;
+  await espera(6000);   // o mesmo pedido logo depois de parar e tratado como repeticao da IA
+  let s0 = await S('/sim/estado');
+  const h0 = s0.h;
+  let a0 = h0;
+  pessoa = { x: s0.x + Math.sin(a0 * Math.PI / 180) * 120, y: s0.y + Math.cos(a0 * Math.PI / 180) * 120 }; await S(`/sim/pessoa?x=${pessoa.x}&y=${pessoa.y}`);
+  await espera(400);
+  await conversa('me segue', [['self.tanque.seguir', { alvo: 'eu' }]], 'Vou te seguir!', 300);
+  await espera(2500);
+  s0 = await S('/sim/estado');
+  // a) anda em volta dele a 30°/s por 8 s
+  const ang0 = Math.atan2(pessoa.x - s0.x, pessoa.y - s0.y) * 180 / Math.PI;
+  let er = await rodaEm(s0.x, s0.y, 120, ang0, 30, 8);
+  const med = er.slice(10).reduce((a, b) => a + b, 0) / Math.max(1, er.length - 10), pior = Math.max(...er.slice(10));
+  T('previsão: pessoa andando em volta (30°/s), mantém no meio', med < 15 && pior < 30, `erro médio ${med.toFixed(0)}°, pior ${pior.toFixed(0)}°`);
+  // b) some atrás de algo por 1,5 s andando a 35°/s e reaparece: ele continuou virando para onde ela ia
+  s0 = await S('/sim/estado');
+  const ang1 = Math.atan2(pessoa.x - s0.x, pessoa.y - s0.y) * 180 / Math.PI;
+  let errReap = null;
+  er = await rodaEm(s0.x, s0.y, 120, ang1, 35, 4.5, async ms => {
+    if (ms > 1500 && ms < 3000) oculto = true;
+    else if (oculto) { oculto = false; const s = await S('/sim/estado'); errReap = Math.abs(dif(Math.atan2(pessoa.x - s.x, pessoa.y - s.y) * 180 / Math.PI, s.h)); }
+  });
+  oculto = false;
+  T('previsão: sumiu atrás de algo e reapareceu perto de onde ele estava olhando', errReap !== null && errReap < 32, 'ao reaparecer: ' + (errReap ?? -1).toFixed(0) + '° (a câmera vê ±31°)');
+  T('previsão: segue de novo depois', er[er.length - 1] < 20, er[er.length - 1].toFixed(0) + '°');
+  // c) a pessoa senta (rosto de 100 cm para 45 cm): a cabeça abaixa, sempre dentro de 0..100
+  await S(`/sim/pessoa?x=${pessoa.x}&y=${pessoa.y}`);
+  await espera(2500);
+  const rosto1 = (await S('/estado')).rosto;
+  altRosto = 45; await espera(4000);
+  const rosto2 = (await S('/estado')).rosto;
+  T('previsão: pessoa sentou e a cabeça abaixou (dentro dos limites)', rosto2 < rosto1 - 5 && rosto2 >= 0 && rosto2 <= 100, `cabeça ${rosto1} -> ${rosto2}`);
+  altRosto = 100;
+  manda({ type: 'stt', text: 'Para!' }); await espera(800);
+  // d) bola rolando de lado a 25°/s
+  modo = 'bola';
+  await espera(6000);
+  s0 = await S('/sim/estado');
+  pessoa = { x: s0.x + Math.sin(s0.h * Math.PI / 180) * 110, y: s0.y + Math.cos(s0.h * Math.PI / 180) * 110 }; await S(`/sim/pessoa?x=${pessoa.x}&y=${pessoa.y}`);
+  await espera(400);
+  await conversa('segue a bola', [['self.tanque.seguir', { alvo: 'a bola' }]], 'Oba, a bola!', 300);
+  await espera(2000);
+  s0 = await S('/sim/estado');
+  er = await rodaEm(s0.x, s0.y, 110, Math.atan2(pessoa.x - s0.x, pessoa.y - s0.y) * 180 / Math.PI, -25, 7);
+  const medB = er.slice(10).reduce((a, b) => a + b, 0) / Math.max(1, er.length - 10);
+  T('previsão: bola rolando de lado, mantém no meio', medB < 15, `erro médio ${medB.toFixed(0)}°`);
   manda({ type: 'stt', text: 'Para!' }); await espera(800);
   modo = 'pessoa';
 }

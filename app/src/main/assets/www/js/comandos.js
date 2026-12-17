@@ -15,7 +15,7 @@ import { emocao, emocoes } from './rosto.js';
 import { musica } from './musica.js';
 import { tuya } from './tuya.js';
 import { cuida, ensina, distancia, tocaMusiquinha, paraMusiquinha } from './baba.js';
-import { procuraPessoa } from './onde.js';
+import { procuraPessoa, estima } from './onde.js';
 import { frase } from './jeito.js';
 import { estatua, jokenpo } from './brincadeiras.js';
 
@@ -41,6 +41,9 @@ async function procuraCoisa(nome, ficha) {
   visao.querCoisa++; visao.procurando = rotulo || nome;
   try {
     let girado = 0, visto = 0;
+    // ja vi essa coisa antes? vira direto para onde estava (onde.js lembra coisas tambem)
+    const est = rotulo ? estima('obj:' + rotulo) : null;
+    if (est && Math.abs(est.rel) > 15) { log('procurar', nome, ': vi a', Math.round(est.rel) + '°'); await tq.gira(est.rel, () => ficha.cancelado); }
     while (!ficha.cancelado && girado <= 360) {
       await espera(rotulo ? 900 : 300);             // camera firma e o detector olha uns quadros
       if (ficha.cancelado) break;
@@ -464,3 +467,12 @@ export function fraseDireta(dito) {
 }
 ouve('voz:ouviu', fraseDireta);
 export { coisasConhecidas };
+/** SELECT do controle (ou toque): marca como alvo o que esta no meio da camera e segue. Pessoa (pelo nome, se conheco) ou coisa. */
+export function marcaAlvo() {
+  const c = visao.cena, meio = o => Math.abs(o.x - 0.5) < Math.max(0.12, o.w / 2);
+  const rosto = c.rostos.filter(meio).sort((a, b) => b.w - a.w)[0], pessoa = c.objetos.find(o => o.rotulo === 'person' && o.score >= 0.5 && meio(o));
+  const coisa = c.objetos.filter(o => o.rotulo !== 'person' && meio(o)).sort((a, b) => Math.abs(a.x - 0.5) - Math.abs(b.x - 0.5))[0];
+  const alvo = rosto ? (rosto.nome || 'eu') : pessoa && !coisa ? 'eu' : coisa ? coisa.nome : 'isso';
+  log('alvo marcado:', alvo);
+  return executa('self.tanque.seguir', { alvo }, null, { fala: 'eu' });
+}

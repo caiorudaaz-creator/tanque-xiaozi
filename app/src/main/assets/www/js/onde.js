@@ -17,6 +17,7 @@ const norm = g => ((g + 540) % 360) - 180;
 /** distancia aproximada (cm) pelo tamanho na imagem */
 function distDe(p) {
   if (p.tipo === 'rosto') return limita(12 / Math.max(0.02, p.w), 25, 600);
+  if (p.tipo === 'coisa') return limita(25 / Math.max(0.03, p.w), 20, 600);   // coisa de ~25 cm
   return limita(180 / Math.max(0.1, p.h), 40, 800);   // pessoa inteira (~1,6 m) ocupando a altura toda = ~1,8 m
 }
 
@@ -47,13 +48,14 @@ function guarda(chave, p, agora) {
 ouve('visao:cena', cena => {
   const agora = Date.now();
   if (agora - cena.t > 600) return;
+  for (const o of cena.objetos) if (o.rotulo !== 'person' && (o.aprendida || o.score >= 0.5)) guarda('obj:' + simples(o.rotulo), { tipo: 'coisa', x: o.x, y: o.y, w: o.w, h: o.h, nome: '' }, agora);
   const g = genteNa(cena);
   if (!g.length) return;
   for (const p of g) if (p.nome) guarda(simples(p.nome), p, agora);
   guarda('*', g.slice().sort((a, b) => distDe(a) - distDe(b))[0], agora);   // o mais perto
 });
 
-/** onde acho que a pessoa esta agora, em relacao a frente do tanque: {rel (graus, + = direita), dist, ha (ms), lado} ou null */
+/** onde acho que a pessoa (ou a coisa: 'obj:' + rotulo) esta agora, em relacao a frente do tanque: {rel (graus, + = direita), dist, ha (ms), lado} ou null */
 export function estima(nome) {
   const v = vistas.get(nome ? simples(nome) : '*');
   if (!v) return null;

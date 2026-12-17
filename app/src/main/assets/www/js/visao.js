@@ -101,7 +101,7 @@ export async function liga() {
 
 // quadros de verdade: requestVideoFrameCallback avisa cada quadro novo que a camera entrega
 // (o relogio do video anda mesmo com a camera travada, entao nao serve para saber se a imagem mudou)
-const PEDE_CAM = { video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 360 }, frameRate: { ideal: 15, max: 20 } }, audio: false };
+const PEDE_CAM = { video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 360 }, frameRate: { ideal: 30, max: 30 } }, audio: false };
 const TEM_RVFC = typeof HTMLVideoElement !== 'undefined' && 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
 let nReal = 0, ultQuadroEm = 0, reabrindo = null;
 function seguraQuadros(v) {
@@ -234,15 +234,28 @@ async function carregaReconhecimento() {
   } catch (e) { log('reconhecimento indisponível:', e.message || e); }
 }
 
+// ritmo: espera o proximo quadro da camera (requestVideoFrameCallback) e mede quantos quadros/s sao analisados
+let ultCoisas = 0, ultPose = 0, ultAprendT = 0, janela = [];
+const custo = { coisas: 40, pose: 40 };
+visao.fps = 0; visao.custo = custo;
+function proximoQuadro() {
+  if (!TEM_RVFC || !video) return espera(33);
+  return new Promise(res => { const tm = setTimeout(res, 120); video.requestVideoFrameCallback(() => { clearTimeout(tm); res(); }); });
+}
+function contaQuadro(t) {
+  janela.push(t); while (janela.length && t - janela[0] > 1000) janela.shift();
+  visao.fps = janela.length;
+  if (quadro % 300 === 0) log('câmera:', visao.fps, 'quadros/s analisados; coisas', Math.round(custo.coisas), 'ms, corpo', Math.round(custo.pose), 'ms');
+}
 async function laco() {
   let ultimo = -1;
   while (visao.ligada) {
-    await espera(visao.querPose > 0 ? 110 : 160);   // ~6 quadros/s parado, ~8 seguindo: sobra celular para os olhos e a voz
-    if (Date.now() < simuladaAte) continue;
+    await proximoQuadro();   // a camera manda ate 30 quadros/s: TODO quadro novo e analisado
+    if (Date.now() < simuladaAte) { await espera(30); continue; }
     if (video.readyState < 2 || video.currentTime === ultimo) continue;
     ultimo = video.currentTime;
     const t = performance.now(), W = video.videoWidth, H = video.videoHeight, c = visao.cena, novo = { t: Date.now(), rostos: c.rostos, objetos: c.objetos, pose: c.pose, alvo: null };
-    quadro++;
+    quadro++; contaQuadro(t);
     try {
       const r = detRosto.detectForVideo(video, t);
       novo.rostos = (r.detections || []).map(d => {
@@ -252,14 +265,18 @@ async function laco() {
       // quem e: mantem o nome do rosto que estava quase no mesmo lugar
       for (const f of novo.rostos) { const ant = c.rostos.find(o => Math.abs(o.x - f.x) < 0.1 && Math.abs(o.y - f.y) < 0.1); if (ant) f.nome = ant.nome; }
     } catch (e) { }
-    if (visao.querCoisa > 0 || quadro % 6 === 0) {   // coisas: ~1 vez por segundo; seguindo uma coisa, todo quadro
+    // coisas (pesado): seguindo ou procurando, o mais rapido que o celular aguenta sem atrasar os quadros; senao 1x/s
+    if (t - ultCoisas >= (visao.querCoisa > 0 ? Math.max(60, custo.coisas * 1.6) : 1000)) {
+      ultCoisas = t;
       try {
+        const t0 = performance.now();
         const o = detCoisas.detectForVideo(video, t + 0.5);
+        custo.coisas = custo.coisas * 0.8 + (performance.now() - t0) * 0.2;
         novo.objetos = (o.detections || []).map(d => {
           const b = d.boundingBox, cat = d.categories[0];
           return { rotulo: cat.categoryName, nome: nomeDaCoisa(cat.categoryName), score: cat.score, x: espelha((b.originX + b.width / 2) / W), y: (b.originY + b.height / 2) / H, w: b.width / W, h: b.height / H };
         });
-        if (quadro % 6 === 0 || String(alvoRotulo).startsWith('@') || String(visao.procurando).startsWith('@')) procuraAprendidas(novo.objetos);
+        if (t - ultAprendT > 1000 || String(alvoRotulo).startsWith('@') || String(visao.procurando).startsWith('@')) { ultAprendT = t; procuraAprendidas(novo.objetos); }
         if (Date.now() - ultAprendidas < 2500) novo.objetos = novo.objetos.concat(aprendidas);
         if (visao.querCoisa > 0 && alvoRotulo) {   // confirma o alvo (ou trava nele na primeira vez que aparece)
           const cx = o2 => espelha(o2.x);   // volta para a imagem crua (espelhar duas vezes desfaz)
@@ -270,9 +287,12 @@ async function laco() {
       } catch (e) { }
     }
     if (R.ativo) { R.passo(video); if (R.ok) novo.alvo = { x: espelha(R.x), y: R.y, w: R.w, h: R.h }; }
-    if (detPose && (visao.querPose > 0 ? quadro % 2 === 0 : quadro % 30 === 0)) {   // corpo: so quando precisa
+    if (detPose && t - ultPose >= (visao.querPose > 0 ? Math.max(80, custo.pose * 2) : 3000)) {   // corpo: so quando precisa
+      ultPose = t;
       try {
+        const t0 = performance.now();
         const p = detPose.detectForVideo(video, t + 1);
+        custo.pose = custo.pose * 0.8 + (performance.now() - t0) * 0.2;
         const l = p.landmarks && p.landmarks[0];
         novo.pose = l ? partesDoCorpo(l) : null;
       } catch (e) { }
