@@ -77,7 +77,7 @@ let gLP = null, ref = null, g0 = G, ultT = 0;
 let calmoDesde = 0, quedaDesde = 0, ultQueda = 0, inclDesde = 0, empurraDesde = 0, rodaDesde = 0;
 let batidaPendente = null;   // {t, pico}: espera um pouquinho para ver se nao era uma sacudida
 const trancos = [];           // quando a aceleracao passou do limiar da sacudida (subidas)
-let acimaSacode = false, ultPouso = 0, viradoDesde = 0;
+let acimaSacode = false, ultPouso = 0, viradoDesde = 0, dirTranco = [0, 0, 0];
 
 const andando = () => !!tanque.e.mov && tanque.e.mov !== 'parado';
 /** o proprio robo acabou de se mexer (qualquer pedido do app a placa, inclusive os passinhos da danca): tranco dele nao e de ninguem */
@@ -125,15 +125,19 @@ export function processa(a, r, t) {
   if (s.lin > (mexendo ? L.batidaAndando : L.batida) && !batidaPendente) batidaPendente = { t, pico: s.lin, mexendo };
   if (batidaPendente) batidaPendente.pico = Math.max(batidaPendente.pico, s.lin);
   // sacudida: varios trancos seguidos (subidas acima do limiar) em pouco tempo
-  if (s.lin > L.sacode && !acimaSacode) { acimaSacode = true; trancos.push(t); ultPouso = t; }
-  else if (s.lin < L.sacode * 0.6) acimaSacode = false;
+  // um tranco conta quando passa do limiar indo para um lado diferente do anterior (vai e volta)
+  if (s.lin > L.sacode) {
+    if (!acimaSacode || prod(d, dirTranco) < 0) { trancos.push(t); ultPouso = t; dirTranco = d; }
+    acimaSacode = true;
+  } else if (s.lin < L.sacode * 0.6) acimaSacode = false;
   while (trancos.length && t - trancos[0] > 1500) trancos.shift();
   if (trancos.length >= 4 && !mexendo && !(meu && Date.now() - (tanque.ultMov || 0) < 800)) {
     trancos.length = 0; batidaPendente = null;
     nSacudidas = Date.now() - (ultTipo.sacudida || 0) < 30000 ? nSacudidas + 1 : 1;
     reage('sacudida', nSacudidas > 1 && Date.now() - (ultTipo.sacudida || 0) > (esperaPor.sacudida) ? FALAS.sacudidaDeNovo : FALAS.sacudida, 'tonto');
   }
-  if (batidaPendente && t - batidaPendente.t > 350) {
+  const seguidos = trancos.filter(x => t - x < 450).length;   // trancos seguidos: pode ser sacudida, espera mais um pouco
+  if (batidaPendente && t - batidaPendente.t > 350 && !(seguidos >= 2 && t - batidaPendente.t < 1600)) {
     const b = batidaPendente; batidaPendente = null;
     if (recemCaiu) reage('caiu', FALAS.caiu, 'triste', { grupo: 'queda' });
     else if (b.mexendo) {
