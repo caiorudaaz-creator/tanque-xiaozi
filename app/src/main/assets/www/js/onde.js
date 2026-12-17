@@ -25,7 +25,11 @@ function genteNa(cena) {
   const r = cena.rostos.map(f => ({ tipo: 'rosto', x: f.x, y: f.y, w: f.w, h: f.h, nome: f.nome || '' }));
   const c = cena.objetos.filter(o => o.rotulo === 'person' && o.score >= 0.5 && !r.some(f => Math.abs(f.x - o.x) < o.w / 2))
     .map(o => ({ tipo: 'corpo', x: o.x, y: Math.max(0.15, o.y - o.h * 0.3), w: o.w, h: o.h, nome: '' }));
-  if (!r.length && !c.length && cena.pose && cena.pose.corpo) c.push({ tipo: 'corpo', x: cena.pose.corpo.x, y: cena.pose.corpo.y, w: 0.3, h: 0.6, nome: '' });
+  const ps = cena.pose;
+  if (!r.length && !c.length && ps && (ps.corpo || ps.quadril || ps.pes)) {   // so o corpo ou so as pernas (perto, com a camera baixa)
+    const p = ps.corpo || ps.quadril || ps.pes;
+    c.push({ tipo: 'corpo', x: p.x, y: ps.corpo ? p.y : 0.3, w: 0.3, h: ps.corpo ? 0.6 : 1, nome: '' });
+  }
   return r.concat(c);
 }
 

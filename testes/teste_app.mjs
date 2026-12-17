@@ -259,9 +259,9 @@ const camera = (async () => {
       const inclina = (e.rosto - 50) / 100 * 60, Y = alt => 0.5 - (Math.atan2(alt - 20, d) * 180 / Math.PI - inclina) / 48;
       const x = 0.5 + ang / 65, yr = Y(100);
       if (modo === 'bola') { const yb = Y(15); if (yb > 0 && yb < 1) objetos.push({ rotulo: 'sports ball', nome: 'bola', score: 0.8, x, y: yb, w: Math.min(1, 25 / d), h: 25 / d }); }
-      else if (yr > 0.05 && yr < 0.95) rostos.push({ x, y: yr, w: Math.min(0.9, 12 / d), h: 12 / d, nome: '' });
+      else if (modo !== 'corpo' && yr > 0.05 && yr < 0.95) rostos.push({ x, y: yr, w: Math.min(0.9, 12 / d), h: 12 / d, nome: '' });
       const topo = Math.max(0, Y(110)), base = Math.min(1, Y(0));
-      if (modo === 'pessoa' && base - topo > 0.1) objetos.push({ rotulo: 'person', nome: 'pessoa', score: 0.9, x, y: (topo + base) / 2, w: Math.min(1, 31 / d), h: base - topo });
+      if ((modo === 'pessoa' || modo === 'corpo') && base - topo > 0.1) objetos.push({ rotulo: 'person', nome: 'pessoa', score: 0.9, x, y: (topo + base) / 2, w: Math.min(1, 31 / d), h: base - topo });
     }
     await A(c => amiguinho.injeta(c, 1e9), { rostos, objetos, ...extraCena });
     await espera(120);
@@ -301,6 +301,21 @@ await espera(10000);
 s7 = await S('/sim/estado'); e7 = await S('/estado'); d7 = Math.hypot(pessoa.x - s7.x, pessoa.y - s7.y) - 15; a7 = dif(Math.atan2(pessoa.x - s7.x, pessoa.y - s7.y) * 180 / Math.PI, s7.h);
 T('seguir a bola: vira para ela, chega perto e abaixa o rosto', Math.abs(a7) < 20 && d7 < 90 && e7.rosto < 50, `${a7.toFixed(0)}°, ${d7.toFixed(0)} cm, rosto ${e7.rosto}`);
 manda({ type: 'stt', text: 'para' }); await espera(500);
+// 7b) seguir só pelo corpo (de costas: sem rosto), sem passar do limite de distância
+{
+  manda({ type: 'stt', text: 'Para!' }); await espera(800);
+  const s0 = await S('/sim/estado'), r = (s0.h + 10) * Math.PI / 180;
+  pessoa = { x: s0.x + Math.sin(r) * 200, y: s0.y + Math.cos(r) * 200 }; await S(`/sim/pessoa?x=${pessoa.x}&y=${pessoa.y}`);
+  await espera(500);
+  await conversa('me segue', [['self.tanque.seguir', { alvo: 'eu' }]], 'Vou te seguir!', 300);
+  let minD = 999;
+  for (let i = 0; i < 40; i++) { const s = await S('/sim/estado'); minD = Math.min(minD, Math.hypot(pessoa.x - s.x, pessoa.y - s.y) - 15); await espera(300); }
+  const sC = await S('/sim/estado'), dC = Math.hypot(pessoa.x - sC.x, pessoa.y - sC.y) - 15, aC = dif(Math.atan2(pessoa.x - sC.x, pessoa.y - sC.y) * 180 / Math.PI, sC.h);
+  T('seguir pelo corpo (sem rosto): chega perto', Math.abs(aC) < 20 && dC < 130, `${aC.toFixed(0)}°, ${dC.toFixed(0)} cm`);
+  T('seguir pelo corpo: não passa do limite (60 cm - 15)', minD > 40, 'mais perto: ' + minD.toFixed(0) + ' cm');
+  manda({ type: 'stt', text: 'Para!' }); await espera(800);
+  modo = 'pessoa';
+}
 // 8) baba eletronica: fica longe (distancia minima), ensina a falar e toca musiquinha
 manda({ type: 'stt', text: 'Para!' }); await espera(800);
 {

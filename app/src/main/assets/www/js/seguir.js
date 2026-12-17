@@ -7,6 +7,8 @@ import * as tq from './tanque.js';
 import { olha, emocao } from './rosto.js';
 import { voz } from './voz.js';
 import { frase } from './jeito.js';
+import { estima, procuraPessoa } from './onde.js';
+let alvoAtual = null;
 
 export const PARTES = { rosto: 'rosto', cabeca: 'rosto', mao: 'maoDireita', 'mao direita': 'maoDireita', 'mao esquerda': 'maoEsquerda',
   corpo: 'corpo', barriga: 'corpo', ombro: 'ombros', ombros: 'ombros', quadril: 'quadril', pe: 'pes', pes: 'pes', perna: 'pes', pernas: 'pes' };
@@ -14,11 +16,20 @@ export const PARTES = { rosto: 'rosto', cabeca: 'rosto', mao: 'maoDireita', 'mao
 /** acha o alvo na cena: {x, y, larg, dist?} ou null */
 function acha(alvo, cena) {
   if (alvo.tipo === 'pessoa') {
+    // rosto > corpo inteiro (detector) > tronco (pose) > so pernas/pes: o que estiver visivel
     const r = alvo.nome ? cena.rostos.find(f => simples(f.nome) === simples(alvo.nome)) : cena.rostos[0];
-    if (r) return { x: r.x, y: r.y, larg: r.w, dist: 12 / Math.max(0.02, r.w) };
-    if (!alvo.nome && cena.pose && cena.pose.corpo) return { x: cena.pose.corpo.x, y: cena.pose.ombros ? cena.pose.ombros.y : cena.pose.corpo.y, larg: 0.3 };
-    const p = cena.objetos.find(o => o.rotulo === 'person');
-    return !alvo.nome && p ? { x: p.x, y: Math.max(0.2, p.y - p.h * 0.3), larg: p.w } : null;
+    const p = cena.objetos.filter(o => o.rotulo === 'person' && o.score >= 0.5 && (!r || Math.abs(o.x - r.x) < o.w / 2)).sort((a, b) => b.h - a.h)[0];
+    if (r) {
+      const d = 12 / Math.max(0.02, r.w);
+      if (p && !cortado(p)) escala = escala * 0.8 + d * p.h * 0.2;   // aprende a altura desta pessoa na imagem
+      return { x: r.x, y: r.y, larg: r.w, dist: d, por: 'rosto' };
+    }
+    if (alvo.nome && !alvo.corpoOk) return null;   // pelo nome: so depois de reconhecer o rosto uma vez
+    if (p) return { x: p.x, y: Math.max(0.2, p.y - p.h * 0.3), larg: p.w, dist: distCorpo(p), por: 'corpo', soPernas: p.y - p.h / 2 < 0.03 };   // cortado em cima: o tronco saiu do quadro
+    const ps = cena.pose;
+    if (ps && (ps.ombros || ps.corpo)) { const c = ps.ombros || ps.corpo; return { x: c.x, y: c.y, larg: 0.3, por: 'tronco' }; }
+    if (ps && (ps.pes || ps.quadril)) { const c = ps.quadril || ps.pes; return { x: c.x, y: 0.3, larg: 0.3, por: 'pernas', soPernas: true }; }
+    return null;
   }
   if (alvo.tipo === 'parte') {
     const p = cena.pose && cena.pose[alvo.parte];
@@ -32,12 +43,19 @@ function acha(alvo, cena) {
   return o ? { x: o.x, y: o.y, larg: o.w } : null;
 }
 
-const CAMPO = 62;   // graus que a camera do celular ve de um lado ao outro
+const CAMPO = 62;
+let escala = 150;   // altura da pessoa (cm) * fracao da imagem: o detector ve o corpo; o rosto ensina o tamanho
+const cortado = o => o.y - o.h / 2 < 0.03 || o.y + o.h / 2 > 0.97;
+/** distancia pelo corpo: altura na imagem (inteiro) ou largura (cortado em cima/embaixo; ombro a ombro ~40 cm) */
+function distCorpo(o) { return limita(cortado(o) ? 33 / Math.max(0.08, o.w) : escala / Math.max(0.08, o.h), 25, 600); }   // graus que a camera do celular ve de um lado ao outro
 
 /** para onde o alvo foi: lado e angulo previsto pelo movimento dele no ultimo segundo e meio */
 function estimaParaOnde(rastro) {
   const u = rastro[rastro.length - 1], p = rastro[0];
-  if (!u) return { lado: 1, alvoAng: null, cima: 0, passos: 0, girado: 0, trocou: false, rumo0: tanque.e.rumo || 0 };
+  if (!u) {   // nao vi agora ha pouco: usa onde vi a pessoa por ultimo (onde.js)
+    const s = alvoAtual && alvoAtual.tipo === 'pessoa' ? estima(alvoAtual.nome) : null, rumo = tanque.e.rumo || 0;
+    return { lado: s ? s.lado : 1, alvoAng: s ? rumo + s.rel : null, cima: 0, passos: 0, girado: 0, trocou: false, rumo0: rumo };
+  }
   const dt = Math.max(0.2, (u.t - p.t) / 1000), vAng = (u.ang - p.ang) / dt, vY = (u.ey - p.ey) / dt;
   const rumo = tanque.e.rumo || 0, rel = u.ang - rumo;   // onde estava em relacao a frente
   // saiu pela borda: segue o lado da borda; senao, o lado para onde estava indo
@@ -73,7 +91,13 @@ export async function segue(alvo, ficha) {
   const rastro = [];   // onde o alvo estava no mundo: {t, ang (graus, rumo do tanque + posicao na imagem), ey, larg}
   visao.querPose++;   // corpo ajuda quando o rosto sai do quadro
   if (alvo.tipo === 'coisa') { visao.querCoisa++; if (alvo.centro) travaCentro(); else travaAlvo(alvo.rotulo); }
+  else visao.querCoisa++;   // pessoa: corpo pelo detector em todo quadro (pernas e corpo quando o rosto sai)
+  alvoAtual = alvo; escala = 150; alvo.corpoOk = false;
   try {
+    if (alvo.tipo === 'pessoa') {   // nao estou vendo: busca rapida primeiro (vira para onde viu por ultimo)
+      await espera(400);
+      if (!acha(alvo, visao.cena) && await procuraPessoa(alvo.nome || '', ficha) !== 'achei' && !ficha.cancelado) return 'perdi';
+    }
     while (!ficha.cancelado) {
       await espera(120);
       if (!visao.ligada) return 'câmera desligada';
@@ -89,6 +113,7 @@ export async function segue(alvo, ficha) {
       }
       if (procura && procura.passos > 2) { voz.diz(frase('voltou'), { forca: true }); emocao('feliz', 2500); }   // tinha sumido e voltou
       ultimoVisto = Date.now(); procura = null;
+      if (a.por === 'rosto') alvo.corpoOk = true;
       const ex = a.x - 0.5, ey = a.y - 0.5;
       rastro.push({ t: Date.now(), ang: (tanque.e.rumo || 0) + ex * CAMPO, ey, larg: a.larg });
       while (rastro.length > 12 || (rastro.length && Date.now() - rastro[0].t > 1500)) rastro.shift();
@@ -102,16 +127,22 @@ export async function segue(alvo, ficha) {
       if (Math.abs(ex) < 0.15 && tanque.e.dok) dist = tanque.e.d;
       let frente = 0;
       if (dist) {
+        // dentro do limite: nunca mais perto que distSeguir - 15 (recua); longe, anda mais rapido
         const erro = dist - cfg.distSeguir;
-        if (Math.abs(erro) > 10) frente = limita(erro / 50, -0.4, 1) * cfg.velSeguir;
+        if (erro < -15) frente = limita(erro / 40, -0.6, 0) * cfg.velSeguir;
+        else if (erro > 10) frente = limita(erro / 50, 0, 1) * cfg.velSeguir;
       } else if (alvo.tipo === 'coisa') frente = a.larg < 0.22 ? cfg.velSeguir * 0.6 : a.larg > 0.5 ? -cfg.velSeguir * 0.4 : 0;   // longe anda, perto demais recua
+      if (a.soPernas) {   // so pernas: esta perto; levanta o rosto para achar o tronco e nao avanca
+        rostoPos = limita(rostoPos + 6, 0, 100); tq.rosto(rostoPos);
+        if (!dist) frente = Math.min(frente, 0);   // sem distancia (so a pose das pernas): nao avanca
+      }
       if (Math.abs(ex) > 0.3) frente *= 0.3;   // primeiro vira, depois anda
       tq.dirige(frente, giro);
     }
     return 'cancelado';
   } finally {
-    visao.querPose--;
-    if (alvo.tipo === 'coisa') { visao.querCoisa--; soltaAlvo(); }
+    visao.querPose--; visao.querCoisa--; alvoAtual = null;
+    if (alvo.tipo === 'coisa') soltaAlvo();
     if (!ficha.cancelado) tq.para();   // cancelado: quem cancelou ja parou
     log('seguir terminou');
   }

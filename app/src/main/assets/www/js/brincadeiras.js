@@ -88,7 +88,7 @@ export async function estatua(ficha, rodadas = 5) {
         const nomes = pegos.map(x => rotulo(x.p, ps)), parte = pegos.length === 1 && pegos[0].parte ? ', mexeu ' + pegos[0].parte : '';
         const quem = nomes.length === 1 ? nomes[0] : nomes.slice(0, -1).join(', ') + ' e ' + nomes[nomes.length - 1];
         await fala(doJeito(
-          ['Te peguei, ' + quem + parte + '! Achou que eu não ia ver?', 'Mexeu! ' + quem + parte + '. Nada passa por mim.', quem + parte + '. Peguei. Fácil demais.'],
+          ['Te peguei, ' + quem + parte + '! Achou que eu não ia ver?', (quem === 'você' ? 'Você mexeu' + (parte ? ' ' + parte.slice(8) : '') : 'Mexeu! ' + quem + parte) + '. Nada passa por mim.', quem + parte + '. Peguei. Fácil demais.'],
           ['Te peguei, ' + quem + parte + '!', 'Ih, ' + quem + ' mexeu' + parte.replace(', mexeu', '') + '!']));
       } else {
         emocao('bravo', 2500);
