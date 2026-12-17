@@ -27,9 +27,8 @@ jobs:
           name: TanqueXiaoZhi
           path: TanqueXiaoZhi.apk
       - name: Publicar na pagina de Releases
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: Tanque XiaoZhi 1.0.${{ github.run_number }}
-          files: TanqueXiaoZhi.apk
-          body: Baixe o TanqueXiaoZhi.apk no celular e instale.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v1.0.${{ github.run_number }}" TanqueXiaoZhi.apk --repo "${{ github.repository }}" --target "${{ github.sha }}" \
+            --title "Tanque XiaoZhi 1.0.${{ github.run_number }}" --notes "Baixe o TanqueXiaoZhi.apk no celular e instale."
