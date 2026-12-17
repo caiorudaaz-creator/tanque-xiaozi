@@ -13,6 +13,7 @@ import { emocao, olha, rosto } from './rosto.js';
 import { executa } from './comandos.js';
 import { musica } from './musica.js';
 import { aberto as menuAberto } from './menu.js';
+import { sentidos } from './sentidos.js';
 
 const v = { tedio: 0, ultConversa: Date.now(), ultFalaSozinho: 0, ultPessoa: 0, coisasVistas: new Map(), sonoAvisado: false, rostoPos: 50 };
 export const vontades = v;
@@ -98,7 +99,8 @@ const NO_COLO = ['Me coloca no chão, por favor, eu gosto de ficar no chão!', '
   'Opa, tô voando! Me coloca no chão, por favor?'];
 let tColo = 0, vezesColo = 0;
 function pedeChao() {
-  if (!tanque.e.pego || vezesColo >= 3) return;
+  if (!(tanque.e.pego || sentidos.pegoCelular) || vezesColo >= 3) return;
+  if (sentidos.virado) { tColo = setTimeout(pedeChao, 15000); return; }   // caido de lado: quem fala e o sentidos.js
   vezesColo++;
   emocao(vezesColo > 1 ? 'triste' : 'assustado', 3000);
   voz.diz(NO_COLO[(vezesColo - 1) % NO_COLO.length], { forca: true });
@@ -126,7 +128,7 @@ ouve('tanque:estado', e => {
   if (quietoAntes === true && !e.quieto) saiuQuieto = agora;
   if (e.quieto && saiuQuieto) {
     const durou = agora - saiuQuieto; saiuQuieto = 0;
-    if (durou < 2500 && agora - ultToque > 8000 && cfg.reageToque !== false) {
+    if (durou < 2500 && agora - ultToque > 8000 && agora - sentidos.ultReacao > 4000 && cfg.reageToque !== false) {
       ultToque = agora; log('toque!');
       emocao(sorteia(['surpresa', 'feliz', 'piscadinha']), 2500);
       olha(0, -0.3, 1200);

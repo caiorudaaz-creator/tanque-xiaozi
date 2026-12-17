@@ -67,6 +67,9 @@ const PADRAO = {
   falaSozinho: true,        // comenta o que ve sem ninguem pedir (de vez em quando)
   volume: 80,
   jeito: 'temperamental',   // personalidade: 'temperamental' ou 'fofo' (jeito.js)
+  reageSentidos: true,      // fala quando bate, sacode, cai, tomba, empurram ou rodam o tanque (sensor do celular)
+  sensSentidos: 2,          // 1 = pouca, 2 = normal, 3 = muita
+  reageToque: true,
 };
 export const cfg = Object.assign({}, PADRAO, guardado('ajustes', {}));
 export function salvaCfg() { guarda('ajustes', cfg); avisa('cfg', cfg); }

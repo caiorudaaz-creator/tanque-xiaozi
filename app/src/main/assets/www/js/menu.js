@@ -256,6 +256,7 @@ function painelJeito(p) {
   p.append(grupo('Personalidade', linha(h('span', { textContent: 'Jeito de falar' }), sel), h('small', { textContent: 'Temperamental: marrento, competitivo e irônico. Fofinho: carinhoso, como antes. Vale para as brincadeiras, a busca e os comentários que ele faz sozinho.' })),
     grupo('Sozinho', troca('Faz coisas sozinho quando está à toa', 'vontades'), troca('Comenta o que vê de vez em quando', 'falaSozinho'), troca('Mexidinhas de vez em quando (tiques)', 'tiques'),
       linha(bt('Ver um tique agora', () => { fecha(); setTimeout(() => tique(), 600); }))),
+    grupo('Sentir o corpo (sensor do celular)', troca('Reage a batida, sacudida, queda, empurrão e tombo', 'reageSentidos'), deslizante('Sensibilidade (1 pouca, 3 muita)', 'sensSentidos', 1, 3, ''), troca('Reage a um toquinho quando está parado', 'reageToque')),
     grupo('Seguir', deslizante('Distância da pessoa', 'distSeguir', 30, 150, ' cm'), deslizante('Velocidade', 'velSeguir', 30, 100, '%')),
     grupo('Câmera', troca('A imagem vem espelhada (se ele vira para o lado errado ao seguir)', 'camEspelho')));
 }

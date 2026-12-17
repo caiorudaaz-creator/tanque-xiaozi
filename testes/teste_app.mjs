@@ -470,6 +470,48 @@ await pag.click('#voltaMenu'); await pag.click('[data-aba=config]'); await pag.c
   T('encontrar: parou de girar', (await A(() => amiguinho.acoes.atividade.nome)) === '', '');
   await A(() => amiguinho.injeta({}, 1e9));
 }
+// sentidos do celular: batida, sacudida, queda, tombo (leituras do acelerometro injetadas)
+{
+  await S('/para'); await espera(2000);
+  const amostras = (lista) => A(l => { const s = amiguinho.sentidos; let t = (s._t || 0); for (const [a, r, n] of l) for (let i = 0; i < n; i++) { t += 16; s.processa(a, r, t); } s._t = t; return { ...s.contagem }; }, lista);
+  const quieto = (n, g = [0, 0, 9.81]) => [[g, [0, 0, 0], n]];
+  const falas = ini => xz.recebidos.slice(ini).filter(o => o.type === 'listen' && o.state === 'detect').map(o => o.text).join(' | ');
+  await amostras(quieto(130));
+  T('sentidos: aprende o "para cima" parado', await A(() => amiguinho.sentidos.pronto));
+  let i0 = xz.recebidos.length;
+  let c = await amostras([[[0, 14, 9.81], [0, 0, 0], 2], ...quieto(40)]);
+  await espera(400);
+  T('sentidos: pancada parado → reclama', c.pancada === 1 && /doeu|calma|precisava|bate/i.test(falas(i0)), falas(i0).slice(0, 100));
+  await amostras(quieto(60));
+  i0 = xz.recebidos.length;
+  const sac = []; for (let k = 0; k < 12; k++) sac.push([[k % 2 ? 9 : -9, 0, 9.81], [0, 0, 0], 3], [[0, 0, 9.81], [0, 0, 0], 3]);
+  c = await amostras([...sac, ...quieto(40)]);
+  await espera(400);
+  T('sentidos: sacudida → "para de me sacudir"', c.sacudida >= 1 && /sacud|tonto|chocalho|larga/i.test(falas(i0)), falas(i0).slice(0, 100));
+  T('sentidos: sacudida não vira pancada', (c.pancada || 0) === 1, c);
+  await amostras(quieto(60));
+  i0 = xz.recebidos.length;
+  c = await amostras([[[0, 0, 0.5], [0, 0, 0], 12], [[0, 25, 30], [0, 0, 0], 2], ...quieto(40)]);
+  await espera(400);
+  T('sentidos: queda → "tô caindo"', c.queda === 1 && /caindo|opa/i.test(falas(i0)), falas(i0).slice(0, 100));
+  await amostras(quieto(60));
+  i0 = xz.recebidos.length;
+  c = await amostras(quieto(200, [9.81, 0, 0]));
+  await espera(400);
+  T('sentidos: caído de lado → pede para desvirar', c.lado === 1 && /lado|tombei/i.test(falas(i0)) && await A(() => amiguinho.sentidos.virado) === 'lado', falas(i0).slice(0, 100));
+  i0 = xz.recebidos.length;
+  await amostras(quieto(200));
+  await espera(400);
+  T('sentidos: desvirou → agradece', await A(() => amiguinho.sentidos.virado) === '' && /obrigado|valeu/i.test(falas(i0)), falas(i0).slice(0, 100));
+  // andando: tranco forte = bateu (e para)
+  await S('/sim/poe?x=200&y=150&h=0'); await espera(300);
+  await S('/dirige?f=50&g=0'); await espera(500);
+  i0 = xz.recebidos.length;
+  c = await amostras([[[0, 22, 9.81], [0, 0, 0], 2], ...quieto(30)]);
+  await espera(500);
+  T('sentidos: batida andando → "bati"', (c.bateuInvisivel || 0) + (c.bateuFrente || 0) === 1 && /bati|parede|freio|isso/i.test(falas(i0)), falas(i0).slice(0, 100));
+  await S('/para'); await espera(300);
+}
 T('sem erros de JavaScript na página', erros.length === 0, erros.slice(0, 3).join(' | '));
 console.log(`\n${ok} ok, ${falhas} falha(s)`);
 await nav.close(); sim.kill(); www.close(); servXz.close();
