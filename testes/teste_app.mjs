@@ -247,7 +247,7 @@ await S('/sim/pessoa?x=-1');
 // 7) seguir: a "camera" ve a pessoa do tanque virtual (geometria), o tanque vira e chega perto
 let pessoa = { x: 300, y: 120 };
 await S('/sim/poe?x=150&y=100&h=0'); await S('/sim/pessoa?x=' + pessoa.x + '&y=' + pessoa.y);
-let segue = true, modo = 'pessoa';
+let segue = true, modo = 'pessoa', extraCena = {};
 const camera = (async () => {
   while (segue) {
     const s = await S('/sim/estado'), e = await S('/estado');
@@ -263,7 +263,7 @@ const camera = (async () => {
       const topo = Math.max(0, Y(110)), base = Math.min(1, Y(0));
       if (modo === 'pessoa' && base - topo > 0.1) objetos.push({ rotulo: 'person', nome: 'pessoa', score: 0.9, x, y: (topo + base) / 2, w: Math.min(1, 31 / d), h: base - topo });
     }
-    await A(c => amiguinho.injeta(c, 1e9), { rostos, objetos });
+    await A(c => amiguinho.injeta(c, 1e9), { rostos, objetos, ...extraCena });
     await espera(120);
   }
 })();
@@ -322,6 +322,50 @@ manda({ type: 'stt', text: 'Para!' }); await espera(800);
   T('babá: continua cuidando enquanto toca', (await A(() => amiguinho.acoes.atividade.nome)) === 'babá', '');
   manda({ type: 'stt', text: 'Para!' }); await espera(800);
   T('babá: "para" encerra', (await A(() => amiguinho.acoes.atividade.nome)) === '' && !(await A(() => amiguinho.musiquinha())), '');
+}
+// 8b) procurar pessoa rapido: viu a pessoa na frente-direita, virou de costas; "procura alguém" vira direto para onde viu
+{
+  modo = 'pessoa';
+  const s0 = await S('/sim/estado'), r = (s0.h + 25) * Math.PI / 180;
+  pessoa = { x: s0.x + Math.sin(r) * 130, y: s0.y + Math.cos(r) * 130 }; await S(`/sim/pessoa?x=${pessoa.x}&y=${pessoa.y}`);
+  await espera(1500);
+  await conversa('gira 150 graus para a esquerda', [['self.tanque.girar', { graus: -150 }]], 'Lá vou eu!', 300);
+  await espera(4500);
+  let sP = await S('/sim/estado');
+  const longe = Math.abs(dif(Math.atan2(pessoa.x - sP.x, pessoa.y - sP.y) * 180 / Math.PI, sP.h));
+  const a0 = xz.recebidos.length, t0 = Date.now();
+  manda({ type: 'stt', text: 'procura alguém' }); await espera(600);
+  while (Date.now() - t0 < 15000 && (await A(() => amiguinho.acoes.atividade.nome)) === 'procurar') await espera(150);
+  const tempo = Date.now() - t0;
+  sP = await S('/sim/estado');
+  const aP = dif(Math.atan2(pessoa.x - sP.x, pessoa.y - sP.y) * 180 / Math.PI, sP.h);
+  const fP = xz.recebidos.slice(a0).filter(o => o.type === 'listen' && o.state === 'detect').map(o => o.text).join(' | ');
+  T('procurar pessoa: estava de costas para ela', longe > 100, longe.toFixed(0) + '°');
+  T('procurar pessoa: vira direto para onde viu e acha rápido (< 6 s)', Math.abs(aP) < 20 && tempo < 6000, `${aP.toFixed(0)}°, ${(tempo / 1000).toFixed(1)} s`);
+  T('procurar pessoa: diz que achou', /ach/i.test(fP), fP.slice(0, 140));
+}
+// 8c) estátua: a pessoa mexe depois do "Estátua!" e ele pega; jokenpô: vê a mão e diz o que tirou
+{
+  const falas = a => xz.recebidos.slice(a).filter(o => o.type === 'listen' && o.state === 'detect').map(o => o.text).join(' | ');
+  extraCena = { mexidas: [{ x: 0.5, quanto: 0.25 }] };
+  let a0 = xz.recebidos.length;
+  manda({ type: 'stt', text: 'vamos brincar de estátua' }); await espera(800);
+  T('estátua: começa pela voz', (await A(() => amiguinho.acoes.atividade.nome)) === 'estátua', await A(() => amiguinho.acoes.atividade.nome));
+  for (let i = 0; i < 40 && !/peguei|Mexeu|mexeu/.test(falas(a0)); i++) await espera(500);
+  const fE = falas(a0);
+  T('estátua: diz "Estátua!" e pega quem mexeu', /Estátua!/.test(fE) && /peguei|Mexeu|mexeu/i.test(fE), fE.slice(-160));
+  const sE = await S('/sim/estado'), aE = dif(Math.atan2(pessoa.x - sE.x, pessoa.y - sE.y) * 180 / Math.PI, sE.h);
+  T('estátua: depois da dança volta a olhar para a pessoa', Math.abs(aE) < 25, aE.toFixed(0) + '°');
+  manda({ type: 'stt', text: 'Para!' }); await espera(800);
+  T('estátua: "para" encerra e para a música', (await A(() => amiguinho.acoes.atividade.nome)) === '' && !(await A(() => amiguinho.musiquinha())), '');
+  extraCena = { gestos: [{ gesto: 'pedra', score: 0.9, x: 0.5, y: 0.5 }] };
+  a0 = xz.recebidos.length;
+  manda({ type: 'stt', text: 'vamos jogar pedra papel e tesoura' }); await espera(800);
+  for (let i = 0; i < 30 && !/tirei|tiraram|Empat/.test(falas(a0)); i++) await espera(500);
+  const fJ = falas(a0);
+  T('jokenpô: vê a mão e diz o resultado', /tirei|tiraram|Empat/.test(fJ), fJ.slice(-160));
+  manda({ type: 'stt', text: 'Para!' }); await espera(800);
+  extraCena = {};
 }
 segue = false; await camera; await S('/sim/pessoa?x=-1'); await A(() => amiguinho.injeta({}, 1e9));
 

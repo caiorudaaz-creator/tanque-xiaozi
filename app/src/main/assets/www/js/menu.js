@@ -12,6 +12,7 @@ import { musica } from './musica.js';
 import { tuya } from './tuya.js';
 import * as calibracao from './calibracao.js';
 import { tique } from './tiques.js';
+import { JEITOS, jeito } from './jeito.js';
 
 const $ = id => document.getElementById(id);
 const h = (tag, props = {}, ...filhos) => { const e = Object.assign(document.createElement(tag), props); for (const f of filhos) if (f != null) e.append(f); return e; };
@@ -72,8 +73,10 @@ const AGORA = [
   { ic: '🚶', nome: 'Me seguir', sub: 'segue você com a câmera', faz: () => faz('self.tanque.seguir', { alvo: 'eu' }) },
   { ic: '✋', nome: 'Seguir a mão', sub: 'mostre a mão para ele', faz: () => faz('self.tanque.seguir', { alvo: 'mão' }) },
   { ic: '🧭', nome: 'Explorar', sub: 'passeia e desenha o mapa', faz: () => faz('self.tanque.explorar') },
-  { ic: '🔎', nome: 'Procurar pessoa', sub: 'gira procurando alguém', faz: () => faz('self.tanque.procurar', {}) },
+  { ic: '🔎', nome: 'Procurar pessoa', sub: 'vira para onde te viu por último', faz: () => faz('self.tanque.procurar', {}) },
   { ic: '💃', nome: 'Dançar', sub: 'uma dancinha', faz: () => faz('self.tanque.manobra', { nome: 'danca' }) },
+  { ic: '🗿', nome: 'Estátua', sub: 'ele vê quem mexeu', faz: () => faz('self.brincar', { jogo: 'estatua' }) },
+  { ic: '✊', nome: 'Pedra, papel e tesoura', sub: 'mostre a mão para a câmera', faz: () => faz('self.brincar', { jogo: 'jokenpo' }) },
   { ic: '👶', nome: 'Babá eletrônica', sub: () => 'cuida de ' + (cfg.babaNome || 'neném') + ' de longe', faz: () => faz('self.baba.ligar', {}) },
   { ic: '🗺️', nome: 'Mapa', sub: 'onde estão as coisas', painel: painelMapa },
   { ic: '🎮', nome: 'Controle', sub: 'dirigir com o dedo', painel: painelControle },
@@ -249,7 +252,9 @@ function painelMemoria(p) {
 }
 
 function painelJeito(p) {
-  p.append(grupo('Sozinho', troca('Faz coisas sozinho quando está à toa', 'vontades'), troca('Comenta o que vê de vez em quando', 'falaSozinho'), troca('Mexidinhas de vez em quando (tiques)', 'tiques'),
+  const sel = h('select', { onchange: () => { cfg.jeito = sel.value; salvaCfg(); } }, ...Object.entries(JEITOS).map(([k, n]) => h('option', { value: k, textContent: n, selected: jeito() === k })));
+  p.append(grupo('Personalidade', linha(h('span', { textContent: 'Jeito de falar' }), sel), h('small', { textContent: 'Temperamental: marrento, competitivo e irônico. Fofinho: carinhoso, como antes. Vale para as brincadeiras, a busca e os comentários que ele faz sozinho.' })),
+    grupo('Sozinho', troca('Faz coisas sozinho quando está à toa', 'vontades'), troca('Comenta o que vê de vez em quando', 'falaSozinho'), troca('Mexidinhas de vez em quando (tiques)', 'tiques'),
       linha(bt('Ver um tique agora', () => { fecha(); setTimeout(() => tique(), 600); }))),
     grupo('Seguir', deslizante('Distância da pessoa', 'distSeguir', 30, 150, ' cm'), deslizante('Velocidade', 'velSeguir', 30, 100, '%')),
     grupo('Câmera', troca('A imagem vem espelhada (se ele vira para o lado errado ao seguir)', 'camEspelho')));

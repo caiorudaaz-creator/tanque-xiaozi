@@ -3,6 +3,7 @@
 import { agora, pede, aoEvento } from './ponte.js';
 import { cfg, log, avisa, espera, guarda, guardado, VERSAO, simples } from './nucleo.js';
 import { mic, saida } from './audio.js';
+import { dicaJeito } from './jeito.js';
 
 export const voz = {
   estado: 'desligado',     // desligado | conectando | ativar | ouvindo | pensando | falando
@@ -241,5 +242,5 @@ voz.conta = function (texto) {
 /** conta algo para a IA responder do jeito dela (ex.: "apareceu o Pedro"). So se ninguem estiver conversando. */
 voz.comenta = function (situacao) {
   if (!voz.conectado() || voz.estado !== 'ouvindo') return false;
-  return manda({ type: 'listen', state: 'detect', text: '(' + situacao + ' Responda com uma frase curta, sem perguntas longas.)' });
+  return manda({ type: 'listen', state: 'detect', text: '(' + situacao + ' Responda com uma frase curta, sem perguntas longas. ' + dicaJeito() + ')' });
 };
