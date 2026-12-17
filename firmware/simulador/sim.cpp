@@ -4,6 +4,7 @@
 // batendo nas paredes e moveis. Serve para testar a placa e o app antes de ir para o tanque de verdade.
 //   compilar: ./compila.sh      rodar: SIM_PORTA=8090 ./tanque_virtual
 //   extras: /sim/estado  /sim/poe?x=&y=&h=  /sim/config?imu=&montagem=&invEsq=&invDir=&troca=&fminE=&fminD=  /sim/levanta?v=1  /sim/toque
+//           /sim/sacode?ms=  /sim/pancada  /sim/queda  /sim/ps3?b=&lx=&ly=&rx=&ry=&l2=&r2=&con=
 // ============================================================================
 #include "Arduino.h"
 #include "Preferences.h"
@@ -28,8 +29,10 @@ long random(long n) { return n > 0 ? rand() % n : 0; }
 long random(long a, long b) { return a + random(b - a); }
 void analogReadResolution(int) {}
 void analogSetPinAttenuation(int, int) {}
-int HardwareSerial::available() { return 0; }
-int HardwareSerial::read() { return -1; }
+#include <deque>
+static std::deque<uint8_t> fioCam;   // o que o ESP32-CAM "manda" (quadros do controle de PS3 injetados em /sim/ps3)
+int HardwareSerial::available() { return (int)fioCam.size(); }
+int HardwareSerial::read() { if (fioCam.empty()) return -1; uint8_t c = fioCam.front(); fioCam.pop_front(); return c; }
 
 // ---------------------------------------------------------------- preferencias em arquivo
 std::map<std::string, std::vector<uint8_t>>& Preferences::banco() {
@@ -55,7 +58,7 @@ struct Mundo {
   float vies[3] = {6.5f, -4.2f, 3.1f};   // zero do giro como de um MPU-6050 comum (pode passar de 5 graus/s)
   float escalaAcel = 0.92f;             // clone que mede a gravidade 8% menor
   bool invEsq = false, invDir = false, troca = false, levantado = false;
-  uint32_t batidaAte = 0, toqueAte = 0; float gz = 0;
+  uint32_t batidaAte = 0, toqueAte = 0, sacodeAte = 0, quedaAte = 0, pancadaAte = 0; float gz = 0;
   uint32_t duty[64] = {0};
   int trig = 0, eco = 0; uint32_t ecoSobe = 0, ecoDesce = 0; void (*isr)() = nullptr;
   float ultDist = 0;
@@ -134,6 +137,9 @@ uint8_t TwoWire::requestFrom(int a, int q) {
     if (M.levantado) { ac[1] = 0.7f; ac[2] = 0.7f; }
     if (millis() < M.batidaAte) ac[1] -= 1.2f;
     if (millis() < M.toqueAte) ac[2] += ((millis() / 10) % 2 ? 0.25f : -0.25f);   // toquinho de dedo
+    if (millis() < M.sacodeAte) ac[0] += ((millis() / 60) % 2 ? 0.9f : -0.9f);    // alguem sacudindo
+    if (millis() < M.pancadaAte) ac[0] += 1.5f;                                     // tapa de lado
+    if (millis() < M.quedaAte) { ac[0] = ac[1] = 0; ac[2] = 0.05f; }               // caindo
     float as[3], gs[3]; giraMontagem(ac, as); giraMontagem(gc, gs);
     for (int i = 0; i < 3; i++) {
       int16_t ra = (int16_t)std::max(-32768.0f, std::min(32767.0f, (as[i] * M.escalaAcel + (rand() % 100 - 50) / 5000.0f) * 8192));
@@ -184,6 +190,18 @@ void rotasSim() {
     responde(String(b) + leds + "}");
   });
   server.on("/sim/poe", []() { if (server.hasArg("x")) M.x = argF("x", 200); if (server.hasArg("y")) M.y = argF("y", 80); if (server.hasArg("h")) M.h = argF("h", 0); M.vE = M.vD = 0; responde("{\"ok\":1}"); });
+  server.on("/sim/sacode", []() { M.sacodeAte = millis() + (uint32_t)argF("ms", 1500); responde("{\"ok\":1}"); });
+  server.on("/sim/pancada", []() { M.pancadaAte = millis() + 30; responde("{\"ok\":1}"); });
+  server.on("/sim/queda", []() { M.quedaAte = millis() + 250; responde("{\"ok\":1}"); });
+  // controle de PS3: ?b=botoes (bits) &lx=&ly=&rx=&ry= (-128..127) &l2=&r2= (0..255) &con=1
+  server.on("/sim/ps3", []() {
+    uint8_t q[20] = {0xA5, 0x5A}; uint32_t b = (uint32_t)argF("b", 0);
+    q[2] = argF("con", 1) > 0; q[3] = (int8_t)argF("lx", 0); q[4] = (int8_t)argF("ly", 0); q[5] = (int8_t)argF("rx", 0); q[6] = (int8_t)argF("ry", 0);
+    q[7] = (uint8_t)argF("l2", 0); q[8] = (uint8_t)argF("r2", 0); q[9] = b; q[10] = b >> 8; q[11] = b >> 16; q[12] = b >> 24;
+    uint8_t soma = 0x33; for (int i = 2; i < 19; i++) soma += q[i]; q[19] = soma;
+    for (int i = 0; i < 20; i++) fioCam.push_back(q[i]);
+    responde("{\"ok\":1}");
+  });
   server.on("/sim/toque", []() { M.toqueAte = millis() + 150; responde("{\"ok\":1}"); });
   server.on("/sim/levanta", []() { M.levantado = argF("v", 1) > 0; responde("{\"ok\":1}"); });
   server.on("/sim/config", []() {

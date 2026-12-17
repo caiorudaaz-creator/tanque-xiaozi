@@ -11,7 +11,7 @@
 #include <Preferences.h>
 #include "base.h"
 
-#define VERSAO_PLACA "6.4"
+#define VERSAO_PLACA "6.5"
 WiFiUDP udp;
 struct Rede { String ssid, senha; uint32_t proxTentativa = 0; bool conectado = false; int16_t nRedes = -2; };
 Rede rede;

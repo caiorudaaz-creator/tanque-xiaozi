@@ -38,7 +38,9 @@ Movimento mov;
 struct Sub { TipoAcao tipo = NADA; float alvo = 0, u = 0, vel = 0, pivo = 0; uint32_t ate = 0, assenta = 0; int corr = 0; bool medido = false; };
 Sub sub;
 
-float fatorVel() { return aj.velPadrao / 100.0f; }
+bool turbo = false;   // R1 segurado no controle: velocidade maxima enquanto segura
+float fatorVel() { return turbo ? 1.0f : aj.velPadrao / 100.0f; }
+void movTurbo(bool t) { if (t != turbo) { turbo = t; evento("info", "turbo %s", t ? "ligado" : "desligado"); } }
 float rumoAtual() { return imu.rumo; }
 
 void movTermina(const char* motivo) {
@@ -125,7 +127,7 @@ void retoComRumo(float vel, float rumoAlvo, bool medido, float& esq, float& dir)
   float corr = 0;
   if (medido) corr = limita(difAngulo(rumoAlvo, rumoAtual()) * 0.03f, -0.3f, 0.3f);
   else corr = aj.trim / 100.0f;
-  if (vel < 0) corr = -corr;
+  // (6.5) de re a correcao e a mesma: girar para a direita e sempre esquerda > direita. A 6.4 invertia aqui.
   esq = vel + corr; dir = vel - corr;
 }
 bool rodaSub(uint32_t agora, float dt, float& esq, float& dir) {   // true = terminou
