@@ -165,8 +165,8 @@ n = get('/estado')['ev']; d0 = get('/estado')['distPara']
 aperta('CIMA'); d1 = get('/estado')['distPara']
 T('PS3: seta para cima aumenta a distancia minima 5 cm', d1 == d0 + 5 and 'ps3:distMais' in eventos_desde(n), f'{d0} -> {d1}')
 aperta('BAIXO')
-n = get('/estado')['ev']; aperta('X'); aperta('TRIANGULO'); aperta('SELECT'); aperta('PS')
-ev = eventos_desde(n); T('PS3: X segue, triangulo busca, SELECT jogos, PS baba', all(x in ev for x in ['ps3:segue', 'ps3:busca', 'ps3:jogos', 'ps3:baba']), ev)
+n = get('/estado')['ev']; aperta('X'); aperta('TRIANGULO'); aperta('SELECT'); aperta('PS'); ps3('L1'); time.sleep(0.15); ps3('L1', 'SELECT'); time.sleep(0.15); ps3(); time.sleep(0.3)
+ev = eventos_desde(n); T('PS3: X segue, triangulo busca, SELECT marca o alvo, PS baba, L1+SELECT jogos', all(x in ev for x in ['ps3:segue', 'ps3:busca', 'ps3:guardaAlvo', 'ps3:baba', 'ps3:jogos']), ev)
 n = get('/estado')['ev']; ps3('L1'); time.sleep(0.2); ps3('L1', 'X'); time.sleep(0.15); ps3('L1'); time.sleep(0.15); ps3(); time.sleep(0.3)
 ev = eventos_desde(n); T('PS3: L1 + X guarda o alvo (e cancela o ouvir)', 'ps3:guardaAlvo' in ev and 'ps3:ouvirNao' in ev and 'ps3:segue' not in ev and 'ps3:ouvirFim' not in ev, ev)
 n = get('/estado')['ev']; ps3('L1'); time.sleep(0.3); ps3(); time.sleep(0.3)

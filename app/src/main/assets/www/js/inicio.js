@@ -59,7 +59,8 @@ const PS3 = {
   'ps3:saiu': () => voz.diz('O controle desconectou.', { forca: true }),
   'ps3:bravo': () => { rosto.emocao('bravo', 3000); voz.diz('Ei! Decide: vai ou volta?'); },
   'ps3:segue': () => executa('self.tanque.seguir', { alvo: 'eu' }, null, { fala: 'eu' }),
-  'ps3:guardaAlvo': () => { travaCentro(); executa('self.tanque.seguir', { alvo: 'isso' }, null, { fala: 'eu' }); },
+  // marca o alvo: o que esta no meio da camera; segue mantendo ele centralizado (esteiras no lado, cabeca em cima/baixo)
+  'ps3:guardaAlvo': () => { travaCentro(); rosto.emocao('curioso', 1500); executa('self.tanque.seguir', { alvo: 'isso' }, null, { fala: 'eu' }); },
   'ps3:busca': () => executa('self.tanque.procurar', {}, null, { fala: 'eu' }),
   'ps3:baba': () => executa('self.baba.ligar', {}, null, { fala: 'eu' }),
   'ps3:jogos': () => { jogoVez = (jogoVez + 1) % 2; executa('self.brincar', { jogo: jogoVez ? 'estatua' : 'jokenpo' }, null, { fala: 'eu' }); },   // alterna estatua e jokenpo
