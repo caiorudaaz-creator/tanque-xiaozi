@@ -96,9 +96,14 @@ export const FERRAMENTAS = [
     params: S({ nome: { type: 'string', enum: ['danca', 'sacode', 'zigue', 'treme'] } }, ['nome']), age: true,
     pronto: a => a.nome === 'danca' ? 'Pronto, dancei! Você gostou?' : a.nome === 'sacode' ? 'Pronto, me sacudi todinho!' : 'Pronto!',
     faz: a => acoes.comeca('manobra', f => tq.manobra(a.nome, () => f.cancelado)) },
-  { nome: 'self.tanque.velocidade', desc: 'Muda a velocidade do tanque (20 a 100%).', params: S({ pct: num('porcentagem') }, ['pct']),
-    pronto: a => 'Pronto, velocidade ' + Math.round(+a.pct) + ' por cento.',
-    faz: async a => { await tq.velocidade(Math.max(20, Math.min(100, +a.pct || 60))); return 'velocidade ' + Math.round(+a.pct) + '%'; } },
+  { nome: 'self.tanque.velocidade', desc: 'Muda a velocidade (pct 20-100) e/ou a distância mínima dos obstáculos (cm 8-100).', params: S({ pct: num('%'), cm: num('cm') }),
+    pronto: a => a.cm ? 'Pronto, fico a ' + Math.round(+a.cm) + ' centímetros das coisas.' : 'Pronto, velocidade ' + Math.round(+a.pct) + ' por cento.',
+    faz: async a => {
+      const r = [];
+      if (+a.pct) { await tq.velocidade(Math.max(20, Math.min(100, +a.pct))); r.push('velocidade ' + Math.round(+a.pct) + '%'); }
+      if (+a.cm) { await tq.distanciaMinima(Math.max(8, Math.min(100, +a.cm))); r.push('distância mínima ' + Math.round(+a.cm) + ' cm'); }
+      return r.join(', ') || 'nada mudou';
+    } },
   { nome: 'self.tanque.seguir', desc: 'Segue com a câmera e as esteiras: uma pessoa (nome ou "eu"), uma parte do corpo (mão, pé, rosto) ou uma coisa (bola, gato...; "isso" = o que está no meio da câmera). Continua até mandarem parar.',
     params: S({ alvo: txt('o que seguir') }, ['alvo']), age: true,
     continua: true, pronto: (a, r) => r === 'câmera desligada' ? 'Minha câmera está desligada.' : '', comecou: a => /^(eu|mim|me|voce|você)$/i.test(String(a.alvo).trim()) ? 'Pronto, estou te seguindo.' : 'Pronto, estou seguindo ' + a.alvo + '.',
@@ -350,6 +355,7 @@ function movimento(st) {
     const tras = (m[1] || m[4]) === 'tras';
     executa('self.tanque.andar', { cm: Math.min(300, Math.round(n)) * (tras ? -1 : 1) }, null, { fala: 'eu' }); return true;
   }
+  if (/^(?:inventa|invente|cria|crie|faz|faca) (?:uma )?(?:danca|dancinha) (?:nova|inventada|diferente)$|^(?:inventa|invente) (?:uma )?(?:danca|dancinha)$/.test(st)) { voz.corta(); avisa('pedido:dancaNova'); return true; }
   if (/^(?:faz|faca|faz ai|mostra) (?:uma |a )?danc(?:a|inha)|^danc(?:a|ar|e)(?: (?:uma )?(?:dancinha|pra mim|um pouco))?$|^(?:uma )?dancinha$/.test(st)) {
     executa('self.tanque.manobra', { nome: 'danca' }, null, { fala: 'eu' }); return true;
   }
@@ -369,6 +375,11 @@ const RAPIDAS = [
   [/^(vai |anda )?(pra|para) tras$|^(da )?(uma )?re$/, () => executa('self.tanque.andar', { cm: -30 }, null, { fala: 'eu' })],
   [/^(anda |vai )?(mais )?devagar(zinho)?$/, () => executa('self.tanque.velocidade', { pct: 35 }, null, { fala: 'eu' })],
   [/^(anda |vai )?(mais )?rapido$/, () => executa('self.tanque.velocidade', { pct: 90 }, null, { fala: 'eu' })],
+  [/^(?:fica|fique|para|pare|mantenha distancia)(?: sempre)? a (.+?) (centimetros?|cm|metros?) (?:das coisas|dos obstaculos|da parede|de distancia)$|^distancia minima (?:de )?(.+?) (centimetros?|cm|metros?)$/, m => {
+    const n = numero(m[1] || m[3]), un = m[2] || m[4]; const cm = /metro/.test(un) ? n * 100 : n;
+    if (!isFinite(cm) || cm < 5) return false;
+    executa('self.tanque.velocidade', { cm: Math.round(cm) }, null, { fala: 'eu' });
+  }],
   [/^(?:conecta|conecte|liga|ligue)(?: o| no| na)? (?:bluetooth|som|caixa de som|caixinha)(?: (?:d[aoe]|no|na) (.+))?$/, m => executa('self.audio.bluetooth', { nome: m[1] || '' }, null, { fala: 'eu' })],
   [/^(?:liga |ativa |modo )?(?:a )?baba(?: eletronica)?$|^(?:cuida|cuide|olha|olhe|vigia) (?:d[ao] |a )?(?:bebe|nenem|neném|livia)$/, () => executa('self.baba.ligar', {}, null, { fala: 'eu' })],
   [/^(?:toca|toque|canta|cante) (?:uma )?musiquinha(?: (.+))?$/, m => executa('self.baba.musiquinha', { nome: m[1] || '' }, null, { fala: 'eu' })],

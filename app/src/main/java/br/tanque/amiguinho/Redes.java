@@ -104,6 +104,31 @@ final class Redes {
         }
     }
 
+    /** Grava firmware novo na placa (POST multipart em /atualiza, pela rede do tanque). {status, corpo} */
+    String[] tanqueGrava(String url, byte[] bin) {
+        HttpURLConnection c = null;
+        try {
+            URL u = new URL(url);
+            Network w = wifi;
+            c = (HttpURLConnection) (w != null ? w.openConnection(u) : u.openConnection());
+            String limite = "----amiguinho" + System.currentTimeMillis();
+            c.setDoOutput(true); c.setRequestMethod("POST");
+            c.setConnectTimeout(4000); c.setReadTimeout(60000);
+            c.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + limite);
+            byte[] ini = ("--" + limite + "\r\nContent-Disposition: form-data; name=\"f\"; filename=\"firmware.bin\"\r\nContent-Type: application/octet-stream\r\n\r\n").getBytes("US-ASCII");
+            byte[] fim = ("\r\n--" + limite + "--\r\n").getBytes("US-ASCII");
+            c.setFixedLengthStreamingMode(ini.length + bin.length + fim.length);
+            try (java.io.OutputStream o = c.getOutputStream()) { o.write(ini); o.write(bin); o.write(fim); }
+            int st = c.getResponseCode();
+            InputStream in = st >= 400 ? c.getErrorStream() : c.getInputStream();
+            return new String[]{String.valueOf(st), in == null ? "" : le(in)};
+        } catch (Exception e) {
+            return new String[]{"0", e.toString()};
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
     /** Procura a placa na rede: "TANQUE?" na porta 4210; devolve a resposta (JSON com o IP) ou "". */
     String acha() {
         try (DatagramSocket ds = new DatagramSocket()) {

@@ -43,20 +43,34 @@ ouve('tanque:curva', c => rosto.olha(c.x * 0.85, c.y, 1800));
 ouve('atividade', nome => $('parar').classList.toggle('oculto', !nome));
 $('parar').onclick = () => { acoes.para('botão'); };
 
-// controle de PS3 (pela placa): botoes que precisam do app
+// controle de PS3 (pela placa): cada botao chega como "ps3:<acao>" (o mapa dos botoes e trocado em Configurar > Controle de PS3).
+// O que a placa faz sozinha (parar, dancar, distancia, turbo...) ela ja fez; aqui vem a voz, os olhos e o que so o app sabe.
+const numero = t => +((String(t || '').match(/\d+/) || [0])[0]);
+const BUZINA = ['Bi bi! Sai da frente!', 'Licença, licença!', 'Fom fom! Passando!', 'Abre caminho aí!'];
 const PS3 = {
-  'ps3:parar': () => acoes.para('controle'), 'ps3:para': () => acoes.para('controle'),
+  'ps3:parar': () => acoes.para('controle'),
   'ps3:ouvir': () => voz.toque(), 'ps3:fala': () => voz.toque(),
   'ps3:aprova': () => { rosto.emocao('feliz', 3000); avisa('nota', 1); }, 'ps3:reprova': () => { rosto.emocao('triste', 3000); avisa('nota', -1); },
   'ps3:careta': () => rosto.emocao(['bravo', 'surpresa', 'rindo', 'amor'][Math.floor(Math.random() * 4)], 2500),
-  'ps3:tonto': () => { rosto.emocao('tonto', 3000); voz.diz('Ai, que tontura!'); },
-  'ps3:conectou': () => { rosto.emocao('feliz', 2500); voz.diz('Controle conectado!', { forca: true }); },
+  'ps3:tonto': () => { rosto.emocao('tonto', 3000); voz.diz('Ai, que tontura. Para com isso.'); },
+  'ps3:conectou': () => { rosto.emocao('feliz', 2500); voz.diz('Controle conectado. Bora!', { forca: true }); },
   'ps3:saiu': () => voz.diz('O controle desconectou.', { forca: true }),
-  'ps3:bravo': () => { rosto.emocao('bravo', 3000); voz.diz('Ei! Para de me sacudir!'); },
-  'ps3:segue': () => executa('self.tanque.seguir', { alvo: 'eu' }),
-  'ps3:jokenpo': () => voz.comenta('Vamos jogar pedra, papel e tesoura: conte "pedra, papel, tesoura!" e diga o que você escolheu.'),
+  'ps3:bravo': () => { rosto.emocao('bravo', 3000); voz.diz('Ei! Decide: vai ou volta?'); },
+  'ps3:segue': () => executa('self.tanque.seguir', { alvo: 'eu' }, null, { fala: 'eu' }),
+  'ps3:guardaAlvo': () => executa('self.tanque.seguir', { alvo: 'isso' }, null, { fala: 'eu' }),
+  'ps3:busca': () => executa('self.tanque.procurar', { alvo: '' }, null, { fala: 'eu' }),
+  'ps3:baba': () => executa('self.baba.ligar', {}, null, { fala: 'eu' }),
+  'ps3:jogos': () => { if (!(window.amiguinhoJogos && window.amiguinhoJogos())) voz.comenta('Apertaram o botão de jogos. Proponha um jogo rápido: pedra, papel e tesoura, ou estátua.'); },
+  'ps3:base': () => memoria.lugar('base') ? executa('self.mapa.ir_ate', { nome: 'base' }, null, { fala: 'eu' }) : voz.diz('Não tenho base marcada. Me leva até lá e diga: aqui é a base.'),
+  'ps3:distMais': ev => voz.diz('Distância mínima: ' + numero(ev.txt) + ' centímetros.', { forca: true }),
+  'ps3:distMenos': ev => voz.diz('Distância mínima: ' + numero(ev.txt) + ' centímetros.', { forca: true }),
+  'ps3:exprProx': ev => rosto.emocao(String(ev.txt || '').trim(), 4000), 'ps3:exprAnt': ev => rosto.emocao(String(ev.txt || '').trim(), 4000),
+  'ps3:autonomo': ev => voz.diz(/ligado/.test(ev.txt) && !/desligado/.test(ev.txt) ? 'Modo sozinho. Vou dar uma volta.' : 'Tá, parei de passear.', { forca: true }),
+  'ps3:buzina': () => voz.diz(BUZINA[Math.floor(Math.random() * BUZINA.length)], { forca: true }),
 };
-ouve('tanque:evento', ev => PS3[ev.tipo] && PS3[ev.tipo]());
+ouve('tanque:evento', ev => PS3[ev.tipo] && PS3[ev.tipo](ev));
+// analogico direito do controle: os olhos olham para o lado
+ouve('tanque:estado', e => { if (Math.abs(e.olhar || 0) > 0.25) rosto.olha(e.olhar, 0, 400); });
 $('olhos').onclick = () => { saida.ctx && saida.ctx.resume(); voz.toque(); };
 aoEvento('voltar', () => menu.volta());
 

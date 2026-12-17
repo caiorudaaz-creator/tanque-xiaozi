@@ -1,7 +1,7 @@
 // NUCLEO: o que todos os modulos usam. Avisos entre modulos, ajustes do app, registro, guardar no celular.
 import { agora } from './ponte.js';
 
-export const VERSAO = '2.3.2';
+export const VERSAO = '2.4';
 export const espera = ms => new Promise(r => setTimeout(r, ms));
 export const limita = (v, a, b) => Math.min(b, Math.max(a, v));
 export const sorteia = l => l[Math.floor(Math.random() * l.length)];
@@ -66,6 +66,8 @@ const PADRAO = {
   tiques: true,             // mexidinhas involuntarias de vez em quando (sempre volta para onde olhava)           // faz coisas sozinho quando esta a toa
   falaSozinho: true,        // comenta o que ve sem ninguem pedir (de vez em quando)
   volume: 80,
+  filtroRuido: true,        // filtro de ruido do microfone (ronco das esteiras, chiado entre as palavras)
+  filtroForca: 2,           // 1 leve, 2 normal, 3 forte
   reageSentidos: true,      // fala quando bate, sacode, cai, tomba, empurram ou rodam o tanque (sensor do celular)
   sensSentidos: 2,          // 1 = pouca, 2 = normal, 3 = muita
   reageToque: true,

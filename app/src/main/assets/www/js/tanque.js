@@ -116,6 +116,13 @@ export const wifi = () => get('/wifi');
 export const wifiProcura = () => get('/wifi/procura');
 export const wifiConecta = (s, p) => get('/wifi/conecta?' + q({ s, p }), 4000);
 export const ps3Mac = m => get('/ps3/mac?m=' + encodeURIComponent(m));
+export const ps3Mapa = (b, a, l1 = false) => get('/ps3/mapa' + (b ? '?' + q(l1 ? { b, a, l1: 1 } : { b, a }) : ''));
+export const ps3MapaPadrao = () => get('/ps3/mapa?padrao=1');
+export const imu = () => get('/imu', 600);                         // placa 6.5: giroscopio e acelerometro agora
+export const corpo = sens => get('/corpo' + (sens ? '?sens=' + sens : ''));
+/** distancia minima de obstaculos (cm): a placa nunca chega mais perto que isso andando para frente */
+export const distanciaMinima = async cm => { await ajuste('distPara', cm); return ajuste('distLento', Math.min(200, Math.round(cm) + 30)); };
+export const placaNova = () => !!tanque.e.v && parseFloat(tanque.e.v) >= 6.5;
 
 /** pede um movimento e espera a placa terminar. Devolve como terminou: 'girou', 'andou', 'obstaculo', 'pego'... */
 async function eEspera(caminho, limite, cancelado) {

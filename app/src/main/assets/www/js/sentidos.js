@@ -203,3 +203,17 @@ sentidos.processa = processa;
 sentidos.reaprende = reaprende;
 // o app pausado (Spotify na frente) nao recebe leituras: ao voltar, recomeca as contas
 ouve('tanque:reiniciou', () => { batidaPendente = null; });
+
+// a placa 6.5 sente o mesmo pelo acelerometro dela (na hora, mesmo sem o celular): quem sentir primeiro fala; o outro fica quieto
+const DA_PLACA = {
+  'imu:batida': ev => /frente/.test(ev.txt) ? ['bateuFrente', FALAS.bateuFrente, 'assustado', 'bateu'] : ['bateuInvisivel', FALAS.bateuInvisivel, 'assustado', 'bateu'],
+  'imu:pancada': () => ['pancada', FALAS.pancada, 'bravo', 'pancada'],
+  'imu:sacode': () => ['sacudida', FALAS.sacudida, 'tonto', 'sacudida'],
+  'imu:queda': () => ['queda', FALAS.queda, 'assustado', 'queda'],
+};
+ouve('tanque:evento', ev => {
+  const f = DA_PLACA[ev.tipo]; if (!f) return;
+  const [tipo, falas, emo, grupo] = f(ev);
+  if (tipo === 'bateuFrente' || tipo === 'bateuInvisivel') { if (acoes.ocupado()) acoes.para('bati'); }
+  reage(tipo, falas, emo, { grupo });
+});
