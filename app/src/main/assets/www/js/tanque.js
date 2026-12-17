@@ -101,7 +101,8 @@ export const para = async () => {
 };
 export const rosto = pos => get('/rosto?pos=' + Math.round(pos), 800);
 export const rostoMeio = () => get('/rosto?meio=1', 800);
-export const rostoGraus = g => get('/rosto?graus=' + Math.round(g), 800);   // so na calibracao
+export const rostoGraus = g => get('/rosto?graus=' + Math.round(g), 800);   // calibracao e ajuste dos limites (a placa 6.5 nao deixa passar de 15..165)
+export const rostoVel = v => get('/rosto?vel=' + Math.round(v), 800);
 export const luz = (emo, ms = 3000) => get('/luz?' + q({ emo, ms }), 800);
 export const luzEstado = estado => get('/luz?' + q({ estado }), 800);
 export const olharLuz = (dx, ms = 1500) => get('/luz?' + q({ olhar: Math.round(dx), ms }), 800);

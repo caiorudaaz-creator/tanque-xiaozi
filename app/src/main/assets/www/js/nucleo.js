@@ -68,6 +68,7 @@ const PADRAO = {
   volume: 80,
   filtroRuido: true,        // filtro de ruido do microfone (ronco das esteiras, chiado entre as palavras)
   filtroForca: 2,           // 1 leve, 2 normal, 3 forte
+  jeito: 'temperamental',   // personalidade: 'temperamental' ou 'fofo' (jeito.js)
   reageSentidos: true,      // fala quando bate, sacode, cai, tomba, empurram ou rodam o tanque (sensor do celular)
   sensSentidos: 2,          // 1 = pouca, 2 = normal, 3 = muita
   reageToque: true,

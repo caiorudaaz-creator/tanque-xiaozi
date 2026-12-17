@@ -13,6 +13,7 @@ import { tuya } from './tuya.js';
 import * as calibracao from './calibracao.js';
 import { tique } from './tiques.js';
 import { sentidos } from './sentidos.js';
+import { JEITOS, jeito } from './jeito.js';
 
 const $ = id => document.getElementById(id);
 const h = (tag, props = {}, ...filhos) => { const e = Object.assign(document.createElement(tag), props); for (const f of filhos) if (f != null) e.append(f); return e; };
@@ -73,8 +74,10 @@ const AGORA = [
   { ic: '🚶', nome: 'Me seguir', sub: 'segue você com a câmera', faz: () => faz('self.tanque.seguir', { alvo: 'eu' }) },
   { ic: '✋', nome: 'Seguir a mão', sub: 'mostre a mão para ele', faz: () => faz('self.tanque.seguir', { alvo: 'mão' }) },
   { ic: '🧭', nome: 'Explorar', sub: 'passeia e desenha o mapa', faz: () => faz('self.tanque.explorar') },
-  { ic: '🔎', nome: 'Procurar pessoa', sub: 'gira procurando alguém', faz: () => faz('self.tanque.procurar', {}) },
+  { ic: '🔎', nome: 'Procurar pessoa', sub: 'vira para onde te viu por último', faz: () => faz('self.tanque.procurar', {}) },
   { ic: '💃', nome: 'Dançar', sub: 'uma dancinha', faz: () => faz('self.tanque.manobra', { nome: 'danca' }) },
+  { ic: '🗿', nome: 'Estátua', sub: 'ele vê quem mexeu', faz: () => faz('self.brincar', { jogo: 'estatua' }) },
+  { ic: '✊', nome: 'Pedra, papel e tesoura', sub: 'mostre a mão para a câmera', faz: () => faz('self.brincar', { jogo: 'jokenpo' }) },
   { ic: '👶', nome: 'Babá eletrônica', sub: () => 'cuida de ' + (cfg.babaNome || 'neném') + ' de longe', faz: () => faz('self.baba.ligar', {}) },
   { ic: '🗺️', nome: 'Mapa', sub: 'onde estão as coisas', painel: painelMapa },
   { ic: '🎮', nome: 'Controle', sub: 'dirigir com o dedo', painel: painelControle },
@@ -175,11 +178,42 @@ const CONFIG = [
   { ic: '🧠', nome: 'Memória', sub: () => memoria.pessoas().length + ' pessoas, ' + memoria.lugares().length + ' lugares', painel: painelMemoria },
   { ic: '🙂', nome: 'Jeito dele', sub: 'vontades, seguir, câmera', painel: painelJeito },
   { ic: '🎮', nome: 'Controle de PS3', sub: () => tanque.e.ps3 ? 'conectado ✓' : 'botões e funções', painel: painelPs3 },
+  { ic: '🙆', nome: 'Cabeça (servo)', sub: () => 'limites ' + (tanque.e.v ? 'e velocidade' : ''), painel: painelServo },
   { ic: '📡', nome: 'Sensores', sub: 'giroscópio, distância, batidas', painel: painelSensores },
   { ic: '📶', nome: 'Wi-Fi do tanque', sub: () => tanque.online ? 'placa em ' + tanque.host : 'procurando a placa…', painel: painelWifi },
   { ic: '📱', nome: 'Outro celular', sub: () => agora('webEndereco') || 'sem Wi-Fi', painel: painelOutro },
   { ic: '📋', nome: 'Registro', sub: 'versão ' + VERSAO, painel: painelRegistro },
 ];
+
+// ------------------------------------------------------------------ cabeca: limites e velocidade do servo (protege engrenagem de plastico)
+function painelServo(p) {
+  const st = h('p', { className: 'cal-medida', textContent: 'lendo…' }), val = {};
+  const barra = (k, rot) => {
+    const n = h('b'), r = h('input', { type: 'range', min: 15, max: 165, step: 1 });
+    r.oninput = () => { n.textContent = r.value + '°'; val[k] = +r.value; };
+    r.onchange = () => tq.rostoGraus(+r.value);      // o servo vai devagar ate la para voce ver
+    return { el: linha(h('span', { textContent: rot }), r, n), r, n };
+  };
+  const b = { rostoBaixo: barra('rostoBaixo', 'Mínimo (mais baixo)'), rostoCima: barra('rostoCima', 'Máximo (mais alto)'), rostoMeio: barra('rostoMeio', 'Olhando reto') };
+  const vn = h('b'), vr = h('input', { type: 'range', min: 20, max: 180, step: 5, oninput: () => { vn.textContent = vr.value + '°/s'; }, onchange: () => tq.rostoVel(+vr.value) });
+  tq.ajustes().then(aj => {
+    if (!aj) { st.textContent = 'Tanque desconectado.'; return; }
+    for (const k in b) { b[k].r.value = aj[k]; b[k].n.textContent = aj[k] + '°'; val[k] = aj[k]; }
+    vr.value = tanque.e.rostoVel || 60; vn.textContent = vr.value + '°/s';
+    st.textContent = tq.placaNova() ? 'Placa ' + tanque.e.v + ': o servo nunca passa de 15° a 165° e não fica forçando no limite.' : 'Grave a placa 6.5 para ter a proteção do servo e a velocidade.';
+  });
+  const salva = async () => {
+    if (Math.abs(val.rostoCima - val.rostoBaixo) < 15) { st.textContent = 'Mínimo e máximo muito perto: deixe pelo menos 15° de diferença.'; return; }
+    for (const k of ['rostoBaixo', 'rostoCima', 'rostoMeio']) await tq.ajuste(k, val[k]);
+    tq.rostoMeio(); st.textContent = 'Salvo na placa ✓';
+  };
+  const testa = async () => { st.textContent = 'Testando o curso devagar…'; for (const k of ['rostoBaixo', 'rostoCima', 'rostoMeio']) { tq.rostoGraus(val[k]); await espera(2200); } st.textContent = 'Pronto. Se encostou ou fez barulho, diminua o limite.'; };
+  p.append(grupo('Cabeça (servo do rosto)', st,
+    h('small', { textContent: 'O celular fica na cabeça e o servo tem engrenagem de plástico: deixe uma folga antes do batente (se o servo zumbir parado, o limite está demais). Arraste e solte cada barra: o servo vai até lá devagar.' }),
+    b.rostoBaixo.el, b.rostoCima.el, b.rostoMeio.el,
+    linha(h('span', { textContent: 'Velocidade (mais devagar = menos tranco)' }), vr, vn),
+    linha(bt('Testar o curso', testa), bt('Salvar', salva, 'forte'))));
+}
 
 // ------------------------------------------------------------------ controle de PS3: qual botao faz o que (fica salvo na placa)
 const NOME_ACAO = { nada: '— nada —', parar: 'Parar tudo', ouvir: 'Segurar para falar', segue: 'Seguir você', danca: 'Dancinha', busca: 'Buscar pessoa',
@@ -328,7 +362,9 @@ function painelMemoria(p) {
 }
 
 function painelJeito(p) {
-  p.append(grupo('Sozinho', troca('Faz coisas sozinho quando está à toa', 'vontades'), troca('Comenta o que vê de vez em quando', 'falaSozinho'), troca('Mexidinhas de vez em quando (tiques)', 'tiques'),
+  const sel = h('select', { onchange: () => { cfg.jeito = sel.value; salvaCfg(); } }, ...Object.entries(JEITOS).map(([k, n]) => h('option', { value: k, textContent: n, selected: jeito() === k })));
+  p.append(grupo('Personalidade', linha(h('span', { textContent: 'Jeito de falar' }), sel), h('small', { textContent: 'Temperamental: marrento, competitivo e irônico. Fofinho: carinhoso, como antes. Vale para as brincadeiras, a busca e os comentários que ele faz sozinho.' })),
+    grupo('Sozinho', troca('Faz coisas sozinho quando está à toa', 'vontades'), troca('Comenta o que vê de vez em quando', 'falaSozinho'), troca('Mexidinhas de vez em quando (tiques)', 'tiques'),
       linha(bt('Ver um tique agora', () => { fecha(); setTimeout(() => tique(), 600); }))),
     grupo('Sentir o corpo (sensor do celular)', troca('Reage a batida, sacudida, queda, empurrão e tombo', 'reageSentidos'), deslizante('Sensibilidade (1 pouca, 3 muita)', 'sensSentidos', 1, 3, ''), troca('Reage a um toquinho quando está parado', 'reageToque')),
     grupo('Seguir', deslizante('Distância da pessoa', 'distSeguir', 30, 150, ' cm'), deslizante('Velocidade', 'velSeguir', 30, 100, '%')),

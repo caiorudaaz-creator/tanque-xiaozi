@@ -6,6 +6,7 @@ import { tanque } from './tanque.js';
 import * as tq from './tanque.js';
 import { olha, emocao } from './rosto.js';
 import { voz } from './voz.js';
+import { frase } from './jeito.js';
 
 export const PARTES = { rosto: 'rosto', cabeca: 'rosto', mao: 'maoDireita', 'mao direita': 'maoDireita', 'mao esquerda': 'maoEsquerda',
   corpo: 'corpo', barriga: 'corpo', ombro: 'ombros', ombros: 'ombros', quadril: 'quadril', pe: 'pes', pes: 'pes', perna: 'pes', pernas: 'pes' };
@@ -86,7 +87,7 @@ export async function segue(alvo, ficha) {
         if (r === 'perdi') return 'perdi';
         continue;
       }
-      if (procura && procura.passos > 2) { voz.diz('Achei!', { forca: true }); emocao('feliz', 2500); }   // tinha sumido e voltou
+      if (procura && procura.passos > 2) { voz.diz(frase('voltou'), { forca: true }); emocao('feliz', 2500); }   // tinha sumido e voltou
       ultimoVisto = Date.now(); procura = null;
       const ex = a.x - 0.5, ey = a.y - 0.5;
       rastro.push({ t: Date.now(), ang: (tanque.e.rumo || 0) + ex * CAMPO, ey, larg: a.larg });

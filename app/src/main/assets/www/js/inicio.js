@@ -5,13 +5,14 @@ import { tanque, inicia as iniciaTanque } from './tanque.js';
 import { voz } from './voz.js';
 import { saida, bipe } from './audio.js';
 import * as rosto from './rosto.js';
-import { liga as ligaCamera, visao, injeta, fotoNova } from './visao.js';
+import { liga as ligaCamera, visao, injeta, fotoNova, travaCentro } from './visao.js';
 import { mcp, executa } from './comandos.js';
 import * as acoes from './acoes.js';
 import { memoria } from './memoria.js';
 import * as menu from './menu.js';
 import './mapa.js';
 import './vontades.js';
+import './coordena.js';
 import { sentidos, inicia as iniciaSentidos } from './sentidos.js';
 import { tique } from './tiques.js';
 import './web.js';
@@ -46,6 +47,7 @@ $('parar').onclick = () => { acoes.para('botão'); };
 // controle de PS3 (pela placa): cada botao chega como "ps3:<acao>" (o mapa dos botoes e trocado em Configurar > Controle de PS3).
 // O que a placa faz sozinha (parar, dancar, distancia, turbo...) ela ja fez; aqui vem a voz, os olhos e o que so o app sabe.
 const numero = t => +((String(t || '').match(/\d+/) || [0])[0]);
+let jogoVez = 0;
 const BUZINA = ['Bi bi! Sai da frente!', 'Licença, licença!', 'Fom fom! Passando!', 'Abre caminho aí!'];
 const PS3 = {
   'ps3:parar': () => acoes.para('controle'),
@@ -57,10 +59,10 @@ const PS3 = {
   'ps3:saiu': () => voz.diz('O controle desconectou.', { forca: true }),
   'ps3:bravo': () => { rosto.emocao('bravo', 3000); voz.diz('Ei! Decide: vai ou volta?'); },
   'ps3:segue': () => executa('self.tanque.seguir', { alvo: 'eu' }, null, { fala: 'eu' }),
-  'ps3:guardaAlvo': () => executa('self.tanque.seguir', { alvo: 'isso' }, null, { fala: 'eu' }),
-  'ps3:busca': () => executa('self.tanque.procurar', { alvo: '' }, null, { fala: 'eu' }),
+  'ps3:guardaAlvo': () => { travaCentro(); executa('self.tanque.seguir', { alvo: 'isso' }, null, { fala: 'eu' }); },
+  'ps3:busca': () => executa('self.tanque.procurar', {}, null, { fala: 'eu' }),
   'ps3:baba': () => executa('self.baba.ligar', {}, null, { fala: 'eu' }),
-  'ps3:jogos': () => { if (!(window.amiguinhoJogos && window.amiguinhoJogos())) voz.comenta('Apertaram o botão de jogos. Proponha um jogo rápido: pedra, papel e tesoura, ou estátua.'); },
+  'ps3:jogos': () => { jogoVez = (jogoVez + 1) % 2; executa('self.brincar', { jogo: jogoVez ? 'estatua' : 'jokenpo' }, null, { fala: 'eu' }); },   // alterna estatua e jokenpo
   'ps3:base': () => memoria.lugar('base') ? executa('self.mapa.ir_ate', { nome: 'base' }, null, { fala: 'eu' }) : voz.diz('Não tenho base marcada. Me leva até lá e diga: aqui é a base.'),
   'ps3:distMais': ev => voz.diz('Distância mínima: ' + numero(ev.txt) + ' centímetros.', { forca: true }),
   'ps3:distMenos': ev => voz.diz('Distância mínima: ' + numero(ev.txt) + ' centímetros.', { forca: true }),

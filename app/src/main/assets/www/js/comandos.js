@@ -15,6 +15,9 @@ import { emocao, emocoes } from './rosto.js';
 import { musica } from './musica.js';
 import { tuya } from './tuya.js';
 import { cuida, ensina, distancia, tocaMusiquinha, paraMusiquinha } from './baba.js';
+import { procuraPessoa } from './onde.js';
+import { frase } from './jeito.js';
+import { estatua, jokenpo } from './brincadeiras.js';
 
 const S = (props, req = []) => ({ type: 'object', properties: props, required: req });
 const num = d => ({ type: 'number', description: d }), txt = d => ({ type: 'string', description: d });
@@ -66,23 +69,12 @@ async function procuraCoisa(nome, ficha) {
   } finally { visao.querCoisa--; visao.procurando = ''; }
 }
 
-async function procuraPessoa(nome, ficha) {
-  tq.rostoMeio();
-  for (let i = 0; i < 12 && !ficha.cancelado; i++) {
-    const r = visao.cena.rostos.find(f => !nome || simples(f.nome) === simples(nome));
-    if (r) return 'achei';
-    await tq.gira(30, () => ficha.cancelado);
-    await new Promise(res => setTimeout(res, 700));
-  }
-  return ficha.cancelado ? 'cancelado' : 'ninguem';
-}
-
 export const FERRAMENTAS = [
-  { nome: 'self.tanque.andar', desc: 'Anda para frente (cm positivo) ou de ré (negativo). O tanque para sozinho antes de bater.',
+  { nome: 'self.tanque.andar', desc: 'Anda em cm (negativo = ré). Para sozinho antes de bater.',
     params: S({ cm: num('distância em cm, -300 a 300') }, ['cm']), age: true,
     pronto: a => (+a.cm < 0 ? 'Pronto, andei ' + Math.abs(Math.round(+a.cm)) + ' centímetros de ré.' : 'Pronto, andei ' + Math.round(+a.cm) + ' centímetros.'),
     faz: a => acoes.comeca('andar', f => tq.andaCm(Math.max(-300, Math.min(300, +a.cm || 0)), 70, () => f.cancelado)) },
-  { nome: 'self.tanque.girar', desc: 'Gira no lugar pelo giroscópio. Positivo = direita, negativo = esquerda. 360 = uma volta.',
+  { nome: 'self.tanque.girar', desc: 'Gira no lugar (graus; + direita, − esquerda; 360 = volta).',
     params: S({ graus: num('graus, -720 a 720') }, ['graus']), age: true,
     pronto: a => { const g = Math.round(+a.graus || 0), m = Math.abs(g); return 'Pronto, girei ' + m + ' graus' + (m % 360 ? ' para a ' + lado(g) : '') + '!'; },
     faz: a => acoes.comeca('girar', f => tq.gira(Math.max(-720, Math.min(720, +a.graus || 0)), () => f.cancelado)) },
@@ -104,7 +96,7 @@ export const FERRAMENTAS = [
       if (+a.cm) { await tq.distanciaMinima(Math.max(8, Math.min(100, +a.cm))); r.push('distância mínima ' + Math.round(+a.cm) + ' cm'); }
       return r.join(', ') || 'nada mudou';
     } },
-  { nome: 'self.tanque.seguir', desc: 'Segue com a câmera e as esteiras: uma pessoa (nome ou "eu"), uma parte do corpo (mão, pé, rosto) ou uma coisa (bola, gato...; "isso" = o que está no meio da câmera). Continua até mandarem parar.',
+  { nome: 'self.tanque.seguir', desc: 'Segue pessoa (nome ou "eu"), parte do corpo (mão, pé) ou coisa (bola; "isso" = o do meio da câmera) até mandarem parar.',
     params: S({ alvo: txt('o que seguir') }, ['alvo']), age: true,
     continua: true, pronto: (a, r) => r === 'câmera desligada' ? 'Minha câmera está desligada.' : '', comecou: a => /^(eu|mim|me|voce|você)$/i.test(String(a.alvo).trim()) ? 'Pronto, estou te seguindo.' : 'Pronto, estou seguindo ' + a.alvo + '.',
     faz: a => { const alvo = alvoDoTexto(a.alvo, memoria.pessoas().map(p => p.nome)); return acoes.comeca('seguir', f => segue(alvo, f)); } },
@@ -117,33 +109,33 @@ export const FERRAMENTAS = [
       if (!f.cancelado) tq.para();
       return 'parou';
     }) },
-  { nome: 'self.tanque.procurar', desc: 'Gira devagar olhando até achar alguém (vazio/nome) ou uma coisa ("a planta").',
+  { nome: 'self.tanque.procurar', desc: 'Procura alguém (vazio/nome) ou uma coisa ("a planta"), olhando em volta.',
     params: S({ nome: txt('pessoa ou coisa (vazio = alguém)') }), age: true,
-    faz: a => acoes.comeca('procurar', f => ehPessoa(a.nome) ? procuraPessoa(a.nome, f) : procuraCoisa(a.nome, f)),
+    faz: a => acoes.comeca('procurar', f => ehPessoa(a.nome) ? procuraPessoa(GENTE.test(String(a.nome || '').trim()) ? '' : a.nome, f) : procuraCoisa(a.nome, f)),
     pronto: (a, r) => ehPessoa(a.nome)
-      ? (r === 'achei' ? (a.nome ? 'Achei você, ' + a.nome + '!' : 'Achei!') : 'Não achei ninguém.')
+      ? (r === 'achei' ? (a.nome && !GENTE.test(String(a.nome).trim()) ? frase('acheiNome', a.nome) : frase('achei')) : a.nome && !GENTE.test(String(a.nome).trim()) ? frase('naoAcheiNome', a.nome) : frase('naoAchei'))
       : (r === 'achei' ? achouFrase(a.nome) : 'Dei uma volta inteira e não encontrei ' + a.nome + '. Me mostra onde está?') },
   { nome: 'self.tanque.estado', desc: 'Bateria, distância na frente, se está andando, onde está no mapa.', params: S({}),
     faz: () => { const e = tanque.e; if (!tanque.online) return 'a placa do tanque não está conectada';
       return `bateria ${e.bat}%; obstáculo a ${e.dok ? e.d + ' cm' : '? cm'}; ${e.mov}; ${mapa.ondeEstou() ? 'perto de ' + mapa.ondeEstou() : 'posição ' + Math.round(tanque.pose.x) + ',' + Math.round(tanque.pose.y)}; giroscópio ${e.imu ? 'ok' : 'desligado'}`; } },
-  { nome: 'self.mapa.marcar', desc: 'Guarda no mapa onde o tanque está agora: uma coisa ("a árvore de Natal fica aqui") ou um cômodo ("aqui é a sala").',
+  { nome: 'self.mapa.marcar', desc: 'Marca no mapa onde estou: uma coisa ("a árvore fica aqui") ou cômodo ("aqui é a sala").',
     params: S({ nome: txt('nome da coisa ou cômodo'), tipo: { type: 'string', enum: ['coisa', 'comodo'] } }, ['nome']),
     pronto: a => 'Pronto, guardei: ' + a.nome + (a.tipo === 'comodo' ? '.' : ' fica aqui.'),
     faz: a => { mapa.marcaAqui(a.nome, a.tipo === 'comodo' ? 'comodo' : 'coisa'); return 'guardei: ' + a.nome + ' fica aqui'; } },
-  { nome: 'self.mapa.ir_ate', desc: 'Vai até uma coisa ou cômodo marcado no mapa ("cadê a árvore de Natal?", "vai para a cozinha").',
+  { nome: 'self.mapa.ir_ate', desc: 'Vai até uma coisa ou cômodo marcado no mapa ("cadê a árvore?", "vai para a cozinha").',
     params: S({ nome: txt('nome') }, ['nome']), age: true, antes: a => memoria.lugar(a.nome) ? '' : 'não sei onde fica ' + a.nome + '. Me leve até lá e diga "' + a.nome + ' fica aqui".',
     comecou: a => 'Estou indo até ' + a.nome + '.', pronto: (a, r) => r === 'cheguei' ? 'Pronto, cheguei! Aqui é ' + a.nome + '.' : 'Pronto!',
     faz: a => acoes.comeca('ir até ' + a.nome, f => vaiAte(a.nome, f)) },
   { nome: 'self.mapa.lugares', desc: 'Lista as coisas e cômodos marcados no mapa e onde estou.', params: S({}),
     faz: () => { const l = memoria.lugares(); return (l.length ? 'marcados: ' + l.map(x => x.nome + ' (' + Math.round(mapa.distancia(x) / 10) * 10 + ' cm daqui)').join(', ') : 'nada marcado ainda') + (mapa.ondeEstou() ? '. Estou perto de: ' + mapa.ondeEstou() : ''); } },
-  { nome: 'self.camera.o_que_vejo', desc: 'Tira uma foto NOVA agora e diz o que aparece (pessoas, coisas, o que acontece). Chame de novo a cada "o que você vê?": a cena muda.', params: S({}), faz: () => vendoAgora() },
-  { nome: 'self.camera.coisa', desc: 'Coisas que me ensinam: acao aprender (mostram e dizem o nome), o_que_e (o que está na frente), esquecer.',
+  { nome: 'self.camera.o_que_vejo', desc: 'Tira uma foto NOVA e diz o que aparece. Chame de novo a cada "o que você vê?".', params: S({}), faz: () => vendoAgora() },
+  { nome: 'self.camera.coisa', desc: 'Coisas ensinadas: aprender (mostram e dizem o nome), o_que_e (o da frente), esquecer.',
     params: S({ acao: { type: 'string', enum: ['aprender', 'o_que_e', 'esquecer'] }, nome: txt('nome'), historia: txt('história') }, ['acao']), faz: a => coisaEnsinada(a.acao, a.nome, a.historia) },
   { nome: 'self.camera.cor', desc: 'Diz a cor do que está bem no meio da câmera ("que cor é essa?").', params: S({}),
     faz: () => { const c = corDoMeio(); return c ? 'a cor no meio da câmera é ' + c : 'a câmera não está mandando imagem agora'; } },
   { nome: 'self.camera.take_photo', desc: 'Tira uma foto e pergunta a um modelo de visão (para ler, cores, detalhes).',
     params: S({ question: txt('pergunta sobre a foto') }, ['question']), faz: (a, ctx) => perguntaFoto(a.question, ctx) },
-  { nome: 'self.pessoas.aprender_rosto', desc: 'Grava o rosto de quem está na frente da câmera com esse nome, para reconhecer depois.',
+  { nome: 'self.pessoas.aprender_rosto', desc: 'Grava o rosto de quem está na frente com esse nome.',
     params: S({ nome: txt('nome da pessoa') }, ['nome']),
     faz: async a => { emocao('curioso', 4000); const n = await aprendeRosto(a.nome); return 'aprendi o rosto de ' + a.nome + ' (' + n + ' fotos)'; } },
   { nome: 'self.memoria.lembrar', desc: 'Guarda para sempre algo que contaram (sobre uma pessoa ou geral).',
@@ -159,23 +151,26 @@ export const FERRAMENTAS = [
   { nome: 'self.musica.controlar', desc: 'Controla a música e a dança: pausa, continua, próxima, anterior, mais alto, mais baixo, dançar, parar de dançar.',
     params: S({ acao: { type: 'string', enum: ['pausa', 'continua', 'proxima', 'anterior', 'mais', 'menos', 'dancar', 'parar_danca'] } }, ['acao']),
     faz: a => a.acao === 'dancar' ? musica.danca(true) : a.acao === 'parar_danca' ? musica.danca(false) : musica.controla(a.acao) },
-  { nome: 'self.casa.aparelho', desc: 'Liga ou desliga um aparelho da casa (Tuya/Smart Life) pelo nome; ou lista os aparelhos.',
+  { nome: 'self.casa.aparelho', desc: 'Liga/desliga aparelho da casa (Tuya) pelo nome, ou lista.',
     params: S({ nome: txt('nome do aparelho (vazio para listar)'), ligar: { type: 'boolean' } }),
     faz: async a => { if (!tuya.configurada()) return 'a casa inteligente não está configurada (Menu > Configurar > Casa)';
       if (!a.nome) return 'aparelhos: ' + (await tuya.lista()).map(d => d.nome + (d.online ? '' : ' (desligado da tomada)')).join(', ');
       return tuya.liga(a.nome, a.ligar !== false); },
     pronto: (a, r) => /^(liguei|desliguei)/.test(r) ? 'Pronto, ' + r + '.' : r },
-  { nome: 'self.baba.ligar', desc: 'Liga a babá eletrônica: fica de olho no bebê de longe, conversa com ela, toca musiquinhas e avisa no celular dos pais.',
+  { nome: 'self.brincar', desc: 'Brinca de estátua ou jokenpô (pedra, papel e tesoura) com a câmera.',
+    params: S({ jogo: { type: 'string', enum: ['estatua', 'jokenpo'] } }, ['jogo']), age: true, continua: true, comecou: () => '', pronto: () => '',
+    faz: a => a.jogo === 'jokenpo' ? acoes.comeca('jokenpô', f => jokenpo(f)) : acoes.comeca('estátua', f => estatua(f)) },
+  { nome: 'self.baba.ligar', desc: 'Liga a babá eletrônica: vigia o bebê de longe, conversa, toca musiquinhas e avisa os pais.',
     params: S({ nome: txt('nome do bebê (opcional)') }), age: true, continua: true, comecou: () => 'Pronto, estou de olho em ' + (cfg.babaNome || 'neném') + '.', pronto: () => '',
     faz: a => { if (a.nome) { cfg.babaNome = a.nome; salvaCfg(); } return acoes.comeca('babá', cuida); } },
   { nome: 'self.baba.musiquinha', desc: 'Toca uma musiquinha infantil no celular (sem Spotify). Vazio = sorteia; "parar" = para.',
     params: S({ nome: txt('nome, vazio ou parar') }),
     pronto: () => '', faz: a => /^parar$/i.test(a.nome || '') ? (paraMusiquinha(), 'parei a musiquinha') : 'tocando ' + tocaMusiquinha(a.nome) },
-  { nome: 'self.baba.ensinar_palavra', desc: 'Repete uma palavra para o bebê aprender a falar (papai, mamãe, vovó...). Vazio = para.',
+  { nome: 'self.baba.ensinar_palavra', desc: 'Repete uma palavra para o bebê aprender (papai...). Vazio = para.',
     params: S({ palavra: txt('palavra') }), pronto: (a, r) => 'Pronto, ' + r + '.', faz: a => ensina(a.palavra) },
   { nome: 'self.baba.distancia', desc: 'Distância mínima da babá até o bebê (cm).', params: S({ cm: num('cm') }, ['cm']),
     pronto: (a, r) => 'Pronto, ' + r + '.', faz: a => distancia(a.cm) },
-  { nome: 'self.audio.bluetooth', desc: 'Conecta o celular numa caixa de som Bluetooth já pareada, pelo nome ou apelido ("som da sala").',
+  { nome: 'self.audio.bluetooth', desc: 'Conecta numa caixa de som Bluetooth pareada, pelo nome ou apelido ("som da sala").',
     params: S({ nome: txt('nome ou apelido (vazio = a última)') }), pronto: (a, r) => /^conectei/.test(r) ? 'Pronto, ' + r + '!' : r,
     faz: a => musica.bluetooth(a.nome) },
   { nome: 'self.audio.volume', desc: 'Volume do celular (0 a 100).', params: S({ pct: num('volume') }, ['pct']), faz: a => 'volume ' + musica.volume(+a.pct) + '%' },
@@ -210,7 +205,8 @@ async function coisaEnsinada(acao, nome, historia = '') {
   if (q) return 'é ' + q.nome + ' (me ensinaram)';
   return vendoAgora();
 }
-const ehPessoa = nome => !nome || /^(alguem|alguém|gente|uma pessoa|pessoa|eu|mim)$/i.test(String(nome).trim()) || memoria.pessoas().some(p => p.rostos.length && simples(p.nome) === simples(nome));
+const GENTE = /^(alguem|alguém|gente|uma pessoa|pessoa|eu|mim|voce|você)$/i;
+const ehPessoa = nome => !nome || GENTE.test(String(nome).trim()) || memoria.pessoas().some(p => p.rostos.length && simples(p.nome) === simples(nome));
 function achouFrase(nome) {
   const c = memoria.coisa(nome), n = c ? c.nome : String(nome).replace(/^(o|a|os|as|um|uma) /i, '');
   const art = /^(minha|meu|sua|seu)\b/i.test(n) ? '' : (/a$|agem$|ade$/i.test(n.split(' ')[0]) ? 'a ' : 'o ');
@@ -365,6 +361,9 @@ function movimento(st) {
   return false;
 }
 const RAPIDAS = [
+  [/^(?:vamos |bora |quero )?(?:brincar|jogar)(?: de| d[ao])? estatua$|^estatua$/, () => executa('self.brincar', { jogo: 'estatua' }, null, { fala: 'eu' })],
+  [/^(?:vamos |bora |quero )?(?:brincar|jogar)?(?: de| d[ao])? ?(?:jokenpo|jo ken po|pedra papel(?: e)? tesoura)$/, () => executa('self.brincar', { jogo: 'jokenpo' }, null, { fala: 'eu' })],
+  [/^(?:me (?:procura|procure|acha|ache|encontra|encontre)|vem me (?:procurar|achar|encontrar)|cade eu)$/, () => executa('self.tanque.procurar', {}, null, { fala: 'eu' })],
   [/^(me segue|me siga|vem comigo|segue eu)$/, () => executa('self.tanque.seguir', { alvo: 'eu' }, null, { fala: 'eu' })],
   [/^(?:segue|siga|vai atras d[aoe]) (.+)$/, m => executa('self.tanque.seguir', { alvo: m[1] }, null, { fala: 'eu' })],
   [/^vira (?:pra |para |a )?(?:a )?direita$/, () => executa('self.tanque.girar', { graus: 90 }, null, { fala: 'eu' })],

@@ -2,7 +2,7 @@
 // rostos (MediaPipe), coisas (MediaPipe, 80 tipos), corpo (MediaPipe Pose, so quando precisa) e quem e quem (face-api).
 // Coordenadas sempre do ponto de vista do robo: x 0 = esquerda dele, 1 = direita; y 0 = em cima.
 import { R } from './rastreio.js';
-import { FaceDetector, ObjectDetector, PoseLandmarker, ImageEmbedder, FilesetResolver } from '../mp/vision_bundle.mjs';
+import { FaceDetector, ObjectDetector, PoseLandmarker, ImageEmbedder, GestureRecognizer, FilesetResolver } from '../mp/vision_bundle.mjs';
 import { cfg, log, avisa, espera, simples } from './nucleo.js';
 import { memoria } from './memoria.js';
 
@@ -59,7 +59,8 @@ export function travaPonto(x, y) {
 }
 export function soltaAlvo() { alvoRotulo = ''; R.esquece(); visao.cena.alvo = null; }
 
-const espelha = x => cfg.camEspelho ? 1 - x : x;
+export const espelha = x => cfg.camEspelho ? 1 - x : x;
+export const simulada = () => Date.now() < simuladaAte;
 
 let ligando = false, ultTentativa = 0;
 export async function liga() {
@@ -329,6 +330,60 @@ export async function aprendeRosto(nome) {
   for (const r of visao.cena.rostos) r.nome = nome;
   return amostras.length;
 }
+
+
+// ------------------------------------------------------------------ gestos da mao (jokenpo) e movimento (estatua)
+// Gestos: modelo de gestos do MediaPipe (so carrega quando uma brincadeira pede). Punho = pedra, mao aberta = papel, "V" = tesoura.
+let detGestos = null, gestosCarregando = null, ultGestoT = 0;
+const GESTO = { Closed_Fist: 'pedra', Open_Palm: 'papel', Victory: 'tesoura' };
+export function carregaGestos() {
+  if (detGestos) return Promise.resolve(detGestos);
+  if (!gestosCarregando) gestosCarregando = (async () => {
+    const fs = fsVisao || await FilesetResolver.forVisionTasks(new URL('mp/wasm', location.href).href);
+    const op = d => ({ baseOptions: { modelAssetPath: new URL('mp/gestos.task', location.href).href, delegate: d }, runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: 0.5 });
+    detGestos = await GestureRecognizer.createFromOptions(fs, op('GPU')).catch(() => GestureRecognizer.createFromOptions(fs, op('CPU')));
+    log('gestos da mão: pronto');
+    return detGestos;
+  })().catch(e => { gestosCarregando = null; log('modelo de gestos falhou:', e.message || e); return null; });
+  return gestosCarregando;
+}
+/** maos na camera agora: [{gesto: 'pedra'|'papel'|'tesoura'|'', score, x, y}] (x do ponto de vista do robo) */
+export async function gestos() {
+  if (simulada()) return visao.cena.gestos || [];
+  if (!visao.ligada || !video || video.readyState < 2 || !await carregaGestos()) return [];
+  let t = performance.now(); if (t <= ultGestoT) t = ultGestoT + 1; ultGestoT = t;
+  try {
+    const r = detGestos.recognizeForVideo(video, t), out = [];
+    (r.gestures || []).forEach((g, i) => {
+      const c = g[0], lm = r.landmarks && r.landmarks[i];
+      const x = lm ? lm.reduce((s, p) => s + p.x, 0) / lm.length : 0.5, y = lm ? lm.reduce((s, p) => s + p.y, 0) / lm.length : 0.5;
+      out.push({ gesto: GESTO[c.categoryName] || '', bruto: c.categoryName, score: c.score, x: espelha(x), y });
+    });
+    return out;
+  } catch (e) { return []; }
+}
+// Movimento: imagem pequena em tons de cinza; compara com a anterior dentro da caixa de cada pessoa.
+const mc = document.createElement('canvas'); mc.width = 80; mc.height = 60;
+const mcx = mc.getContext('2d', { willReadFrequently: true });
+let cinzaAnt = null;
+/** quanto cada caixa mexeu desde a ultima chamada: fracao (0..1) dos pixels que mudaram. caixas no ponto de vista do robo */
+export function mexeu(caixas) {
+  if (simulada()) return caixas.map(c => (visao.cena.mexidas || []).filter(m => Math.abs(m.x - c.x) < c.w / 2).reduce((a, m) => Math.max(a, m.quanto), 0));
+  if (!visao.ligada || !video || video.readyState < 2) return caixas.map(() => 0);
+  mcx.drawImage(video, 0, 0, 80, 60);
+  const d = mcx.getImageData(0, 0, 80, 60).data, g = new Uint8Array(4800);
+  for (let i = 0, k = 0; k < 4800; i += 4, k++) g[k] = (d[i] * 3 + d[i + 1] * 6 + d[i + 2]) / 10;
+  const ant = cinzaAnt; cinzaAnt = g;
+  if (!ant) return caixas.map(() => 0);
+  return caixas.map(c => {
+    const cx = espelha(c.x) * 80, cy = c.y * 60, w = c.w * 80 / 2, h = c.h * 60 / 2;
+    let n = 0, m = 0;
+    for (let y = Math.max(0, Math.round(cy - h)); y < Math.min(60, Math.round(cy + h)); y++)
+      for (let x = Math.max(0, Math.round(cx - w)); x < Math.min(80, Math.round(cx + w)); x++) { n++; if (Math.abs(g[y * 80 + x] - ant[y * 80 + x]) > 22) m++; }
+    return n ? m / n : 0;
+  });
+}
+export const esqueceMovimento = () => { cinzaAnt = null; };
 
 // ------------------------------------------------------------------ fotos e descricao
 /** foto do quadro de agora (sem espelhar) em JPEG base64 */

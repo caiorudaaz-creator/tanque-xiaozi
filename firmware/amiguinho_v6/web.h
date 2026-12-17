@@ -6,7 +6,7 @@
 //   /anda?vel=&ms=               anda reto (vel -100..100) segurando o rumo
 //   /manobra?nome=               sacode | zigue | danca | treme
 //   /explora   /para
-//   /rosto?pos=0..100 | ?meio=1 | ?graus= (calibracao)
+//   /rosto?pos=0..100 | ?meio=1 | ?graus= (calibracao, 15..165) | ?vel=20..180 graus/s (fica salvo)
 //   /luz?emo=&ms= | ?estado=ouvindo|falando|pensando| | ?olhar=-1|0|1&ms=
 //   /vel?v=20..100               velocidade padrao (fica salva)
 //   /ajustes  /ajuste?k=&v=  /ajustes/padrao
@@ -44,11 +44,11 @@ String estadoJson() {
   snprintf(b, sizeof(b),
     "{\"v\":\"" VERSAO_PLACA "\",\"t\":%lu,\"mov\":\"%s\",\"movSeq\":%lu,\"movFim\":\"%s\",\"d\":%.0f,\"dok\":%d,\"dcru\":%.1f,\"lim\":%.2f,"
     "\"imu\":%d,\"imuAchado\":%d,\"rumo\":%.1f,\"taxa\":%.1f,\"incl\":%.0f,\"pego\":%d,\"quieto\":%d,"
-    "\"rosto\":%.0f,\"vel\":%d,\"bat\":%d,\"batV\":%.1f,\"ps3\":%d,\"cam\":%d,\"ev\":%lu,\"cal\":%d,\"calibrado\":%d,\"motE\":%.2f,\"motD\":%.2f,\"x\":%.0f,\"y\":%.0f,\"orumo\":%.1f,\"lin\":%.2f,\"olhar\":%.2f,\"turbo\":%d,\"distPara\":%d}",
+    "\"rosto\":%.0f,\"vel\":%d,\"bat\":%d,\"batV\":%.1f,\"ps3\":%d,\"cam\":%d,\"ev\":%lu,\"cal\":%d,\"calibrado\":%d,\"motE\":%.2f,\"motD\":%.2f,\"x\":%.0f,\"y\":%.0f,\"orumo\":%.1f,\"lin\":%.2f,\"olhar\":%.2f,\"turbo\":%d,\"distPara\":%d,\"rostoGraus\":%.0f,\"rostoVel\":%d}",
     (unsigned long)millis(), NOME_ACAO[mov.acao], (unsigned long)mov.seqAcao, mov.motivo, distancia(), sonar.ok ? 1 : 0, sonar.cmCru, mov.limFrente,
     imuUsavel() ? 1 : 0, imu.achado ? 1 : 0, imu.rumo, imu.taxa, imu.inclinacao, imu.pego ? 1 : 0, imu.quieto ? 1 : 0,
     rostoPos(), aj.velPadrao, bat.pct, bat.volts, pad.conectado ? 1 : 0, pad.camVivo ? 1 : 0, (unsigned long)eventoSeq, calAtiva() ? 1 : 0, aj.calibrado,
-    motPedidoE, motPedidoD, odo.x, odo.y, odoRumo(), corpo.lin, pad.olhar, turbo ? 1 : 0, aj.distPara);
+    motPedidoE, motPedidoD, odo.x, odo.y, odoRumo(), corpo.lin, pad.olhar, turbo ? 1 : 0, aj.distPara, rosto.graus, rosto.vel);
   return String(b);
 }
 String eventosJson(uint32_t desde) {
@@ -77,6 +77,7 @@ void webInicia() {
   server.on("/explora", []() { antesDeMover(); movExplora(); responde(estadoJson()); });
   server.on("/para", []() { calCancela("parado"); movPara("pedido"); responde(estadoJson()); });
   server.on("/rosto", []() {
+    if (server.hasArg("vel")) rostoVel((int)argF("vel", 60));
     if (server.hasArg("graus")) rostoGrausDireto(argF("graus", 90));
     else if (server.hasArg("meio")) rostoMeio();
     else rostoPara(argF("pos", 50));
