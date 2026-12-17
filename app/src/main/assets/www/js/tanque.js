@@ -8,6 +8,7 @@ export const tanque = {
   online: false,
   e: {},                  // ultimo /estado
   pose: { x: 0, y: 0, rumo: 0 },   // onde o app acha que o tanque esta (cm, graus; continua mesmo se a placa reiniciar)
+  ultMov: 0,              // quando o app mandou o ultimo pedido que MEXE o corpo (esteiras ou rosto)
   ultPedido: 0,           // quando o app mandou o ultimo pedido (motor, cabeca, luz): tranco do proprio robo nao e toque
 };
 let falhas = 0, ultEvento = 0, ultT = 0, base = guardado('poseBase', { x: 0, y: 0, rumo: 0 });
@@ -15,6 +16,7 @@ let falhas = 0, ultEvento = 0, ultT = 0, base = guardado('poseBase', { x: 0, y: 
 async function get(caminho, espera_ = 1500) {
   if (!tanque.host) return null;
   if (!caminho.startsWith('/estado') && !caminho.startsWith('/eventos')) tanque.ultPedido = Date.now();
+  if (/^\/(dirige|gira|anda|manobra|explora|rosto)/.test(caminho)) tanque.ultMov = Date.now();
   const r = await pede('tanque', { url: 'http://' + tanque.host + caminho, espera: espera_ });
   if (r.status !== 200) {
     if (caminho.startsWith('/estado') && ++falhas >= 3 && tanque.online) { tanque.online = false; avisa('tanque:online', false); log('placa sumiu'); }

@@ -12,6 +12,7 @@ import { memoria } from './memoria.js';
 import * as menu from './menu.js';
 import './mapa.js';
 import './vontades.js';
+import { sentidos, inicia as iniciaSentidos } from './sentidos.js';
 import { tique } from './tiques.js';
 import './web.js';
 import { musiquinhaTocando } from './musiquinhas.js';
@@ -24,6 +25,7 @@ rosto.inicia($('olhos'));
 rosto.rosto.nivel = () => voz.falando() ? Math.max(0.05, voz.nivel()) : 0;
 menu.inicia();
 iniciaTanque();
+iniciaSentidos();
 
 // tela principal: so os olhos (e o icone do microfone quando ouve); o resto fica no menu.
 const PONTO = { ouvindo: 'ouvindo' };   // so o microfone aparece, e so quando esta ouvindo
@@ -62,4 +64,4 @@ aoEvento('voltar', () => menu.volta());
 ligaCamera();
 voz.liga();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (voz.estado === 'desligado') voz.liga(); } });
-window.amiguinho = { voz, tanque, acoes, memoria, cfg, visao, injeta, fotoNova, tique, musiquinha: musiquinhaTocando };   // para testes e depuracao
+window.amiguinho = { voz, tanque, sentidos, acoes, memoria, cfg, visao, injeta, fotoNova, tique, musiquinha: musiquinhaTocando };   // para testes e depuracao

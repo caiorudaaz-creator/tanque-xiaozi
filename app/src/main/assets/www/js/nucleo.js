@@ -66,6 +66,9 @@ const PADRAO = {
   tiques: true,             // mexidinhas involuntarias de vez em quando (sempre volta para onde olhava)           // faz coisas sozinho quando esta a toa
   falaSozinho: true,        // comenta o que ve sem ninguem pedir (de vez em quando)
   volume: 80,
+  reageSentidos: true,      // fala quando bate, sacode, cai, tomba, empurram ou rodam o tanque (sensor do celular)
+  sensSentidos: 2,          // 1 = pouca, 2 = normal, 3 = muita
+  reageToque: true,
 };
 export const cfg = Object.assign({}, PADRAO, guardado('ajustes', {}));
 export function salvaCfg() { guarda('ajustes', cfg); avisa('cfg', cfg); }
