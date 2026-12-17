@@ -2,7 +2,7 @@
 // rostos (MediaPipe), coisas (MediaPipe, 80 tipos), corpo (MediaPipe Pose, so quando precisa) e quem e quem (face-api).
 // Coordenadas sempre do ponto de vista do robo: x 0 = esquerda dele, 1 = direita; y 0 = em cima.
 import { R } from './rastreio.js';
-import { FaceDetector, ObjectDetector, PoseLandmarker, ImageEmbedder, FilesetResolver } from '../mp/vision_bundle.mjs';
+import { FaceDetector, ObjectDetector, PoseLandmarker, ImageEmbedder, GestureRecognizer, FilesetResolver } from '../mp/vision_bundle.mjs';
 import { cfg, log, avisa, espera, simples } from './nucleo.js';
 import { memoria } from './memoria.js';
 
@@ -59,7 +59,8 @@ export function travaPonto(x, y) {
 }
 export function soltaAlvo() { alvoRotulo = ''; R.esquece(); visao.cena.alvo = null; }
 
-const espelha = x => cfg.camEspelho ? 1 - x : x;
+export const espelha = x => cfg.camEspelho ? 1 - x : x;
+export const simulada = () => Date.now() < simuladaAte;
 
 let ligando = false, ultTentativa = 0;
 export async function liga() {
@@ -100,7 +101,7 @@ export async function liga() {
 
 // quadros de verdade: requestVideoFrameCallback avisa cada quadro novo que a camera entrega
 // (o relogio do video anda mesmo com a camera travada, entao nao serve para saber se a imagem mudou)
-const PEDE_CAM = { video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 360 }, frameRate: { ideal: 15, max: 20 } }, audio: false };
+const PEDE_CAM = { video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 360 }, frameRate: { ideal: 30, max: 30 } }, audio: false };
 const TEM_RVFC = typeof HTMLVideoElement !== 'undefined' && 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
 let nReal = 0, ultQuadroEm = 0, reabrindo = null;
 function seguraQuadros(v) {
@@ -233,15 +234,28 @@ async function carregaReconhecimento() {
   } catch (e) { log('reconhecimento indisponível:', e.message || e); }
 }
 
+// ritmo: espera o proximo quadro da camera (requestVideoFrameCallback) e mede quantos quadros/s sao analisados
+let ultCoisas = 0, ultPose = 0, ultAprendT = 0, janela = [];
+const custo = { coisas: 40, pose: 40 };
+visao.fps = 0; visao.custo = custo;
+function proximoQuadro() {
+  if (!TEM_RVFC || !video) return espera(33);
+  return new Promise(res => { const tm = setTimeout(res, 120); video.requestVideoFrameCallback(() => { clearTimeout(tm); res(); }); });
+}
+function contaQuadro(t) {
+  janela.push(t); while (janela.length && t - janela[0] > 1000) janela.shift();
+  visao.fps = janela.length;
+  if (quadro % 300 === 0) log('câmera:', visao.fps, 'quadros/s analisados; coisas', Math.round(custo.coisas), 'ms, corpo', Math.round(custo.pose), 'ms');
+}
 async function laco() {
   let ultimo = -1;
   while (visao.ligada) {
-    await espera(visao.querPose > 0 ? 110 : 160);   // ~6 quadros/s parado, ~8 seguindo: sobra celular para os olhos e a voz
-    if (Date.now() < simuladaAte) continue;
+    await proximoQuadro();   // a camera manda ate 30 quadros/s: TODO quadro novo e analisado
+    if (Date.now() < simuladaAte) { await espera(30); continue; }
     if (video.readyState < 2 || video.currentTime === ultimo) continue;
     ultimo = video.currentTime;
     const t = performance.now(), W = video.videoWidth, H = video.videoHeight, c = visao.cena, novo = { t: Date.now(), rostos: c.rostos, objetos: c.objetos, pose: c.pose, alvo: null };
-    quadro++;
+    quadro++; contaQuadro(t);
     try {
       const r = detRosto.detectForVideo(video, t);
       novo.rostos = (r.detections || []).map(d => {
@@ -251,14 +265,18 @@ async function laco() {
       // quem e: mantem o nome do rosto que estava quase no mesmo lugar
       for (const f of novo.rostos) { const ant = c.rostos.find(o => Math.abs(o.x - f.x) < 0.1 && Math.abs(o.y - f.y) < 0.1); if (ant) f.nome = ant.nome; }
     } catch (e) { }
-    if (visao.querCoisa > 0 || quadro % 6 === 0) {   // coisas: ~1 vez por segundo; seguindo uma coisa, todo quadro
+    // coisas (pesado): seguindo ou procurando, o mais rapido que o celular aguenta sem atrasar os quadros; senao 1x/s
+    if (t - ultCoisas >= (visao.querCoisa > 0 ? Math.max(60, custo.coisas * 1.6) : 1000)) {
+      ultCoisas = t;
       try {
+        const t0 = performance.now();
         const o = detCoisas.detectForVideo(video, t + 0.5);
+        custo.coisas = custo.coisas * 0.8 + (performance.now() - t0) * 0.2;
         novo.objetos = (o.detections || []).map(d => {
           const b = d.boundingBox, cat = d.categories[0];
           return { rotulo: cat.categoryName, nome: nomeDaCoisa(cat.categoryName), score: cat.score, x: espelha((b.originX + b.width / 2) / W), y: (b.originY + b.height / 2) / H, w: b.width / W, h: b.height / H };
         });
-        if (quadro % 6 === 0 || String(alvoRotulo).startsWith('@') || String(visao.procurando).startsWith('@')) procuraAprendidas(novo.objetos);
+        if (t - ultAprendT > 1000 || String(alvoRotulo).startsWith('@') || String(visao.procurando).startsWith('@')) { ultAprendT = t; procuraAprendidas(novo.objetos); }
         if (Date.now() - ultAprendidas < 2500) novo.objetos = novo.objetos.concat(aprendidas);
         if (visao.querCoisa > 0 && alvoRotulo) {   // confirma o alvo (ou trava nele na primeira vez que aparece)
           const cx = o2 => espelha(o2.x);   // volta para a imagem crua (espelhar duas vezes desfaz)
@@ -269,9 +287,12 @@ async function laco() {
       } catch (e) { }
     }
     if (R.ativo) { R.passo(video); if (R.ok) novo.alvo = { x: espelha(R.x), y: R.y, w: R.w, h: R.h }; }
-    if (detPose && (visao.querPose > 0 ? quadro % 2 === 0 : quadro % 30 === 0)) {   // corpo: so quando precisa
+    if (detPose && t - ultPose >= (visao.querPose > 0 ? Math.max(80, custo.pose * 2) : 3000)) {   // corpo: so quando precisa
+      ultPose = t;
       try {
+        const t0 = performance.now();
         const p = detPose.detectForVideo(video, t + 1);
+        custo.pose = custo.pose * 0.8 + (performance.now() - t0) * 0.2;
         const l = p.landmarks && p.landmarks[0];
         novo.pose = l ? partesDoCorpo(l) : null;
       } catch (e) { }
@@ -329,6 +350,60 @@ export async function aprendeRosto(nome) {
   for (const r of visao.cena.rostos) r.nome = nome;
   return amostras.length;
 }
+
+
+// ------------------------------------------------------------------ gestos da mao (jokenpo) e movimento (estatua)
+// Gestos: modelo de gestos do MediaPipe (so carrega quando uma brincadeira pede). Punho = pedra, mao aberta = papel, "V" = tesoura.
+let detGestos = null, gestosCarregando = null, ultGestoT = 0;
+const GESTO = { Closed_Fist: 'pedra', Open_Palm: 'papel', Victory: 'tesoura' };
+export function carregaGestos() {
+  if (detGestos) return Promise.resolve(detGestos);
+  if (!gestosCarregando) gestosCarregando = (async () => {
+    const fs = fsVisao || await FilesetResolver.forVisionTasks(new URL('mp/wasm', location.href).href);
+    const op = d => ({ baseOptions: { modelAssetPath: new URL('mp/gestos.task', location.href).href, delegate: d }, runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: 0.5 });
+    detGestos = await GestureRecognizer.createFromOptions(fs, op('GPU')).catch(() => GestureRecognizer.createFromOptions(fs, op('CPU')));
+    log('gestos da mão: pronto');
+    return detGestos;
+  })().catch(e => { gestosCarregando = null; log('modelo de gestos falhou:', e.message || e); return null; });
+  return gestosCarregando;
+}
+/** maos na camera agora: [{gesto: 'pedra'|'papel'|'tesoura'|'', score, x, y}] (x do ponto de vista do robo) */
+export async function gestos() {
+  if (simulada()) return visao.cena.gestos || [];
+  if (!visao.ligada || !video || video.readyState < 2 || !await carregaGestos()) return [];
+  let t = performance.now(); if (t <= ultGestoT) t = ultGestoT + 1; ultGestoT = t;
+  try {
+    const r = detGestos.recognizeForVideo(video, t), out = [];
+    (r.gestures || []).forEach((g, i) => {
+      const c = g[0], lm = r.landmarks && r.landmarks[i];
+      const x = lm ? lm.reduce((s, p) => s + p.x, 0) / lm.length : 0.5, y = lm ? lm.reduce((s, p) => s + p.y, 0) / lm.length : 0.5;
+      out.push({ gesto: GESTO[c.categoryName] || '', bruto: c.categoryName, score: c.score, x: espelha(x), y });
+    });
+    return out;
+  } catch (e) { return []; }
+}
+// Movimento: imagem pequena em tons de cinza; compara com a anterior dentro da caixa de cada pessoa.
+const mc = document.createElement('canvas'); mc.width = 80; mc.height = 60;
+const mcx = mc.getContext('2d', { willReadFrequently: true });
+let cinzaAnt = null;
+/** quanto cada caixa mexeu desde a ultima chamada: fracao (0..1) dos pixels que mudaram. caixas no ponto de vista do robo */
+export function mexeu(caixas) {
+  if (simulada()) return caixas.map(c => (visao.cena.mexidas || []).filter(m => Math.abs(m.x - c.x) < c.w / 2).reduce((a, m) => Math.max(a, m.quanto), 0));
+  if (!visao.ligada || !video || video.readyState < 2) return caixas.map(() => 0);
+  mcx.drawImage(video, 0, 0, 80, 60);
+  const d = mcx.getImageData(0, 0, 80, 60).data, g = new Uint8Array(4800);
+  for (let i = 0, k = 0; k < 4800; i += 4, k++) g[k] = (d[i] * 3 + d[i + 1] * 6 + d[i + 2]) / 10;
+  const ant = cinzaAnt; cinzaAnt = g;
+  if (!ant) return caixas.map(() => 0);
+  return caixas.map(c => {
+    const cx = espelha(c.x) * 80, cy = c.y * 60, w = c.w * 80 / 2, h = c.h * 60 / 2;
+    let n = 0, m = 0;
+    for (let y = Math.max(0, Math.round(cy - h)); y < Math.min(60, Math.round(cy + h)); y++)
+      for (let x = Math.max(0, Math.round(cx - w)); x < Math.min(80, Math.round(cx + w)); x++) { n++; if (Math.abs(g[y * 80 + x] - ant[y * 80 + x]) > 22) m++; }
+    return n ? m / n : 0;
+  });
+}
+export const esqueceMovimento = () => { cinzaAnt = null; };
 
 // ------------------------------------------------------------------ fotos e descricao
 /** foto do quadro de agora (sem espelhar) em JPEG base64 */

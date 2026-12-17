@@ -59,7 +59,7 @@ const Campo CAMPOS[] = {
   {"imuLiga", &aj.imuLiga, 0, 0, 1}, {"imuEscala", &aj.imuEscala, 2, 700, 1300},
   {"sonarEsc", &aj.sonarEsc, 3, 500, 1500}, {"sonarOff", &aj.sonarOff, 3, -300, 300},
   {"distPara", &aj.distPara, 0, 8, 100}, {"distLento", &aj.distLento, 0, 15, 200},
-  {"rostoBaixo", &aj.rostoBaixo, 0, 0, 180}, {"rostoCima", &aj.rostoCima, 0, 0, 180}, {"rostoMeio", &aj.rostoMeio, 0, 0, 180},
+  {"rostoBaixo", &aj.rostoBaixo, 0, 15, 165}, {"rostoCima", &aj.rostoCima, 0, 15, 165}, {"rostoMeio", &aj.rostoMeio, 0, 15, 165},
   {"ledBrilho", &aj.ledBrilho, 0, 0, 30}, {"ledZigue", &aj.ledZigue, 0, 0, 1}, {"ledGira", &aj.ledGira, 0, 0, 3}, {"ledEspelho", &aj.ledEspelho, 0, 0, 1},
   {"batLiga", &aj.batLiga, 0, 0, 1}, {"batDiv", &aj.batDiv, 2, 1000, 20000}, {"batCheia", &aj.batCheia, 0, 50, 255}, {"batVazia", &aj.batVazia, 0, 30, 255},
   {"calibrado", &aj.calibrado, 0, 0, 255},
