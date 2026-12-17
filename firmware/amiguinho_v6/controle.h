@@ -7,8 +7,8 @@
 // Botoes (mapa padrao, trocavel no app em /ps3/mapa; fica salvo na placa):
 //   X segue voce | O para tudo | quadrado dancinha | triangulo busca pessoa | L1 segura para falar | R1 turbo (segurando)
 //   setas cima/baixo distancia minima +-5 cm | setas esq/dir troca a expressao | START sozinho (explora) liga/desliga
-//   SELECT jogos | PS baba | L3 buzina | R3 rosto no meio
-//   L1 + X guarda o que ele esta vendo para seguir | L1 + O volta para a base
+//   SELECT marca o alvo (o que esta no meio da camera) e segue centralizando | PS baba | L3 buzina | R3 rosto no meio
+//   L1 + X tambem marca o alvo | L1 + O volta para a base | L1 + SELECT jogos
 // Girar o analogico sem parar = tonto | vai e volta rapido = bravo | sacudir o controle = assustado
 // Todo botao vira evento "ps3:<acao>" em /eventos; o que a placa sabe fazer sozinha ela faz (sem celular tambem).
 // ============================================================================
@@ -26,7 +26,7 @@ enum { A_NADA, A_PARAR, A_OUVIR, A_SEGUE, A_DANCA, A_BUSCA, A_DIST_MAIS, A_DIST_
 const char* NOME_ACAO_PS3[N_ACOES] = {"nada", "parar", "ouvir", "segue", "danca", "busca", "distMais", "distMenos", "exprProx", "exprAnt", "autonomo", "jogos", "baba",
        "buzina", "rostoMeio", "turbo", "zigue", "gira360", "sacode", "careta", "aprova", "reprova", "base", "guardaAlvo", "velMais", "velMenos"};
 const uint8_t MAPA_PADRAO[N_BOTOES] = {A_SEGUE, A_PARAR, A_DANCA, A_BUSCA, A_OUVIR, A_TURBO, A_EXPR_ANT, A_EXPR_PROX, A_DIST_MAIS, A_DIST_MENOS,
-       A_AUTONOMO, A_JOGOS, A_BABA, A_BUZINA, A_ROSTO_MEIO, A_NADA, A_NADA};
+       A_AUTONOMO, A_GUARDA_ALVO, A_BABA, A_BUZINA, A_ROSTO_MEIO, A_NADA, A_NADA};
 uint8_t mapaPs3[N_BOTOES], mapaL1[N_BOTOES];   // mapaL1: segurando L1 + outro botao
 
 struct Controle {
@@ -36,7 +36,7 @@ struct Controle {
 };
 Controle pad;
 
-void mapaPadrao() { memcpy(mapaPs3, MAPA_PADRAO, N_BOTOES); memset(mapaL1, A_NADA, N_BOTOES); mapaL1[B_X] = A_GUARDA_ALVO; mapaL1[B_O] = A_BASE; }
+void mapaPadrao() { memcpy(mapaPs3, MAPA_PADRAO, N_BOTOES); memset(mapaL1, A_NADA, N_BOTOES); mapaL1[B_X] = A_GUARDA_ALVO; mapaL1[B_O] = A_BASE; mapaL1[B_SELECT] = A_JOGOS; }
 void mapaSalva() { Preferences p; p.begin("ps3", false); p.putBytes("mapa", mapaPs3, N_BOTOES); p.putBytes("l1", mapaL1, N_BOTOES); p.end(); }
 void mapaCarrega() {
   mapaPadrao(); Preferences p; p.begin("ps3", true);

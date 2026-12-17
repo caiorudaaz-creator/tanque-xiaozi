@@ -219,7 +219,7 @@ function painelServo(p) {
 const NOME_ACAO = { nada: '— nada —', parar: 'Parar tudo', ouvir: 'Segurar para falar', segue: 'Seguir você', danca: 'Dancinha', busca: 'Buscar pessoa',
   distMais: 'Distância mínima +5 cm', distMenos: 'Distância mínima −5 cm', exprProx: 'Próxima expressão', exprAnt: 'Expressão anterior', autonomo: 'Passear sozinho (liga/desliga)',
   jogos: 'Jogos', baba: 'Babá eletrônica', buzina: 'Buzina / frase', rostoMeio: 'Rosto no meio', turbo: 'Turbo (segurando)', zigue: 'Zigue-zague', gira360: 'Dar uma volta',
-  sacode: 'Sacudir', careta: 'Careta', aprova: 'Gostei', reprova: 'Não gostei', base: 'Voltar para a base', guardaAlvo: 'Seguir o que está vendo', velMais: 'Mais rápido', velMenos: 'Mais devagar' };
+  sacode: 'Sacudir', careta: 'Careta', aprova: 'Gostei', reprova: 'Não gostei', base: 'Voltar para a base', guardaAlvo: 'Marcar o alvo e seguir', velMais: 'Mais rápido', velMenos: 'Mais devagar' };
 const NOME_BOTAO = { X: 'X', O: 'Bola', QUADRADO: 'Quadrado', TRIANGULO: 'Triângulo', L1: 'L1', R1: 'R1', ESQ: 'Seta ←', DIR: 'Seta →', CIMA: 'Seta ↑', BAIXO: 'Seta ↓',
   START: 'START', SELECT: 'SELECT', PS: 'PS', L3: 'L3 (apertar analógico)', R3: 'R3 (apertar analógico)', L2: 'L2', R2: 'R2' };
 function painelPs3(p) {
