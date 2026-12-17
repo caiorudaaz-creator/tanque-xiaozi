@@ -21,6 +21,7 @@
 
   ENDERECO BLUETOOTH: padrao f8:2f:a8:7b:13:56 (o mesmo gravado no controle).
   Pode ser trocado pelo app (Ajustes > Controle de PS3): o app manda para a principal, que manda para ca.
+  Quando conecta: a luz 1 do controle acende fixa e ele treme uma vez (igual ao PS3). Se as 4 luzes ficam piscando, nao conectou.
   O LED vermelho de tras: pisca devagar = esperando o controle | aceso = conectado | pisca rapido = Bluetooth nao ligou.
 */
 #include <Arduino.h>
@@ -37,12 +38,12 @@
 HardwareSerial Ponte(1);
 String mac = MAC_PADRAO;
 bool iniciou = false;
-uint32_t conectouEm = 0; int reenviosLuz = 0; uint8_t jogador = 1;
+uint32_t conectouEm = 0; int reenviosLuz = 0;
 
-void aoConectar() {   // controle generico desliga se nao receber a luz do jogador: manda logo e repete
+void aoConectar() {   // como o console: acende a luz 1 do controle (o controle desliga se nao receber a luz) e da um tremidinho
   conectouEm = millis(); reenviosLuz = 0;
-  Ps3.setPlayer(jogador);
-  Serial.println("[CAM] controle conectado");
+  Ps3.setPlayer(1);
+  Serial.println("[CAM] controle conectado: luz 1 acesa no controle");
 }
 
 enum { B_X, B_O, B_QUAD, B_TRI, B_L1, B_R1, B_ESQ, B_DIR, B_CIMA, B_BAIXO, B_START, B_SELECT, B_PS, B_L3, B_R3, B_L2, B_R2 };
@@ -108,7 +109,7 @@ void cuidaComandos() {
     if (!lin[0]) continue;
     Serial.printf("[CAM] recebi do tanque: %s\n", lin);
     bool lig = iniciou && Ps3.isConnected();
-    if (lin[0] == 'P') { int p = atoi(lin + 1); if (p >= 1 && p <= 4) { jogador = p; if (lig) Ps3.setPlayer(p); } }
+    if (lin[0] == 'P') { /* a luz do controle fica sempre na 1, como no console (mostra que conectou) */ }
     else if (lin[0] == 'V' && lig) { int f = 0, ms = 0; if (sscanf(lin + 1, "%d,%d", &f, &ms) == 2) Ps3.setRumble(constrain(f, 0, 100), constrain(ms, 50, 3000)); }
     else if (lin[0] == 'M') {
       String m = String(lin + 1); m.trim(); m.toLowerCase();
@@ -144,7 +145,11 @@ void loop() {
   if (agora - ultMac >= 2000) { ultMac = agora; Ponte.print("\n#MAC " + mac + "\n"); }
   bool lig = iniciou && Ps3.isConnected();
   if (lig != estava) { estava = lig; if (!lig) Serial.println("[CAM] controle desconectado"); }
-  if (lig && reenviosLuz < 2 && agora - conectouEm > 700UL * (reenviosLuz + 1)) { Ps3.setPlayer(jogador); reenviosLuz++; }
+  // repete a luz 1 algumas vezes (controle generico as vezes perde a primeira) e treme uma vez, como o console
+  if (lig && reenviosLuz < 5 && agora - conectouEm > 600UL * (reenviosLuz + 1)) {
+    Ps3.setPlayer(1); reenviosLuz++;
+    if (reenviosLuz == 2) Ps3.setRumble(60, 250);
+  }
   // aceso = conectado | pisca devagar = esperando o controle | pisca rapido = o Bluetooth nao ligou
   digitalWrite(PINO_LED, lig ? LOW : ((agora / (iniciou ? 700 : 100)) % 2 ? LOW : HIGH));
   if (!lig && agora - ultAviso > 10000) {
