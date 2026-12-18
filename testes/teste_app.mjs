@@ -93,7 +93,7 @@ const dif = (a, b) => ((a - b) % 360 + 540) % 360 - 180;
 const nav = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
 const ctx = await nav.newContext({ viewport: { width: 900, height: 420 } });
 await ctx.addInitScript(([pSim, pXz]) => {
-  if (!localStorage.getItem('ajustes')) localStorage.setItem('ajustes', JSON.stringify({ tanque: 'localhost:' + pSim, ota: 'http://localhost:' + pXz + '/ota/' }));
+  if (!localStorage.getItem('ajustes')) localStorage.setItem('ajustes', JSON.stringify({ tanque: 'localhost:' + pSim, ota: 'http://localhost:' + pXz + '/ota/', segueQuemVe: false }));
 }, [P_SIM, P_XZ]);
 const pag = await ctx.newPage();
 const erros = [];
@@ -248,22 +248,35 @@ await S('/sim/pessoa?x=-1');
 let pessoa = { x: 300, y: 120 };
 await S('/sim/poe?x=150&y=100&h=0'); await S('/sim/pessoa?x=' + pessoa.x + '&y=' + pessoa.y);
 let segue = true, modo = 'pessoa', extraCena = {}, altRosto = 100, oculto = false;
+let pessoa2 = null;   // outra pessoa (so na camera), para ver se ele nao troca de alvo
+function vista(p, md, s, e, rostos, objetos, poses) {
+  const dx = p.x - s.x, dy = p.y - s.y, d = Math.hypot(dx, dy) - 15;
+  const ang = dif(Math.atan2(dx, dy) * 180 / Math.PI, s.h);
+  if (!(Math.abs(ang) < 32 && d > 10)) return;
+  // camera a 20 cm do chao; rosto a 100 cm, corpo de 0 a 110 cm. y na imagem pela inclinacao do rosto (servo)
+  const inclina = (e.rosto - 50) / 100 * 60, Y = alt => 0.5 - (Math.atan2(alt - 20, d) * 180 / Math.PI - inclina) / 48;
+  const x = 0.5 + ang / 65, yr = Y(md === 'pessoa2' ? 100 : altRosto);
+  if (md === 'bola') { const yb = Y(15); if (yb > 0 && yb < 1) objetos.push({ rotulo: 'sports ball', nome: 'bola', score: 0.8, x, y: yb, w: Math.min(1, 25 / d), h: 25 / d }); return; }
+  if (md === 'pose') {   // de costas e sem o detector de corpo: so a pose, com as partes que cabem na imagem
+    const P = alt => { const y = Y(alt); return y > 0 && y < 1 ? { x, y } : null; };
+    const ombros = P(85), quadril = P(55), joelhos = P(30), pes = P(5), lw = 36 / (d * 1.2);
+    const pts = [ombros, quadril, joelhos, pes].filter(Boolean);
+    if (pts.length) poses.push({ rosto: null, ombros, quadril, joelhos, pes, corpo: ombros && quadril ? { x, y: (ombros.y + quadril.y) / 2 } : null,
+      pernas: joelhos || pes, larguraOmbros: ombros ? lw : 0, larguraQuadril: quadril ? lw * 0.8 : 0, canela: joelhos && pes ? pes.y - joelhos.y : 0,
+      caixa: { x, y: (Math.min(...pts.map(q => q.y)) + Math.max(...pts.map(q => q.y))) / 2, w: lw, h: Math.max(...pts.map(q => q.y)) - Math.min(...pts.map(q => q.y)) } });
+    return;
+  }
+  if (md !== 'corpo' && yr > 0.05 && yr < 0.95) rostos.push({ x, y: yr, w: Math.min(0.9, 12 / d), h: 12 / d, nome: '' });
+  const topo = Math.max(0, Y(110)), base = Math.min(1, Y(0));
+  if (base - topo > 0.1) objetos.push({ rotulo: 'person', nome: 'pessoa', score: 0.9, x, y: (topo + base) / 2, w: Math.min(1, 31 / d), h: base - topo });
+}
 const camera = (async () => {
   while (segue) {
     const s = await S('/sim/estado'), e = await S('/estado');
-    const dx = pessoa.x - s.x, dy = pessoa.y - s.y, d = Math.hypot(dx, dy) - 15;
-    const ang = dif(Math.atan2(dx, dy) * 180 / Math.PI, s.h);
-    const rostos = [], objetos = [];
-    if (Math.abs(ang) < 32 && d > 10 && !oculto) {
-      // camera a 20 cm do chao; rosto a 100 cm, corpo de 0 a 110 cm. y na imagem pela inclinacao do rosto (servo)
-      const inclina = (e.rosto - 50) / 100 * 60, Y = alt => 0.5 - (Math.atan2(alt - 20, d) * 180 / Math.PI - inclina) / 48;
-      const x = 0.5 + ang / 65, yr = Y(altRosto);
-      if (modo === 'bola') { const yb = Y(15); if (yb > 0 && yb < 1) objetos.push({ rotulo: 'sports ball', nome: 'bola', score: 0.8, x, y: yb, w: Math.min(1, 25 / d), h: 25 / d }); }
-      else if (modo !== 'corpo' && yr > 0.05 && yr < 0.95) rostos.push({ x, y: yr, w: Math.min(0.9, 12 / d), h: 12 / d, nome: '' });
-      const topo = Math.max(0, Y(110)), base = Math.min(1, Y(0));
-      if ((modo === 'pessoa' || modo === 'corpo') && base - topo > 0.1) objetos.push({ rotulo: 'person', nome: 'pessoa', score: 0.9, x, y: (topo + base) / 2, w: Math.min(1, 31 / d), h: base - topo });
-    }
-    await A(c => amiguinho.injeta(c, 1e9), { rostos, objetos, ...extraCena });
+    const rostos = [], objetos = [], poses = [];
+    if (!oculto) vista(pessoa, modo, s, e, rostos, objetos, poses);
+    if (pessoa2) vista(pessoa2, 'pessoa2', s, e, rostos, objetos, poses);
+    await A(c => amiguinho.injeta(c, 1e9), { rostos, objetos, poses, ...extraCena });
     await espera(120);
   }
 })();
@@ -380,6 +393,55 @@ manda({ type: 'stt', text: 'para' }); await espera(500);
   T('previsão: bola rolando de lado, mantém no meio', medB < 15, `erro médio ${medB.toFixed(0)}°`);
   manda({ type: 'stt', text: 'Para!' }); await espera(800);
   modo = 'pessoa';
+}
+// 7d) partes do corpo, duas pessoas, ver e seguir sozinho
+{
+  manda({ type: 'stt', text: 'Para!' }); await espera(800); await espera(6000);
+  // a) só as pernas aparecem (de perto, a câmera baixa): vira para elas e levanta a cabeça para achar o resto
+  modo = 'pose'; oculto = false;
+  let s0 = await S('/sim/estado');
+  await S('/rosto?pos=30');
+  const rP = (s0.h + 20) * Math.PI / 180;
+  pessoa = { x: s0.x + Math.sin(rP) * 90, y: s0.y + Math.cos(rP) * 90 }; await S(`/sim/pessoa?x=${pessoa.x}&y=${pessoa.y}`);
+  await espera(600);
+  const cab0 = (await S('/estado')).rosto;
+  await conversa('me segue', [['self.tanque.seguir', { alvo: 'eu' }]], 'Vou te seguir!', 300);
+  await espera(5000);
+  let sP = await S('/sim/estado'), eP = await S('/estado');
+  const aP = dif(Math.atan2(pessoa.x - sP.x, pessoa.y - sP.y) * 180 / Math.PI, sP.h);
+  T('partes: vendo só as pernas, vira para a pessoa', Math.abs(aP) < 12, aP.toFixed(0) + '°');
+  T('partes: só pernas, levanta a cabeça para achar o resto (dentro dos limites)', eP.rosto > cab0 + 10 && eP.rosto <= 100, `cabeça ${cab0} -> ${eP.rosto}`);
+  // b) duas pessoas: segue a primeira e não troca quando aparece outra do lado
+  modo = 'pessoa';
+  await espera(2500);
+  s0 = await S('/sim/estado');
+  const r2 = (s0.h + 22) * Math.PI / 180;
+  pessoa2 = { x: s0.x + Math.sin(r2) * 110, y: s0.y + Math.cos(r2) * 110 };
+  const rA = (s0.h - 15) * Math.PI / 180;
+  pessoa = { x: s0.x + Math.sin(rA) * 100, y: s0.y + Math.cos(rA) * 100 }; await S(`/sim/pessoa?x=${pessoa.x}&y=${pessoa.y}`);
+  await espera(4000);
+  sP = await S('/sim/estado');
+  const aA = dif(Math.atan2(pessoa.x - sP.x, pessoa.y - sP.y) * 180 / Math.PI, sP.h);
+  T('duas pessoas: continua com a mesma, não troca pela outra', Math.abs(aA) < 12, `alvo a ${aA.toFixed(0)}°`);
+  pessoa2 = null;
+  manda({ type: 'stt', text: 'Para!' }); await espera(800);
+  // c) viu alguém, à toa: olha e segue sozinho
+  await espera(6000);   // pedido igual logo depois de parar conta como repeticao
+  await A(() => { amiguinho.cfg.segueQuemVe = true; amiguinho.acoes.atividade.parouEm = 0; });
+  await espera(3000);
+  T('viu alguém: começa a seguir sozinho', (await A(() => amiguinho.acoes.atividade.nome)) === 'seguir', await A(() => amiguinho.acoes.atividade.nome));
+  await A(() => { amiguinho.cfg.segueQuemVe = false; });
+  manda({ type: 'stt', text: 'Para!' }); await espera(800);
+  // d) "eu sou o Pedro" com um rosto na frente: tenta gravar o rosto no próprio app
+  { const sF = await S('/sim/estado'); pessoa = { x: sF.x + Math.sin(sF.h * Math.PI / 180) * 120, y: sF.y + Math.cos(sF.h * Math.PI / 180) * 120 }; await S(`/sim/pessoa?x=${pessoa.x}&y=${pessoa.y}`); await S('/rosto?pos=65'); await espera(1500); }
+  const aR = xz.recebidos.length;
+  manda({ type: 'stt', text: 'eu sou o Pedro' }); await espera(9000);
+  const fR = xz.recebidos.slice(aR).filter(o => o.type === 'listen' && o.state === 'detect').map(o => o.text).join(' | ');
+  T('apresentação: "eu sou o Pedro" grava o rosto no app', /Pedro/.test(fR), fR.slice(0, 160));
+  const aQ = xz.recebidos.length;
+  manda({ type: 'stt', text: 'quem sou eu' }); await espera(2500);
+  const fQ = xz.recebidos.slice(aQ).filter(o => o.type === 'listen' && o.state === 'detect').map(o => o.text).join(' | ');
+  T('"quem sou eu?": reconhece pelo app e conta para a IA', /reconheceu o rosto/.test(fQ), fQ.slice(0, 160));
 }
 // 8) baba eletronica: fica longe (distancia minima), ensina a falar e toca musiquinha
 manda({ type: 'stt', text: 'Para!' }); await espera(800);

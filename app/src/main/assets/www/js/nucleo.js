@@ -72,6 +72,9 @@ const PADRAO = {
   reageSentidos: true,      // fala quando bate, sacode, cai, tomba, empurram ou rodam o tanque (sensor do celular)
   sensSentidos: 2,          // 1 = pouca, 2 = normal, 3 = muita
   reageToque: true,
+  segueQuemVe: true,
+  camSempre: true,          // camera sempre ligada, olhando (desligada: liga so quando precisa)
+  camQps: 10,               // quadros/s analisados a toa (seguindo/procurando: o maximo que o celular aguenta)        // viu alguem (e esta a toa): olha e segue sozinho
 };
 export const cfg = Object.assign({}, PADRAO, guardado('ajustes', {}));
 export function salvaCfg() { guarda('ajustes', cfg); avisa('cfg', cfg); }

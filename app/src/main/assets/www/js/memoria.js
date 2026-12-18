@@ -45,7 +45,17 @@ export const memoria = {
     return m.pessoas[k];
   },
   pessoas: () => Object.values(m.pessoas),
-  guardaRosto(nome, descritores) { const p = this.pessoa(nome); p.rostos = p.rostos.concat(descritores).slice(-12); salva(); },
+  guardaRosto(nome, descritores) { const p = this.pessoa(nome), r = p.rostos.concat(descritores); p.rostos = r.length > 20 ? r.slice(0, 6).concat(r.slice(-14)) : r; salva(); },   // as 6 primeiras ficam (as do cadastro)
+  /** quem e e quao parecido (distancia: menor = mais parecido) */
+  quemTemRostoDist(d) {
+    let melhor = '', menor = 0.5;
+    for (const p of Object.values(m.pessoas)) for (const r of p.rostos) {
+      let s = 0; for (let i = 0; i < 128; i++) { const x = d[i] - r[i]; s += x * x; }
+      const dist = Math.sqrt(s);
+      if (dist < menor) { menor = dist; melhor = p.nome; }
+    }
+    return { nome: melhor, dist: menor };
+  },
   quemTemRosto(d) {
     let melhor = '', menor = 0.5;
     for (const p of Object.values(m.pessoas)) for (const r of p.rostos) {

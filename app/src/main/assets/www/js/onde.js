@@ -4,7 +4,7 @@
 // se nao estiver la, varre em passos largos (o campo da camera e ~62 graus), primeiro para o lado provavel.
 // Enquanto gira ja vai olhando: se aparecer alguem no meio do giro, para ali.
 import { simples, limita, espera, log, ouve } from './nucleo.js';
-import { visao } from './visao.js';
+import { visao, garanteLigada } from './visao.js';
 import { tanque } from './tanque.js';
 import * as tq from './tanque.js';
 import { olha } from './rosto.js';
@@ -137,6 +137,7 @@ export function planoDeBusca(est) {
 /** procura uma pessoa (vazio = qualquer uma) girando no lugar. 'achei' | 'ninguem' | 'cancelado' */
 export async function procuraPessoa(nome, ficha) {
   visao.querCoisa++;   // detector de pessoas em todo quadro enquanto procura
+  if (!visao.ligada) { await garanteLigada(); await espera(500); }
   const rumo0 = tanque.e.rumo || 0, vistosErrados = [];
   try {
     const est = estima(nome);

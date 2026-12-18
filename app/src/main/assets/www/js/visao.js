@@ -5,6 +5,7 @@ import { R } from './rastreio.js';
 import { FaceDetector, ObjectDetector, PoseLandmarker, ImageEmbedder, GestureRecognizer, FilesetResolver } from '../mp/vision_bundle.mjs';
 import { cfg, log, avisa, espera, simples } from './nucleo.js';
 import { memoria } from './memoria.js';
+import { pessoasDaCena } from './pessoas.js';
 
 export const visao = { ligada: false, cena: { t: 0, rostos: [], objetos: [], pose: null, alvo: null }, querPose: 0, querCoisa: 0, procurando: '' };
 let video, detRosto, detCoisas, detPose, faceapi = null, quadro = 0, ultReconhece = 0, simuladaAte = 0;
@@ -79,16 +80,18 @@ export async function liga() {
     vigiaTrilha();
     await video.play();
     ultQuadroEm = Date.now();
-    const fs = fsVisao = await FilesetResolver.forVisionTasks(new URL('mp/wasm', location.href).href);
-    const modelo = (arq, d) => ({ modelAssetPath: new URL('mp/' + arq, location.href).href, delegate: d });
-    detRosto = await FaceDetector.createFromOptions(fs, { baseOptions: modelo('face.tflite', 'GPU'), runningMode: 'VIDEO', minDetectionConfidence: 0.6 })
-      .catch(() => FaceDetector.createFromOptions(fs, { baseOptions: modelo('face.tflite', 'CPU'), runningMode: 'VIDEO', minDetectionConfidence: 0.6 }));
-    detCoisas = await ObjectDetector.createFromOptions(fs, { baseOptions: modelo('objetos.tflite', 'CPU'), runningMode: 'VIDEO', scoreThreshold: 0.45, maxResults: 8 });
-    PoseLandmarker.createFromOptions(fs, { baseOptions: modelo('pose.task', 'GPU'), runningMode: 'VIDEO', numPoses: 1 })
-      .catch(() => PoseLandmarker.createFromOptions(fs, { baseOptions: modelo('pose.task', 'CPU'), runningMode: 'VIDEO', numPoses: 1 }))
-      .then(p => { detPose = p; }).catch(e => log('pose indisponível:', e.message || e));
-    carregaReconhecimento();
-    visao.ligada = true;
+    if (!detRosto) {   // modelos: so na primeira vez (religar a camera nao recarrega)
+      const fs = fsVisao = await FilesetResolver.forVisionTasks(new URL('mp/wasm', location.href).href);
+      const modelo = (arq, d) => ({ modelAssetPath: new URL('mp/' + arq, location.href).href, delegate: d });
+      detRosto = await FaceDetector.createFromOptions(fs, { baseOptions: modelo('face.tflite', 'GPU'), runningMode: 'VIDEO', minDetectionConfidence: 0.6 })
+        .catch(() => FaceDetector.createFromOptions(fs, { baseOptions: modelo('face.tflite', 'CPU'), runningMode: 'VIDEO', minDetectionConfidence: 0.6 }));
+      detCoisas = await ObjectDetector.createFromOptions(fs, { baseOptions: modelo('objetos.tflite', 'CPU'), runningMode: 'VIDEO', scoreThreshold: 0.45, maxResults: 8 });
+      PoseLandmarker.createFromOptions(fs, { baseOptions: modelo('pose.task', 'GPU'), runningMode: 'VIDEO', numPoses: 2, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.55 })
+        .catch(() => PoseLandmarker.createFromOptions(fs, { baseOptions: modelo('pose.task', 'CPU'), runningMode: 'VIDEO', numPoses: 2, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.55 }))
+        .then(p => { detPose = p; }).catch(e => log('pose indisponível:', e.message || e));
+    }
+    if (!faceapi) carregaReconhecimento();
+    visao.ligada = true; ultUso = Date.now();
     log('câmera ligada');
     laco();
     return true;
@@ -135,14 +138,29 @@ document.addEventListener('visibilitychange', () => {
   const viva = video.srcObject && video.srcObject.getVideoTracks().some(t => t.readyState === 'live');
   if (!viva) reabre(); else if (video.paused) video.play().catch(() => { });
 });
+// camera sempre ligada (Ajustes > Jeito dele > Camera): olhando o tempo todo. Desligada nos ajustes, ela liga
+// sozinha quando precisa (seguir, procurar, brincar, "o que voce esta vendo") e desliga 1 min depois.
+let ultUso = 0;
+const precisa = () => visao.querCoisa > 0 || visao.querPose > 0;
+export async function garanteLigada() { ultUso = Date.now(); if (!visao.ligada) await liga(); return visao.ligada; }
+export function desliga() {
+  if (!visao.ligada) return;
+  visao.ligada = false;
+  try { if (video && video.srcObject) video.srcObject.getTracks().forEach(t => t.stop()); } catch (e) { }
+  log('câmera desligada (volta sozinha quando precisar)');
+}
 setInterval(() => {
-  if (!visao.ligada) { if (!ligando && Date.now() - ultTentativa > 10000) liga(); return; }   // camera sempre ligada: tenta de novo
+  if (precisa()) ultUso = Date.now();
+  if (!visao.ligada) { if (!ligando && (cfg.camSempre !== false || precisa()) && Date.now() - ultTentativa > (precisa() ? 1500 : 10000)) liga(); return; }   // tenta de novo
+  if (cfg.camSempre === false && Date.now() - ultUso > 60000 && Date.now() >= simuladaAte) { desliga(); return; }
   if (!video || Date.now() < simuladaAte) return;
   if (video.paused) video.play().catch(() => { });                  // o sistema pausou o video: volta a tocar
   if (TEM_RVFC && ultQuadroEm && Date.now() - ultQuadroEm > 3000) reabre();
 }, 1000);
 /** foto garantidamente nova: espera um quadro novo da camera (reabre se travou) */
 export async function fotoNova(largura = 640, qualidade = 0.85) {
+  if (!visao.ligada && Date.now() >= simuladaAte) await garanteLigada();
+  ultUso = Date.now();
   if (!visao.ligada || !video) return '';
   for (let tentativa = 0; tentativa < 2; tentativa++) {
     const marca = () => TEM_RVFC ? nReal : video.currentTime;
@@ -178,7 +196,8 @@ function vetorDe(cx, cy, lado) {
   const W = video.videoWidth, H = video.videoHeight, l = Math.min(W, H) * lado;
   const x0 = Math.max(0, Math.min(W - l, cx * W - l / 2)), y0 = Math.max(0, Math.min(H - l, cy * H - l / 2));
   ecx.drawImage(video, x0, y0, l, l, 0, 0, 224, 224);
-  try { const r = embedder.embed(ec); return Float32Array.from(r.embeddings[0].floatEmbedding); } catch (e) { return null; }
+  // ImageData (copia dos pixels): com o canvas direto o MediaPipe podia reaproveitar a imagem anterior (tudo parecia igual)
+  try { const r = embedder.embed(ecx.getImageData(0, 0, 224, 224)); return Float32Array.from(r.embeddings[0].floatEmbedding); } catch (e) { return null; }
 }
 /** aprende a coisa que esta bem no meio da camera: varias amostras em ~3 s, em tamanhos diferentes */
 export async function aprendeCoisa(nome, historia = '') {
@@ -235,7 +254,7 @@ async function carregaReconhecimento() {
 }
 
 // ritmo: espera o proximo quadro da camera (requestVideoFrameCallback) e mede quantos quadros/s sao analisados
-let ultCoisas = 0, ultPose = 0, ultAprendT = 0, janela = [];
+let ultCoisas = 0, ultPose = 0, ultAprendT = 0, ultAnalise = 0, janela = [];
 const custo = { coisas: 40, pose: 40 };
 visao.fps = 0; visao.custo = custo;
 function proximoQuadro() {
@@ -250,11 +269,14 @@ function contaQuadro(t) {
 async function laco() {
   let ultimo = -1;
   while (visao.ligada) {
-    await proximoQuadro();   // a camera manda ate 30 quadros/s: TODO quadro novo e analisado
+    await proximoQuadro();   // a camera manda ate 30 quadros/s
+    // a toa: olha no ritmo dos ajustes (padrao 10 qps); seguindo/procurando/brincando: todo quadro que o celular aguentar
+    if (!precisa() && performance.now() - ultAnalise < 1000 / Math.max(2, cfg.camQps || 10) - 8) continue;
+    ultAnalise = performance.now();
     if (Date.now() < simuladaAte) { await espera(30); continue; }
     if (video.readyState < 2 || video.currentTime === ultimo) continue;
     ultimo = video.currentTime;
-    const t = performance.now(), W = video.videoWidth, H = video.videoHeight, c = visao.cena, novo = { t: Date.now(), rostos: c.rostos, objetos: c.objetos, pose: c.pose, alvo: null };
+    const t = performance.now(), W = video.videoWidth, H = video.videoHeight, c = visao.cena, novo = { t: Date.now(), rostos: c.rostos, objetos: c.objetos, pose: c.pose, poses: c.poses || [], alvo: null };
     quadro++; contaQuadro(t);
     try {
       const r = detRosto.detectForVideo(video, t);
@@ -266,7 +288,7 @@ async function laco() {
       for (const f of novo.rostos) { const ant = c.rostos.find(o => Math.abs(o.x - f.x) < 0.1 && Math.abs(o.y - f.y) < 0.1); if (ant) f.nome = ant.nome; }
     } catch (e) { }
     // coisas (pesado): seguindo ou procurando, o mais rapido que o celular aguenta sem atrasar os quadros; senao 1x/s
-    if (t - ultCoisas >= (visao.querCoisa > 0 ? Math.max(60, custo.coisas * 1.6) : 1000)) {
+    if (t - ultCoisas >= (visao.querCoisa > 0 ? Math.max(60, custo.coisas * 1.6) : 3000)) {
       ultCoisas = t;
       try {
         const t0 = performance.now();
@@ -287,14 +309,14 @@ async function laco() {
       } catch (e) { }
     }
     if (R.ativo) { R.passo(video); if (R.ok) novo.alvo = { x: espelha(R.x), y: R.y, w: R.w, h: R.h }; }
-    if (detPose && t - ultPose >= (visao.querPose > 0 ? Math.max(80, custo.pose * 2) : 3000)) {   // corpo: so quando precisa
+    if (detPose && t - ultPose >= (visao.querPose > 0 ? Math.max(50, custo.pose * 1.3) : 5000)) {   // corpo: seguindo, quase todo quadro; parado, de vez em quando
       ultPose = t;
       try {
         const t0 = performance.now();
         const p = detPose.detectForVideo(video, t + 1);
         custo.pose = custo.pose * 0.8 + (performance.now() - t0) * 0.2;
-        const l = p.landmarks && p.landmarks[0];
-        novo.pose = l ? partesDoCorpo(l) : null;
+        novo.poses = (p.landmarks || []).map(partesDoCorpo).filter(Boolean);   // ate 2 pessoas
+        novo.pose = novo.poses[0] || null;
       } catch (e) { }
     }
     visao.cena = novo;
@@ -305,12 +327,32 @@ async function laco() {
 
 // partes do corpo (MediaPipe Pose, 33 pontos) no ponto de vista do robo
 function partesDoCorpo(l) {
-  const P = i => l[i] && l[i].visibility > 0.5 ? { x: espelha(l[i].x), y: l[i].y } : null;
+  const P = i => l[i] && (l[i].visibility ?? 1) > 0.5 && l[i].x > -0.05 && l[i].x < 1.05 && l[i].y > -0.05 && l[i].y < 1.05 ? { x: espelha(l[i].x), y: l[i].y } : null;
   const meio = (a, b) => a && b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : a || b;
-  const ombros = meio(P(11), P(12)), quadril = meio(P(23), P(24));
+  const dist2 = (a, b) => a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+  // anatomia de quem esta em pe: pes abaixo dos joelhos, joelhos abaixo do quadril, quadril abaixo dos ombros, rosto acima.
+  // Quando so aparece um pedaco (so pernas), o modelo as vezes "inventa" o resto dentro da imagem: o que nao fecha, cai fora.
+  const Q = {}; for (let i = 0; i < 33; i++) Q[i] = P(i);
+  const yM = (...ix) => { const v = ix.map(i => Q[i]).filter(Boolean); return v.length ? v.reduce((s, q) => s + q.y, 0) / v.length : null; };
+  const corta = ix => ix.forEach(i => { Q[i] = null; });
+  const CIMA = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22];
+  const yP = yM(27, 28), yJ = yM(25, 26), yQ = yM(23, 24), yO = yM(11, 12), yR = yM(0);
+  if (yJ !== null && yP !== null && yP < yJ) corta([27, 28, 29, 30, 31, 32]);
+  if (yQ !== null && yJ !== null && yQ > yJ - 0.02) corta(CIMA.concat([23, 24]));          // quadril abaixo do joelho: o de cima e invencao
+  else if (yO !== null && yQ !== null && yO > yQ - 0.02) corta(CIMA);                        // ombros abaixo do quadril
+  else if (yR !== null && yO !== null && yR > yO) corta([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]); // rosto abaixo dos ombros
+  const Pv = i => Q[i];
+  const ombros = meio(Pv(11), Pv(12)), quadril = meio(Pv(23), Pv(24));
+  const pts = []; for (let i = 0; i < 33; i++) { const q = Pv(i); if (q) pts.push(q); }
+  if (pts.length < 3) return null;
+  const xs = pts.map(q => q.x), ys = pts.map(q => q.y);
   // "mao direita" da pessoa: no robo aparece a esquerda (ela esta de frente)
-  return { rosto: P(0), maoDireita: P(16), maoEsquerda: P(15), ombros, quadril, pes: meio(P(27), P(28)), corpo: meio(ombros, quadril),
-    bracoLevantado: (P(15) && P(11) && P(15).y < P(11).y - 0.05) || (P(16) && P(12) && P(16).y < P(12).y - 0.05) };
+  return { rosto: Pv(0), maoDireita: Pv(16), maoEsquerda: Pv(15), cotovelos: meio(Pv(13), Pv(14)), ombros, quadril,
+    joelhos: meio(Pv(25), Pv(26)), pes: meio(Pv(27), Pv(28)), corpo: meio(ombros, quadril),
+    bracos: meio(meio(Pv(13), Pv(15)), meio(Pv(14), Pv(16))), pernas: meio(meio(Pv(25), Pv(27)), meio(Pv(26), Pv(28))),
+    larguraOmbros: dist2(Pv(11), Pv(12)), larguraQuadril: dist2(Pv(23), Pv(24)), canela: Math.max(dist2(Pv(25), Pv(27)), dist2(Pv(26), Pv(28))),
+    caixa: { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2, w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) },
+    bracoLevantado: (Pv(15) && Pv(11) && Pv(15).y < Pv(11).y - 0.05) || (Pv(16) && Pv(12) && Pv(16).y < Pv(12).y - 0.05) };
 }
 
 // ------------------------------------------------------------------ quem e quem
@@ -323,14 +365,34 @@ function recorte(f, escala = 1.8) {
   return c;
 }
 async function descritor(f) {
-  const d = await faceapi.detectSingleFace(recorte(f), new faceapi.TinyFaceDetectorOptions({ inputSize: 160, scoreThreshold: 0.4 })).withFaceLandmarks(true).withFaceDescriptor();
+  let d = await faceapi.detectSingleFace(recorte(f), new faceapi.TinyFaceDetectorOptions({ inputSize: 160, scoreThreshold: 0.4 })).withFaceLandmarks(true).withFaceDescriptor();
+  // nao achou no recorte: procura na imagem inteira o rosto mais perto de onde o MediaPipe viu
+  if (!d && video) {
+    const todos = await faceapi.detectAllFaces(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.4 })).withFaceLandmarks(true).withFaceDescriptors();
+    const cx = f.caixa.originX + f.caixa.width / 2;
+    d = todos.sort((a, b) => Math.abs(a.detection.box.x + a.detection.box.width / 2 - cx) - Math.abs(b.detection.box.x + b.detection.box.width / 2 - cx))[0];
+  }
   return d ? Array.from(d.descriptor) : null;
 }
+/** quem e a pessoa na frente agora (reconhece na hora, sem esperar a vez): nome, '' (nao conheco) ou null (nao vejo rosto) */
+export async function quemEAgora() {
+  if (!visao.ligada && !simulada()) { await garanteLigada(); await espera(800); }
+  if (simulada()) { const f = visao.cena.rostos[0]; return f ? f.nome || '' : null; }
+  for (let i = 0; i < 8; i++) {
+    const f = visao.cena.rostos[0];
+    if (f && faceapi) { const d = await descritor(f); if (d) { const q = memoria.quemTemRostoDist(d); if (q.nome) f.nome = q.nome; return q.nome; } }
+    await espera(250);
+  }
+  return visao.cena.rostos.length ? '' : null;
+}
+const ultRostoNovo = {};
 async function reconhece(f) {
   try {
     const d = await descritor(f);
     if (!d) return;
-    const quem = memoria.quemTemRosto(d);
+    const qd = memoria.quemTemRostoDist(d), quem = qd.nome;
+    // reconheceu, mas de um jeito um pouco diferente (luz, angulo, cabelo): guarda mais essa foto (aprende sozinho, devagar)
+    if (quem && qd.dist > 0.33 && qd.dist < 0.42 && Date.now() - (ultRostoNovo[quem] || 0) > 120000) { ultRostoNovo[quem] = Date.now(); memoria.guardaRosto(quem, [d]); log('rosto de', quem, 'reforçado'); }
     const nomeAntes = f.nome;
     for (const r of visao.cena.rostos) if (Math.abs(r.x - f.x) < 0.12) r.nome = quem || '';
     if (quem && quem !== nomeAntes) avisa('visao:reconheceu', quem);
@@ -345,6 +407,7 @@ export async function aprendeRosto(nome) {
     if (f) { const d = await descritor(f); if (d) amostras.push(d); }
     await espera(300);
   }
+  log('gravar rosto de', nome + ':', amostras.length, 'fotos boas');
   if (amostras.length < 2) throw new Error('não consegui ver o rosto direito; fique de frente para mim, perto');
   memoria.guardaRosto(nome, amostras);
   for (const r of visao.cena.rostos) r.nome = nome;
@@ -447,10 +510,13 @@ export function nomeDaCor(r, g, b) {
 export function descreve() {
   const c = visao.cena, partes = [];
   if (Date.now() - c.t > 3000) return 'a câmera não está vendo nada agora';
-  const nomes = c.rostos.map(r => r.nome).filter(Boolean);
-  if (c.rostos.length) partes.push(c.rostos.length === 1 ? (nomes[0] ? 'o rosto de ' + nomes[0] : 'um rosto') : c.rostos.length + ' rostos' + (nomes.length ? ' (' + nomes.join(', ') + ')' : ''));
-  const coisas = [...new Set(c.objetos.filter(o => o.rotulo !== 'person').map(o => o.nome))];
+  // pessoas: rosto + corpo + pose juntos (quem e, e o que aparece dela)
+  const gente = pessoasDaCena(c);
+  const QUE = { corpo: 'inteira', tronco: 'da cintura para cima', 'cabeça': 'só o rosto', 'braços': 'só os braços', pernas: 'só as pernas', 'pés': 'só os pés' };
+  const desc = gente.map(g => (g.nome || 'uma pessoa que eu não conheço') + (QUE[g.parte] && g.parte !== 'corpo' ? ' (' + QUE[g.parte] + ')' : '') + (g.dist ? ' a uns ' + (g.dist >= 150 ? Math.round(g.dist / 100) + ' metros' : Math.round(g.dist / 10) * 10 + ' cm') : '') + (g.pose && g.pose.bracoLevantado ? ', com o braço levantado' : ''));
+  if (desc.length) partes.push(desc.length === 1 ? desc[0] : desc.length + ' pessoas: ' + desc.join('; '));
+  const coisas = [...new Set(c.objetos.filter(o => o.rotulo !== 'person').map(o => o.aprendida ? o.nome + ' (que me ensinaram)' : o.nome))];
   if (coisas.length) partes.push(coisas.join(', '));
   if (!partes.length) return 'não vejo ninguém nem nada que eu conheça';
-  return 'vejo ' + partes.join('; ') + (c.pose && c.pose.bracoLevantado ? '; alguém com o braço levantado' : '');
+  return 'vejo ' + partes.join('; ');
 }

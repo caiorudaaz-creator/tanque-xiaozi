@@ -7,7 +7,7 @@ import { tanque } from './tanque.js';
 import * as tq from './tanque.js';
 import * as acoes from './acoes.js';
 import { voz } from './voz.js';
-import { visao, descreve, foto, fotoNova, aprendeCoisa, oQueEIsso, rotuloDe, aprendeRosto, coisasConhecidas, corDoMeio } from './visao.js';
+import { visao, descreve, foto, fotoNova, aprendeCoisa, oQueEIsso, rotuloDe, aprendeRosto, coisasConhecidas, corDoMeio, quemEAgora, garanteLigada } from './visao.js';
 import { memoria } from './memoria.js';
 import { mapa, vaiAte } from './mapa.js';
 import { segue, alvoDoTexto } from './seguir.js';
@@ -18,6 +18,7 @@ import { cuida, ensina, distancia, tocaMusiquinha, paraMusiquinha } from './baba
 import { procuraPessoa, estima } from './onde.js';
 import { frase } from './jeito.js';
 import { estatua, jokenpo } from './brincadeiras.js';
+import { pessoasDaCena } from './pessoas.js';
 
 const S = (props, req = []) => ({ type: 'object', properties: props, required: req });
 const num = d => ({ type: 'number', description: d }), txt = d => ({ type: 'string', description: d });
@@ -219,6 +220,7 @@ function achouFrase(nome) {
 const PERGUNTA_VER = 'Descreva em português do Brasil, em 2 ou 3 frases curtas, o que aparece nesta foto agora: pessoas (o que estão fazendo), ' +
   'objetos e animais com cor e onde estão (na frente, ao lado, no fundo) e que lugar parece ser. Seja específico, não invente.';
 async function vendoAgora(foco = '') {
+  if (!visao.ligada) { await garanteLigada(); await espera(800); }   // camera desligada nos ajustes: liga para olhar
   const local = descreve();
   const v = voz.visao;
   if (!v || !v.url) return local;
@@ -441,6 +443,27 @@ export function fraseDireta(dito) {
       : q ? voz.diz(sorteia(['Isso é ' + doRobo(q.nome) + '!', 'Eu sei! É ' + doRobo(q.nome) + '!']), { forca: true }) : contaOQueVe('Diga o que é a coisa que está no meio da foto, bem na frente da câmera.'); });
     return true;
   }
+  // "quem é essa?", "quem sou eu?", "você me conhece?": reconhece o rosto na hora (memoria do app) e conta para a IA responder
+  if (/^(?:e )?quem (?:e|eh) (?:esse|essa|este|esta|ele|ela|essa pessoa|esse cara|essa menina|esse menino)(?: aqui| ai)?$|^quem sou eu$|^(?:voce )?(?:me conhece|sabe quem eu sou|lembra de mim)$|^voce sabe quem (?:e|eh) (?:esse|essa|ele|ela)$/.test(st)) {
+    voz.corta();
+    quemEAgora().then(q => {
+      const fatos = q ? memoria.pessoa(q).fatos.slice(-3).join('; ') : '';
+      if (voz.conectado()) voz.conta('(A câmera do app reconheceu o rosto agora: ' + (q === null ? 'não tem nenhum rosto na frente' : q ? 'é ' + q + (fatos ? '. Você sabe sobre ' + q + ': ' + fatos : '') : 'é alguém que você ainda não conhece') + '. Responda numa frase curta' + (q === '' ? ' e pergunte o nome (a pessoa pode dizer "eu sou ...")' : '') + '.)');
+      else voz.diz(q === null ? 'Não estou vendo rosto nenhum.' : q ? 'É ' + q + '!' : 'Não te conheço ainda. Diz: eu sou, e o seu nome.', { forca: true });
+    });
+    return true;
+  }
+  // apresentacao: "eu sou o Pedro", "meu nome é Ana", "essa é a Lívia" (com um rosto na frente): grava o rosto no app
+  const apres = /^(?:eu sou|eu me chamo|me chamo|meu nome e|o meu nome e)(?: o| a)? ([a-zà-ú]+)$/.exec(st)
+    || (visao.cena.rostos.length && /^(?:esse|essa|este|esta)(?: aqui)? (?:e|eh) (?:o |a )?([A-ZÀ-Ú][a-zà-ú]+)$/.exec(String(dito || '').replace(/[.,!?]+/g, '').trim().replace(/^(?:esse|essa|este|esta)/i, x => x.toLowerCase()).replace(/ é /, ' e ')));
+  if (apres && !visao.cena.rostos.length && !NAO_E_NOME.test(simples(apres[1]))) { voz.corta(); voz.diz('Fica de frente pra câmera, ' + apres[1].charAt(0).toUpperCase() + apres[1].slice(1) + ', que eu gravo seu rosto.', { forca: true }); return true; }
+  if (apres && visao.cena.rostos.length && !NAO_E_NOME.test(simples(apres[1]))) {
+    const nome = apres[1].charAt(0).toUpperCase() + apres[1].slice(1);
+    voz.corta();
+    aprendeRosto(nome).then(() => voz.diz(sorteia(['Prazer, ' + nome + '. Agora eu te reconheço.', 'Gravei seu rosto, ' + nome + '. Não esqueço mais.']), { forca: true }),
+      () => voz.diz('Chega mais perto e fica de frente, ' + nome + ', pra eu gravar seu rosto.', { forca: true }));
+    return true;
+  }
   if ((m = ENSINA.exec(st)) && !NAO_E_NOME.test(m[1])) {
     const mt = ENSINA_T.exec(t) || m, nome = mt[1], historia = mt[2] || '';
     voz.corta();
@@ -476,3 +499,23 @@ export function marcaAlvo() {
   log('alvo marcado:', alvo);
   return executa('self.tanque.seguir', { alvo }, null, { fala: 'eu' });
 }
+
+// VIU ALGUEM: a toa e vendo uma pessoa por ~1 s, olha para ela e segue (Ajustes > Jeito dele > Seguir).
+// Nao atrapalha: so sem outra atividade, nao logo depois de mandarem parar, nem falando ou com musica.
+let vendoDesde = 0, ultAuto = 0;
+ouve('visao:cena', c => {
+  const agoraMs = Date.now();
+  if (!cfg.segueQuemVe || acoes.ocupado() || !tanque.online || tanque.e.cal || tanque.e.pego) { vendoDesde = 0; return; }
+  if (agoraMs - (acoes.atividade.parouEm || 0) < 120000 || agoraMs - ultAuto < 30000 || voz.estado === 'falando' || musica.tocando()) return;
+  const g = pessoasDaCena(c);
+  if (!g.length) { vendoDesde = 0; return; }
+  if (!vendoDesde) vendoDesde = agoraMs;
+  if (agoraMs - vendoDesde < 1000) return;
+  ultAuto = agoraMs; vendoDesde = 0;
+  const p = g.find(x => x.nome) || g[0];
+  log('vi', p.nome || 'alguém', '(' + p.parte + '): vou seguir');
+  executa('self.tanque.seguir', { alvo: p.nome || 'eu' });
+});
+// para os testes de visao com imagens de verdade (e depuracao pelo console)
+import { gestos as _gestos, carregaGestos as _cg } from './visao.js';
+window.amiguinhoVisao = { descreve, pessoasDaCena, gestos: _gestos, carregaGestos: _cg, aprendeCoisa, oQueEIsso, aprendeRosto, quemEAgora, fraseDireta, visao, memoria };
