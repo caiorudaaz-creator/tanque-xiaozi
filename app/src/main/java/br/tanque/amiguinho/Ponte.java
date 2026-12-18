@@ -94,6 +94,7 @@ final class Ponte {
                     try { if (voz == null) voz = new Voz(); vozNativa = true; return "ok"; }
                     catch (Throwable t) { vozNativa = false; return ""; }
                 case "vozAceita": { Voz v = voz; if (v != null) { v.aceita = a.optBoolean("sim"); if (!v.aceita) v.cala(); } return "ok"; }
+                case "vozSegura": { Voz v = voz; if (v != null) { v.segura = a.optBoolean("sim"); if (v.segura) { v.aceita = false; v.cala(); } } return "ok"; }
                 case "vozCala": { Voz v = voz; if (v != null) v.cala(); return "ok"; }
                 case "vozEstado": {
                     Voz v = voz;
@@ -223,7 +224,7 @@ final class Ponte {
                 @Override public void onMessage(WebSocket w, String t) {
                     if (w != ws) return;
                     Voz v = voz;
-                    if (v != null && t.contains("\"tts\"") && t.contains("\"start\"")) v.aceita = true;   // fala nova: volta a aceitar audio
+                    if (v != null && !v.segura && t.contains("\"tts\"") && t.contains("\"start\"")) v.aceita = true;   // fala nova: volta a aceitar audio (menos quando o app cortou a resposta)
                     evento("ws:texto", t);
                 }
                 @Override public void onMessage(WebSocket w, ByteString b) {

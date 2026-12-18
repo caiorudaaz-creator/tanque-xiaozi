@@ -75,7 +75,7 @@ export const saida = {
   },
   /** pacote Opus (so quando a voz nao e nativa) */
   pacote(bytes) {
-    if (this.nativa || !this.dec) return;
+    if (this.nativa || !this.dec || this.bloqueada) return;
     if (this.dec.state !== 'configured') this.abreDecodificador();
     this.pendentes++;
     this.dec.decode(new EncodedAudioChunk({ type: 'key', timestamp: this.ts, data: bytes }));
@@ -94,6 +94,13 @@ export const saida = {
     this.fontes.add(f); f.onended = () => this.fontes.delete(f);
   },
   aceita(sim) { if (this.nativa) agora('vozAceita', { sim }); },
+  /** o app cortou a resposta da IA: nada dela toca (nem o comecinho) ate liberar de novo */
+  bloqueada: false,
+  segura(sim) {
+    if (this.bloqueada === sim) return;
+    this.bloqueada = sim;
+    if (this.nativa) agora('vozSegura', { sim }); else if (sim) this.cala();
+  },
   cala() {
     if (this.nativa) { agora('vozCala'); return; }
     for (const f of this.fontes) try { f.onended = null; f.stop(); } catch (e) { }

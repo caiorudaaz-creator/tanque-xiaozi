@@ -61,6 +61,15 @@ wss.on('connection', (w, q) => {
       w.send(JSON.stringify({ type: 'hello', transport: 'websocket', session_id: 'sessao1', audio_params: { format: 'opus', sample_rate: 24000, channels: 1, frame_duration: 60 } }));
       mcp('initialize', { protocolVersion: '2024-11-05', capabilities: { vision: { url: 'http://localhost:1/visao', token: 't' } } });
     }
+    // como o servidor de verdade: um pedido do app (listen detect) vira uma resposta falada curta
+    if (o.type === 'listen' && o.state === 'detect' && xz.respondeDetect !== false) {
+      const q = /"([^"]+)"/.exec(o.text);
+      setTimeout(() => {
+        w.send(JSON.stringify({ type: 'tts', state: 'start', session_id: 'sessao1' }));
+        w.send(JSON.stringify({ type: 'tts', state: 'sentence_start', text: q ? q[1] : 'ok', session_id: 'sessao1' }));
+        setTimeout(() => w.send(JSON.stringify({ type: 'tts', state: 'stop', session_id: 'sessao1' })), 250);
+      }, 60);
+    }
     if (o.type === 'mcp' && xz.respostas.has(o.payload.id)) { xz.respostas.get(o.payload.id)(o.payload); xz.respostas.delete(o.payload.id); }
   });
 });
@@ -613,8 +622,18 @@ await pag.click('#voltaMenu'); await pag.click('[data-aba=config]'); await pag.c
   await A(() => amiguinho.injeta({}, 1e9));
 }
 // sentidos do celular: batida, sacudida, queda, tombo (leituras do acelerometro injetadas)
+// com o giroscopio da placa funcionando, o celular (em cima da cabeca que mexe) nao decide nada disso sozinho
 {
-  await S('/para'); await espera(2000);
+  await S('/para'); await espera(1500);
+  const sm = l => A(l => { const s = amiguinho.sentidos; let t = (s._t || 0); for (const [a, r, n] of l) for (let i = 0; i < n; i++) { t += 16; s.processa(a, r, t); } s._t = t; return { ...s.contagem }; }, l);
+  await sm([[[0, 0, 9.81], [0, 0, 0], 130]]);
+  const c0 = await sm([[[9.81, 0, 0], [0, 0, 0], 200], [[0, 14, 9.81], [0, 0, 0], 2], [[0, 0, 9.81], [0, 0, 0], 130]]);
+  T('com a placa: celular inclinado pela cabeça não vira "caí de lado"', !c0.lado && await A(() => amiguinho.sentidos.virado) === '', c0);
+  T('com a placa: tranco só no celular não vira pancada', !c0.pancada, c0);
+}
+{
+  await S('/sim/config?imu=0'); await espera(1500);
+  await S('/para'); await espera(1000);
   const amostras = (lista) => A(l => { const s = amiguinho.sentidos; let t = (s._t || 0); for (const [a, r, n] of l) for (let i = 0; i < n; i++) { t += 16; s.processa(a, r, t); } s._t = t; return { ...s.contagem }; }, lista);
   const quieto = (n, g = [0, 0, 9.81]) => [[g, [0, 0, 0], n]];
   const falas = ini => xz.recebidos.slice(ini).filter(o => o.type === 'listen' && o.state === 'detect').map(o => o.text).join(' | ');
@@ -622,37 +641,104 @@ await pag.click('#voltaMenu'); await pag.click('[data-aba=config]'); await pag.c
   T('sentidos: aprende o "para cima" parado', await A(() => amiguinho.sentidos.pronto));
   let i0 = xz.recebidos.length;
   let c = await amostras([[[0, 14, 9.81], [0, 0, 0], 2], ...quieto(40)]);
-  await espera(400);
+  await espera(2500);
   T('sentidos: pancada parado → reclama', c.pancada === 1 && /doeu|calma|precisava|bate/i.test(falas(i0)), falas(i0).slice(0, 100));
   await amostras(quieto(60));
   i0 = xz.recebidos.length;
   const sac = []; for (let k = 0; k < 12; k++) sac.push([[k % 2 ? 9 : -9, 0, 9.81], [0, 0, 0], 3], [[0, 0, 9.81], [0, 0, 0], 3]);
   c = await amostras([...sac, ...quieto(40)]);
-  await espera(400);
+  await espera(2500);
   T('sentidos: sacudida → "para de me sacudir"', c.sacudida >= 1 && /sacud|tonto|chocalho|larga/i.test(falas(i0)), falas(i0).slice(0, 100));
   T('sentidos: sacudida não vira pancada', (c.pancada || 0) === 1, c);
   await amostras(quieto(60));
   i0 = xz.recebidos.length;
   c = await amostras([[[0, 0, 0.5], [0, 0, 0], 12], [[0, 25, 30], [0, 0, 0], 2], ...quieto(40)]);
-  await espera(400);
+  await espera(2500);
   T('sentidos: queda → "tô caindo"', c.queda === 1 && /caindo|opa/i.test(falas(i0)), falas(i0).slice(0, 100));
   await amostras(quieto(60));
   i0 = xz.recebidos.length;
   c = await amostras(quieto(200, [9.81, 0, 0]));
-  await espera(400);
+  await espera(2500);
   T('sentidos: caído de lado → pede para desvirar', c.lado === 1 && /lado|tombei/i.test(falas(i0)) && await A(() => amiguinho.sentidos.virado) === 'lado', falas(i0).slice(0, 100));
   i0 = xz.recebidos.length;
   await amostras(quieto(200));
-  await espera(400);
+  await espera(2500);
   T('sentidos: desvirou → agradece', await A(() => amiguinho.sentidos.virado) === '' && /obrigado|valeu/i.test(falas(i0)), falas(i0).slice(0, 100));
   // andando: tranco forte = bateu (e para)
+  await amostras(quieto(320)); await espera(1500);   // parado no chao uns segundos: o "me pegaram" do celular acaba
+  T('sentidos: no chão de novo, o celular sai do "colo"', await A(() => !amiguinho.sentidos.pegoCelular));
   await S('/sim/poe?x=200&y=150&h=0'); await espera(300);
-  await S('/dirige?f=50&g=0'); await espera(500);
+  await S('/anda?vel=50&ms=3000'); await espera(500);   // (o /dirige para sozinho em 0,6 s sem comando novo)
   i0 = xz.recebidos.length;
   c = await amostras([[[0, 22, 9.81], [0, 0, 0], 2], ...quieto(30)]);
-  await espera(500);
+  await espera(2500);
   T('sentidos: batida andando → "bati"', (c.bateuInvisivel || 0) + (c.bateuFrente || 0) === 1 && /bati|parede|freio|isso/i.test(falas(i0)), falas(i0).slice(0, 100));
   await S('/para'); await espera(300);
+  await S('/sim/config?imu=1'); await espera(1000);
+}
+// voz: uma coisa de cada vez, so a voz do XiaoZhi, nao responde a si mesmo, memoria e correcoes
+{
+  for (let i = 0; i < 40 && await A(() => amiguinho.voz.estado) !== 'ouvindo'; i++) await espera(200);
+  await espera(800);
+  // ele esta falando: o que o app quer dizer espera terminar (nao vai por cima)
+  manda({ type: 'tts', state: 'start' }); manda({ type: 'tts', state: 'sentence_start', text: 'Estou contando uma história comprida.' });
+  await espera(200);
+  const a0 = xz.recebidos.length;
+  await A(() => amiguinho.voz.diz('Controle conectado. Bora!', { forca: true }));
+  await espera(1200);
+  const durante = xz.recebidos.slice(a0).filter(o => o.type === 'listen' && o.state === 'detect').length;
+  T('fala do app espera ele terminar de falar', durante === 0, durante);
+  manda({ type: 'tts', state: 'stop' });
+  await espera(1800);
+  const depois = xz.recebidos.slice(a0).filter(o => o.type === 'listen' && o.state === 'detect' && /Controle conectado/.test(o.text)).length;
+  T('...e fala logo depois', depois === 1, depois);
+  // reacao velha nao fica acumulando
+  manda({ type: 'tts', state: 'start' }); manda({ type: 'tts', state: 'sentence_start', text: 'Outra fala comprida agora.' });
+  await espera(200);
+  const a1 = xz.recebidos.length;
+  await A(() => amiguinho.voz.reage('alguém te deu uma pancada.', 'Ei! Isso doeu.', { validade: 1000 }));
+  await espera(1800); manda({ type: 'tts', state: 'stop' }); await espera(1500);
+  const velha = xz.recebidos.slice(a1).filter(o => o.type === 'listen' && o.state === 'detect' && /pancada/.test(o.text)).length;
+  T('reação que perdeu a hora é descartada', velha === 0, velha);
+  // ouviu a propria voz: nao responde a si mesmo
+  await espera(800);
+  const a2 = xz.recebidos.length;
+  manda({ type: 'tts', state: 'start' }); manda({ type: 'tts', state: 'sentence_start', text: 'Hoje eu aprendi a dançar sozinho na sala.' }); await espera(300); manda({ type: 'tts', state: 'stop' });
+  await espera(1200);
+  manda({ type: 'stt', text: 'aprendi a dançar sozinho na sala' }); await espera(500);
+  T('não responde à própria voz (eco)', xz.recebidos.slice(a2).some(o => o.type === 'abort'), xz.recebidos.slice(a2).map(o => o.type).join(','));
+  manda({ type: 'tts', state: 'start' }); manda({ type: 'tts', state: 'stop' }); await espera(1500);
+  // a pessoa responde repetindo um pedaco curto do que ele disse: isso NAO e eco
+  manda({ type: 'tts', state: 'start' }); manda({ type: 'tts', state: 'sentence_start', text: 'Você gosta de sorvete de chocolate?' }); await espera(300); manda({ type: 'tts', state: 'stop' });
+  await espera(1200);
+  const a2b = xz.recebidos.length;
+  manda({ type: 'stt', text: 'Sorvete de chocolate!' }); await espera(500);
+  T('resposta curta da pessoa não é confundida com eco', !xz.recebidos.slice(a2b).some(o => o.type === 'abort'), xz.recebidos.slice(a2b).map(o => o.type).join(','));
+  manda({ type: 'tts', state: 'start' }); manda({ type: 'tts', state: 'stop' }); await espera(1500);
+  await A(() => amiguinho.acoes.para('teste'));
+  // "alucinacao" do reconhecimento no barulho: nao responde
+  const a2c = xz.recebidos.length;
+  manda({ type: 'stt', text: 'Legendas pela comunidade Amara.org' }); await espera(500);
+  T('frase inventada pelo ruído é ignorada', xz.recebidos.slice(a2c).some(o => o.type === 'abort'), xz.recebidos.slice(a2c).map(o => o.type).join(','));
+  manda({ type: 'tts', state: 'start' }); manda({ type: 'tts', state: 'stop' }); await espera(1500);
+  // correcoes de palavras
+  await espera(800);
+  await A(() => { amiguinho.cfg.correcoes = { 'xablau': 'girafa' }; });
+  const a3 = xz.recebidos.length;
+  manda({ type: 'stt', text: 'Você gosta de xablau?' }); await espera(600);
+  const corr = xz.recebidos.slice(a3).filter(o => o.type === 'listen' && o.state === 'detect').map(o => o.text);
+  T('correção: a IA recebe a palavra certa', corr.some(t => /gosta de girafa/.test(t)), corr.join(' | '));
+  await A(() => { amiguinho.cfg.correcoes = {}; });
+  manda({ type: 'tts', state: 'start' }); manda({ type: 'tts', state: 'stop' }); await espera(1200);
+  // memoria persistente: o diario guarda a conversa e o XiaoZhi recebe o resumo ao conectar
+  T('diário guarda a conversa', await A(() => amiguinho.memoria.diario().some(d => /girafa/.test(d.texto))));
+  const a4 = xz.recebidos.length;
+  xz.ws.close(); await espera(5000);
+  for (let i = 0; i < 40 && await A(() => amiguinho.voz.estado) !== 'ouvindo'; i++) await espera(300);
+  await espera(1500);
+  const mem = xz.recebidos.slice(a4).filter(o => o.type === 'listen' && o.state === 'detect' && /MEMÓRIA/.test(o.text)).map(o => o.text);
+  T('ao conectar, conta a memória para o XiaoZhi', mem.length === 1 && /Lívia|girafas|Caio/.test(mem[0]), (mem[0] || '').slice(0, 160));
+  T('nunca usa a voz genérica do celular', await A(() => (window.falasDoTeste || []).length) === 0, await A(() => (window.falasDoTeste || []).join(' | ')));
 }
 T('sem erros de JavaScript na página', erros.length === 0, erros.slice(0, 3).join(' | '));
 console.log(`\n${ok} ok, ${falhas} falha(s)`);
