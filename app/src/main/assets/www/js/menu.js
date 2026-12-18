@@ -323,7 +323,8 @@ function painelOuvido() {
     lista.replaceChildren(...Object.keys(c).map(k => linha(h('span', { textContent: k + ' → ' + c[k] }), bt('Tirar', () => { delete cfg.correcoes[k]; salvaCfg(); mostra(); }))));
   };
   mostra();
-  return [h('small', { textContent: 'O que ele entendeu por último (toque numa frase para corrigir uma palavra dela):' }), ouvidas,
+  return [troca('Porteiro de voz: só manda o som quando alguém fala (ignora TV, motor, ventilador)', 'porteiroVoz'),
+    h('small', { textContent: 'O que ele entendeu por último (toque numa frase para corrigir uma palavra dela):' }), ouvidas,
     errado, certo,
     linha(bt('Adicionar correção', () => {
       const e = errado.value.trim(), c = certo.value.trim(); if (!e || !c) return;

@@ -7,6 +7,10 @@
 //  3) foco em quem esta perto: voz bem mais baixa que a voz mais forte dos ultimos segundos (alguem longe,
 //     conversa no fundo) e abaixada um pouco, para o servidor entender quem fala com o robo.
 // Nunca zera o som: o piso de ganho mantem um pouco do fundo (o reconhecimento entende melhor assim).
+//  4) PORTEIRO DE VOZ (VAD): cada quadro de 16 ms e "fala" quando a faixa da voz (250 Hz-3,8 kHz) passa bem do ruido
+//     aprendido E tem o jeito de voz (energia concentrada em harmonicos, nao espalhada como chiado). Abre com ~150 ms de
+//     fala dentro de 240 ms; fecha depois de 0,7 s sem fala. Fechado, o app manda silencio ao servidor (nao o barulho),
+//     e ao abrir manda junto os ultimos 0,48 s gravados (nao perde a primeira palavra).
 const N = 512, H = 256, NB = N / 2 + 1;
 let LIMIAR_FOCO = 0.2;   // ~7 dB abaixo da voz mais forte recente
 if (typeof globalThis !== 'undefined' && globalThis.LIMIAR_FOCO_TESTE) LIMIAR_FOCO = globalThis.LIMIAR_FOCO_TESTE;
@@ -55,6 +59,34 @@ class Limpador {
     this.b0 = (1 + cs) / 2 / a0; this.b1 = -(1 + cs) / a0; this.b2 = this.b0; this.a1 = -2 * cs / a0; this.a2 = (1 - al) / a0;
     this.x1 = this.x2 = this.y1 = this.y2 = 0;
     this.forca = 2; this.foco = true;
+    this.aberto = false; this.janela = new Uint8Array(15); this.iJan = 0; this.somaJan = 0; this.semVoz = 0;
+    this.quadrosFala = 0; this.quadrosTotal = 0;   // estatistica (testes)
+  }
+  /** decide se o quadro tem voz; pot = potencias por faixa (antes do filtro), x = o quadro no tempo */
+  vad(pot, x) {
+    // 1) energia na faixa da voz (250 Hz .. 3,8 kHz) contra o "chao" do ruido: minimo dos ultimos ~1,5 s
+    let E = 0; for (let k = 8; k <= 121; k++) E += pot[k];
+    this.Es = this.Es ? 0.7 * this.Es + 0.3 * E : E;
+    this.Emin = Math.min(this.Emin || 1e9, this.Es);
+    if (this.quadros % 94 === 0) { this.EminAnt = this.Emin; this.Emin = this.Es; }
+    const chao = Math.min(this.Emin, this.EminAnt || 1e9) + 1e-10;
+    const acima = this.Es / chao;
+    // 2) jeito de voz: periodicidade (pregas vocais, 80-400 Hz) por autocorrelacao normalizada
+    let r0 = 0; for (let i = 0; i < N; i++) r0 += x[i] * x[i];
+    let harm = 0;
+    if (r0 > 1e-9) for (let lag = 40; lag <= 200; lag += 2) {
+      let r = 0, e2 = 0; for (let i = 0; i + lag < N; i++) { r += x[i] * x[i + lag]; e2 += x[i + lag] * x[i + lag]; }
+      const c = r / Math.sqrt(r0 * e2 + 1e-12); if (c > harm) harm = c;
+    }
+    // quanto o ruido de fundo costuma ficar acima do proprio chao (ruido que oscila: ventilador, chiado)
+    this.R = this.R || 2;
+    const fala = this.quadros > 30 && E > 2e-6 && acima > Math.max(3, this.R * 2.2) && harm > 0.45;
+    if (!fala && !this.aberto && acima < 20) this.R = 0.98 * this.R + 0.02 * acima;
+    this.somaJan += (fala ? 1 : 0) - this.janela[this.iJan]; this.janela[this.iJan] = fala ? 1 : 0; this.iJan = (this.iJan + 1) % 15;
+    // abre com 5 quadros de voz em 240 ms; enquanto aberto, qualquer quadro bem acima do ruido segura (consoantes)
+    if (!this.aberto) { if (this.somaJan >= 5) { this.aberto = true; this.semVoz = 0; } }
+    else { this.semVoz = fala || acima > this.R * 3 ? 0 : this.semVoz + 1; if (this.semVoz > 44) this.aberto = false; }
+    this.quadrosTotal++; if (this.aberto) this.quadrosFala++;
   }
   passaAltas(x) {
     const y = this.b0 * x + this.b1 * this.x1 + this.b2 * this.x2 - this.a1 * this.y1 - this.a2 * this.y2;
@@ -76,9 +108,10 @@ class Limpador {
     // a cada ~1,5 s o minimo recomeca (segue ruido que muda devagar, ex.: motor ligou)
     const troca = this.quadros % 94 === 0;
     let energiaVoz = 0, energiaTotal = 0;
+    const pot = this.pot || (this.pot = new Float64Array(NB));
     for (let k = 0; k < NB; k++) {
       const p = re[k] * re[k] + im[k] * im[k];
-      energiaTotal += p;
+      energiaTotal += p; pot[k] = p;
       this.suave[k] = this.quadros < 3 ? p : 0.8 * this.suave[k] + 0.2 * p;
       this.minimo[k] = Math.min(this.minimo[k], this.suave[k]);
       if (troca) { this.minAnt[k] = this.minimo[k]; this.minimo[k] = this.suave[k]; }
@@ -98,6 +131,7 @@ class Limpador {
       if (k > 0 && k < NB - 1) { re[N - k] *= g; im[N - k] *= g; }
       if (k >= 10 && k <= 110) energiaVoz += p * g * g;              // ~300 Hz a 3,4 kHz
     }
+    this.vad(pot, this.ent);
     // foco em quem esta perto: compara com a voz mais forte dos ultimos ~4 s
     let gf = 1;
     if (this.foco) {
@@ -133,8 +167,13 @@ class Mic16k extends (typeof AudioWorkletProcessor !== 'undefined' ? AudioWorkle
     while (this.pos < c.length) {
       const i = Math.floor(this.pos), f = this.pos - i, a = i === 0 ? this.ant : c[i - 1], b = c[i];
       const s = this.passo === 1 ? b : a + (b - a) * f;
-      this.bloco[this.n++] = this.filtro ? this.limpa.amostra(s) : s;
-      if (this.n === 960) { this.port.postMessage(this.bloco, [this.bloco.buffer]); this.bloco = new Float32Array(960); this.n = 0; }
+      const y = this.limpa.amostra(s);   // o porteiro de voz analisa sempre, mesmo com o filtro desligado
+      this.bloco[this.n++] = this.filtro ? y : s;
+      if (this.limpa.aberto) this.abertoNoBloco = true;
+      if (this.n === 960) {
+        this.port.postMessage({ b: this.bloco, v: !!this.abertoNoBloco }, [this.bloco.buffer]);
+        this.bloco = new Float32Array(960); this.n = 0; this.abertoNoBloco = this.limpa.aberto;
+      }
       this.pos += this.passo;
     }
     this.pos -= c.length; this.ant = c[c.length - 1];

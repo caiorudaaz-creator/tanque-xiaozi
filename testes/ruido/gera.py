@@ -33,8 +33,16 @@ for i,f in enumerate(FR):
       "chiado_5dB": rosa(n),
       "duas_pessoas_6dB": None, "duas_pessoas_0dB": None,
       "motor+pessoa": None,
+      "ventilador_5dB": None, "tv_5dB": None,
     }
     for nome,r in ruidos.items():
+        if nome.startswith("ventilador"):
+            w=rng.standard_normal(n); r=ss.lfilter(*ss.butter(2,[150/8000,4000/8000],'band'),w)+0.3*np.cumsum(w)/300
+            r=(r-ss.lfilter(*ss.butter(1,20/8000,'high'),[1.0])[0]*0).astype(np.float32)
+        if nome.startswith("tv"):
+            o=fala(FUNDO[(i+1)%2], voz="pt-br+f3", s=160, p=60); o=np.tile(o, int(np.ceil(n/len(o))))[:n]
+            t=np.arange(n)/16000; mus=sum(np.sin(2*np.pi*f*t)*(0.5+0.5*np.sin(2*np.pi*0.5*t+f)) for f in (220,277,330,440))
+            r=ss.lfilter(*ss.butter(2,[200/8000,5000/8000],'band'),o*2+0.3*mus/rms(mus)*rms(o)).astype(np.float32)
         if nome.startswith("duas") or nome=="motor+pessoa":
             o=fala(FUNDO[i%2], voz="pt-br", s=170, p=75); o=np.tile(o, int(np.ceil(n/len(o))))[:n]
             r=o if nome.startswith("duas") else o*0.5/rms(o)+motor(n)/rms(motor(n))
@@ -46,5 +54,6 @@ for i,f in enumerate(FR):
         base=f"/tmp/ruido/c{i}_{nome}"
         limpo.astype(np.float32).tofile(base+"_limpo.f32"); suja.astype(np.float32).tofile(base+"_suja.f32")
         casos.append(base)
+        json.dump({"ini":56000,"fim":n-8000},open(base+"_trecho.json","w"))
 json.dump(casos,open("/tmp/ruido/casos.json","w"))
 print(len(casos),"casos")

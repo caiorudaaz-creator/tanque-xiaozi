@@ -140,7 +140,7 @@ aoEvento('ws:texto', async t => {
       break;
     case 'llm': if (m.emotion) avisa('voz:emocao', m.emotion); break;
     case 'tts':
-      if (m.state === 'start') aguardando = 0;
+      if (m.state === 'start') { aguardando = 0; if (enviadoEm) { lat.resposta.push(Date.now() - enviadoEm); if (lat.resposta.length > 50) lat.resposta.shift(); enviadoEm = 0; } }
       if (cortando && !dizendo) { if (m.state !== 'stop') saida.aceita(false); else silencioAte = 0; break; }   // a IA ia anunciar o que o app ja esta fazendo
       if (m.state === 'start') { falaTerminou = false; dizendo = false; saida.segura(false); saida.aceita(true); vai('falando'); }
       else if (m.state === 'sentence_start' && m.text) { lembraDito(m.text); avisa('voz:frase', m.text); memoria.anota('eu', m.text); }
@@ -176,7 +176,7 @@ function ouvirDepois() { vai('pausa'); clearTimeout(tOuvir); tOuvir = setTimeout
 // por ~0,3 s seguidos -> corta a fala e ja comeca a ouvir, mandando junto o comecinho gravado (nao perde a 1a palavra).
 let somAlto = 0, alto = 0, ecoK = guardado('ecoK', 1), ultFala = 0;
 mic.aoQuadro = m => {
-  if (voz.estado === 'ouvindo' && m > 0.15) { if (++somAlto >= 4) ultGente = Date.now(); } else somAlto = 0;   // ~0,25 s de voz: tem gente falando, o app nao fala por cima
+  if (voz.estado === 'ouvindo' && (mic.temVoz || m > 0.3)) { if (++somAlto >= 3) ultGente = Date.now(); } else somAlto = 0;   // tem gente falando (porteiro de voz): o app nao fala por cima
   if (voz.estado !== 'falando' || cfg.interromper === false) { alto = 0; ultFala = 0; return; }
   const s = saida.estado().nivel || 0, agoraMs = Date.now();
   if (!ultFala) ultFala = agoraMs;
@@ -185,7 +185,7 @@ mic.aoQuadro = m => {
     ecoK = r < ecoK ? ecoK * 0.8 + r * 0.2 : ecoK * 0.995 + r * 0.005;
   }
   const limiar = Math.max(0.1, s * ecoK * 2.2 + 0.05);
-  alto = m > limiar ? alto + 1 : Math.max(0, alto - 2);
+  alto = m > limiar && (mic.temVoz || cfg.porteiroVoz === false) ? alto + 1 : Math.max(0, alto - 2);   // so voz interrompe (palma e motor nao)
   if (alto >= 6 && agoraMs - ultFala > 800) { alto = 0; interrompe(); }   // ~0,36 s de voz de gente por cima
 };
 let ecoGuardado = ecoK;
@@ -194,7 +194,7 @@ function interrompe() {
   log('interrompeu a fala');
   manda({ type: 'abort' }); saida.cala(); saida.aceita(false);
   dizendo = false; cortando = false; falaTerminou = true; aguardando = 0;
-  fila.length = 0;   // quem interrompeu quer falar: o que o app ia dizer ja perdeu a hora
+  for (let i = fila.length - 1; i >= 0; i--) if (!fila[i].ja) fila.splice(i, 1);   // quem interrompeu quer falar: reacoes e comentarios perdem a hora (o "pronto" de uma acao fica)
   const antes = mic.preRoll();
   ouvir();
   for (const b of antes.slice(-5)) agora('wsAudio', { b64: base64(b) });
@@ -234,7 +234,11 @@ voz.calada = async function (limiteMs = 15000) {
 // - o que perdeu a hora (ex.: reacao a uma sacudida de 5 s atras) e descartado, nao fica acumulando;
 // - nao existe mais a voz do celular (Android): sem conexao com o XiaoZhi, a frase so aparece na tela.
 const fila = [];
-let aguardando = 0, ultGente = 0, calouEm = 0, silencioAte = 0;
+let aguardando = 0, ultGente = 0, calouEm = 0, silencioAte = 0, enviadoEm = 0;
+const lat = { fila: [], resposta: [] };   // ms: esperando na fila; do envio ate o XiaoZhi comecar a falar
+const media = a => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : 0;
+/** quanto o app demora para falar: tempo na fila e tempo ate o XiaoZhi comecar a responder (media das ultimas 50) */
+voz.latencia = () => ({ fila: media(lat.fila), resposta: media(lat.resposta), n: lat.fila.length });
 function lembraDito(texto) { recentes.set(simples(texto), Date.now()); }
 const ocupada = idade => {
   const t = Date.now();
@@ -249,6 +253,7 @@ function despacha() {
   if (it.mostra) { lembraDito(it.mostra); avisa('voz:frase', it.mostra); }
   if (it.libera) { dizendo = true; cortando = false; saida.segura(false); }
   aguardando = t + 6000;   // ate a resposta comecar (tts start) ou 6 s
+  lat.fila.push(t - it.t); if (lat.fila.length > 50) lat.fila.shift(); enviadoEm = t;
   if (!manda({ type: 'listen', state: 'detect', text: it.texto })) aguardando = 0;
 }
 setInterval(despacha, 120);

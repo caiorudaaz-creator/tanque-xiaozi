@@ -221,6 +221,9 @@ export function processa(a, r, t) {
   } else if (s.pegoCelular) s.pegoCelular = false;
 }
 
+/** carinho: a irritacao acumulada passa */
+export function acalma() { irritacao = 0; }
+
 /** esquece o "para cima" (aprende de novo na proxima vez que ficar parado no chao) */
 export function reaprende() { ref = null; s.pronto = false; s.virado = ''; }
 
@@ -241,6 +244,17 @@ sentidos.processa = processa;
 sentidos.reaprende = reaprende;
 // o app pausado (Spotify na frente) nao recebe leituras: ao voltar, recomeca as contas
 ouve('tanque:reiniciou', () => { batidaPendente = null; });
+
+// movimentos no proprio tanque, pelo giroscopio da placa (no chassi): rodado com a mao e empurrado pelo chao.
+// So quando ele esta parado, nao pediu movimento ha 1,5 s e nao esta no colo. Duas leituras seguidas (~0,4 s) para ter certeza.
+let rodaPlaca = 0, empurraPlaca = 0;
+ouve('tanque:estado', e => {
+  if (!placaSabe() || andando() || Date.now() - (tanque.ultMov || 0) < 1500 || e.pego || e.cal) { rodaPlaca = empurraPlaca = 0; return; }
+  rodaPlaca = Math.abs(e.taxa || 0) > 60 ? rodaPlaca + 1 : 0;
+  empurraPlaca = (e.lin || 0) > 0.06 && Math.abs(e.taxa || 0) < 30 ? empurraPlaca + 1 : 0;
+  if (rodaPlaca >= 2) { rodaPlaca = 0; reage('rodado', FALAS.rodado, 'tonto'); }
+  else if (empurraPlaca >= 2) { empurraPlaca = 0; reage('empurrado', FALAS.empurrado, 'surpresa'); }
+});
 
 // a placa 6.5 sente o mesmo pelo acelerometro dela (na hora, mesmo sem o celular): quem sentir primeiro fala; o outro fica quieto
 const DA_PLACA = {

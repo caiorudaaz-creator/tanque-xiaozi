@@ -99,7 +99,13 @@ const esperaAtividade = async (max = 40000) => {
 const dif = (a, b) => ((a - b) % 360 + 540) % 360 - 180;
 
 // ---------------------------------------------------------------- o app
-const nav = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
+// microfone falso: sala quieta (o bipe padrao do Chromium e "voz" para o porteiro de voz e seguraria as falas do app)
+const SILENCIO = '/tmp/silencio_teste.wav';
+{ const n = 16000, b = Buffer.alloc(44 + n * 2); b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(16000, 24); b.writeUInt32LE(32000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round((Math.random() - 0.5) * 20), 44 + i * 2);   // chiado bem baixinho
+  fs.writeFileSync(SILENCIO, b); }
+const nav = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--use-file-for-fake-audio-capture=' + SILENCIO, '--autoplay-policy=no-user-gesture-required'] });
 const ctx = await nav.newContext({ viewport: { width: 900, height: 420 } });
 await ctx.addInitScript(([pSim, pXz]) => {
   if (!localStorage.getItem('ajustes')) localStorage.setItem('ajustes', JSON.stringify({ tanque: 'localhost:' + pSim, ota: 'http://localhost:' + pXz + '/ota/', segueQuemVe: false }));
@@ -769,6 +775,26 @@ await pag.click('#voltaMenu'); await pag.click('[data-aba=config]'); await pag.c
   await espera(1500);
   const mem = xz.recebidos.slice(a4).filter(o => o.type === 'listen' && o.state === 'detect' && /MEMÓRIA/.test(o.text)).map(o => o.text);
   T('ao conectar, conta a memória para o XiaoZhi', mem.length === 1 && /Lívia|girafas|Caio/.test(mem[0]), (mem[0] || '').slice(0, 160));
+  // rosto na tela: toque = cutucão, arrastar = carinho
+  {
+    await espera(1500);
+    // eventos direto no rosto (algum painel do menu pode estar por cima na tela do teste)
+    const toca = pontos => A(async ps => { const el = document.getElementById('olhos'); for (const [tipo, x, y, ms] of ps) { el.dispatchEvent(new PointerEvent(tipo, { clientX: x, clientY: y, bubbles: true, pointerId: 1 })); if (ms) await new Promise(r => setTimeout(r, ms)); } }, pontos);
+    const a5 = xz.recebidos.length;
+    await toca([['pointerdown', 300, 200, 80], ['pointerup', 300, 200, 0]]);
+    await espera(2500);
+    const f5 = xz.recebidos.slice(a5).filter(o => o.type === 'listen' && o.state === 'detect').map(o => o.text).join(' | ');
+    T('tocar no rosto = cutucão (ele reage)', /cutucou/.test(f5), f5.slice(0, 120));
+    const arrasta = [['pointerdown', 200, 200, 50]]; for (let k = 0; k < 16; k++) arrasta.push(['pointermove', k % 2 ? 400 : 200, 210, 120]);
+    await toca(arrasta);
+    const emo = await A(() => amiguinho.rosto ? amiguinho.rosto.emocao : document.body.dataset.emocao);
+    await toca([['pointerup', 200, 210, 0]]);
+    T('arrastar no rosto = carinho (olhos de amor)', emo === 'amor', emo);
+    const pessoaComParenteses = await A(() => amiguinho.memoria.diario().filter(d => d.quem === 'pessoa' && d.texto.startsWith('(')).length);
+    T('falas do app não entram no diário como fala da pessoa', pessoaComParenteses === 0, pessoaComParenteses);
+    const lat = await A(() => amiguinho.voz.latencia());
+    console.log('   latência do app (servidor de mentira):', JSON.stringify(lat));
+  }
   T('nunca usa a voz genérica do celular', await A(() => (window.falasDoTeste || []).length) === 0, await A(() => (window.falasDoTeste || []).join(' | ')));
 }
 T('sem erros de JavaScript na página', erros.length === 0, erros.slice(0, 3).join(' | '));

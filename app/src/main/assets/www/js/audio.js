@@ -7,6 +7,9 @@ export const mic = {
   pronto: false, nivel: 0, envia: null,   // envia(Uint8Array) e ligado pela voz so enquanto ouve
   aoQuadro: null,                         // (pico 0..1) a cada 60 ms, sempre (escuta continua: interromper a fala)
   antes: [],                              // ultimos pedacos Opus (~0,5 s), para nao perder o comeco de quem interrompe
+  vozNoBloco: [],                         // o porteiro de voz achou fala neste bloco? (na ordem dos pacotes do codificador)
+  temVoz: false,                          // ha fala agora (porteiro aberto)
+  silencio: null,                         // pacote Opus de silencio
   /** entrega e esvazia o que foi gravado logo antes (o comeco da frase de quem interrompeu) */
   preRoll() { const a = this.antes; this.antes = []; return a; },
   async inicia() {
@@ -26,14 +29,29 @@ export const mic = {
     const enc = new AudioEncoder({
       output: pedaco => {
         const b = new Uint8Array(pedaco.byteLength); pedaco.copyTo(b);
-        if (this.envia) this.envia(b);
-        else { this.antes.push(b); if (this.antes.length > 8) this.antes.shift(); }
+        // porteiro de voz: com o servidor ouvindo, so manda o som quando tem fala; sem fala, manda silencio
+        // (o servidor percebe o fim da frase e nao tenta entender TV, motor e ventilador)
+        const porta = cfg.porteiroVoz === false || this.vozNoBloco.shift() !== false;
+        if (this.envia && porta) {
+          if (!this.estavaAberta && this.antes.length) { for (const a of this.antes) this.envia(a); this.antes = []; }   // o comeco da frase
+          this.envia(b); this.estavaAberta = true;
+        } else {
+          if (this.envia && this.silencio) this.envia(this.silencio);
+          this.estavaAberta = false;
+          this.antes.push(b); if (this.antes.length > 8) this.antes.shift();
+        }
+        this.enviados = (this.enviados || 0) + (this.envia && porta ? 1 : 0); this.quadrosOuvindo = (this.quadrosOuvindo || 0) + (this.envia ? 1 : 0);
       },
       error: e => log('codificador:', String(e)),
     });
     enc.configure({ codec: 'opus', sampleRate: 16000, numberOfChannels: 1, bitrate: 32000, opus: { frameDuration: 60000, complexity: 8 } });
+    // um pacote Opus de silencio, para mandar no lugar do barulho quando o porteiro esta fechado
+    const encSil = new AudioEncoder({ output: p => { if (!this.silencio) { const b = new Uint8Array(p.byteLength); p.copyTo(b); this.silencio = b; } }, error: () => { } });
+    encSil.configure({ codec: 'opus', sampleRate: 16000, numberOfChannels: 1, bitrate: 32000, opus: { frameDuration: 60000 } });
+    for (let i = 0; i < 3; i++) { const z = new AudioData({ format: 'f32', sampleRate: 16000, numberOfFrames: 960, numberOfChannels: 1, timestamp: i * 60000, data: new Float32Array(960) }); encSil.encode(z); z.close(); }
+    encSil.flush().then(() => encSil.close()).catch(() => { });
     no.port.onmessage = ev => {
-      const pcm = ev.data;
+      const pcm = ev.data.b; this.temVoz = ev.data.v; this.vozNoBloco.push(ev.data.v);
       let m = 0; for (let i = 0; i < pcm.length; i += 8) m = Math.max(m, Math.abs(pcm[i]));
       this.nivel = this.nivel * 0.6 + m * 0.4;
       if (this.aoQuadro) try { this.aoQuadro(m); } catch (e) { }

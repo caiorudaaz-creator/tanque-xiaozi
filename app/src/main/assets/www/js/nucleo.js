@@ -68,6 +68,7 @@ const PADRAO = {
   volume: 80,
   filtroRuido: true,        // filtro de ruido do microfone (ronco das esteiras, chiado entre as palavras)
   filtroForca: 1,           // 1 leve, 2 normal, 3 forte (forte demais apaga o fim das palavras e o servidor corta a frase no meio)
+  porteiroVoz: true,        // so manda o som ao servidor quando ha fala (VAD no microfone)
   correcoes: {},            // palavras que o reconhecimento erra: 'como ouviu' -> 'certo' (Menu > Amiguinho > Ouvido)
   jeito: 'temperamental',   // personalidade: 'temperamental' ou 'fofo' (jeito.js)
   reageSentidos: true,      // fala quando bate, sacode, cai, tomba, empurram ou rodam o tanque (sensor do celular)

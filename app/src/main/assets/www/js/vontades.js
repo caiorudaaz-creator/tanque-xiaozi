@@ -13,7 +13,7 @@ import { emocao, olha, rosto } from './rosto.js';
 import { executa } from './comandos.js';
 import { musica } from './musica.js';
 import { aberto as menuAberto } from './menu.js';
-import { sentidos } from './sentidos.js';
+import { sentidos, acalma } from './sentidos.js';
 import { danca } from './tiques.js';
 
 const v = { ultConvite: 0, humor: 0, tedio: 0, ultConversa: Date.now(), ultFalaSozinho: 0, ultPessoa: 0, coisasVistas: new Map(), sonoAvisado: false, rostoPos: 50 };
@@ -133,20 +133,46 @@ ouve('tanque:estado', e => {
   if (quietoAntes === true && !e.quieto) saiuQuieto = agora;
   if (e.quieto && saiuQuieto) {
     const durou = agora - saiuQuieto; saiuQuieto = 0;
-    if (durou < 2500 && agora - ultToque > 1200 && agora - sentidos.ultReacao > 4000 && cfg.reageToque !== false) {
-      toques = agora - ultToque < 45000 ? toques + 1 : 1;   // cutucou varias vezes: vai ficando nervoso
-      ultToque = agora; log('toque!', toques);
-      if (toques >= 3) emocao('bravo', 5000 + Math.min(4, toques - 3) * 2000, { forte: true });
-      else emocao(sorteia(['surpresa', 'curioso', 'piscadinha']), 3500);
-      olha(0, -0.3, 1200);
-      if (agora - ultFalaToque > 8000 || (toques >= 3 && agora - ultFalaToque > 4000)) {
-        ultFalaToque = agora;
-        const f = sorteia(TOQUE.filter(x => x !== v.ultFraseToque)); v.ultFraseToque = f;
-        voz.reage(toques >= 3 ? 'alguém já te cutucou ' + toques + ' vezes seguidas; você está ficando nervoso, peça para parar.' : 'alguém te deu um toquinho/cutucou você.', toques >= 3 ? 'Ei, chega de me cutucar!' : f, { grupo: 'toque' });
-      }
-    }
+    if (durou < 2500 && agora - ultToque > 1200 && agora - sentidos.ultReacao > 4000 && cfg.reageToque !== false) cutucado('no corpo');
   } else if (saiuQuieto && agora - saiuQuieto > 2500) saiuQuieto = 0;   // mexeu muito tempo: empurraram, nao foi toque
   quietoAntes = !!e.quieto;
+});
+
+/** alguem cutucou (no corpo do tanque ou no rosto, na tela): reacao curta; varias seguidas deixam nervoso */
+function cutucado(onde) {
+  const agora = Date.now();
+  toques = agora - ultToque < 45000 ? toques + 1 : 1;
+  ultToque = agora; log('cutucão', onde, toques);
+  v.humor = Math.max(-1, v.humor - (toques >= 4 ? 0.1 : 0));
+  if (toques >= 4) emocao('bravo', 5000 + Math.min(4, toques - 4) * 2000, { forte: true });
+  else if (toques === 3) emocao('desconfiado', 4000) || emocao('bravo', 3000);
+  else emocao(sorteia(['surpresa', 'curioso', 'piscadinha']), 3500);
+  olha(0, -0.3, 1200);
+  // fala no maximo a cada 8 s (cutucao rapido so mexe os olhos), e mais cedo se ja esta nervoso
+  if (agora - ultFalaToque > 8000 || (toques >= 4 && agora - ultFalaToque > 4000)) {
+    ultFalaToque = agora;
+    const f = sorteia(TOQUE.filter(x => x !== v.ultFraseToque)); v.ultFraseToque = f;
+    voz.reage(toques >= 4 ? 'alguém já te cutucou ' + toques + ' vezes seguidas (' + onde + '); você está ficando nervoso, peça para parar.'
+      : 'alguém te deu um toquinho/cutucou você (' + onde + ').', toques >= 4 ? 'Ei, chega de me cutucar!' : f, { grupo: 'toque' });
+  }
+}
+ouve('rosto:cutucao', () => { if (cfg.reageToque !== false) cutucado('no rosto, na tela'); });
+
+// carinho: arrastar o dedo no rosto. Olhos de amor, se acalma (passa a irritacao), e com muito carinho fica com sono
+let carinhoDesde = 0, ultCarinho = 0, ultFalaCarinho = 0;
+ouve('rosto:carinho', () => {
+  const agora = Date.now();
+  if (agora - ultCarinho > 3000) carinhoDesde = agora;
+  ultCarinho = agora;
+  toques = 0; acalma();
+  v.humor = Math.min(1, v.humor + 0.03);
+  const durou = agora - carinhoDesde;
+  emocao(durou > 20000 ? 'sono' : 'amor', durou > 20000 ? 8000 : 4000, { forte: true });
+  if (agora - ultFalaCarinho > 30000 && durou > 1500) {
+    ultFalaCarinho = agora;
+    voz.reage(durou > 20000 ? 'estão te fazendo carinho faz tempo e você ficou com soninho, relaxado.' : 'alguém está te fazendo carinho no rosto; você gosta, mesmo sendo marrento.',
+      durou > 20000 ? 'Hum... assim eu durmo.' : 'Tá, isso é bom. Não conta pra ninguém.', { grupo: 'toque', validade: 5000 });
+  }
 });
 
 // a cada 5 s: tedio, sono

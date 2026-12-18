@@ -1,4 +1,5 @@
 // INICIO: liga tudo e cuida da tela principal (so os olhos, ponto do microfone, botao parar, ativacao).
+import { ligaToques } from './toque.js';
 import { cfg, ouve, avisa, log, VERSAO } from './nucleo.js';
 import { aoEvento } from './ponte.js';
 import { tanque, inicia as iniciaTanque } from './tanque.js';
@@ -74,11 +75,11 @@ const PS3 = {
 ouve('tanque:evento', ev => PS3[ev.tipo] && PS3[ev.tipo](ev));
 // analogico direito do controle: os olhos olham para o lado
 ouve('tanque:estado', e => { if (Math.abs(e.olhar || 0) > 0.25) rosto.olha(e.olhar, 0, 400); });
-$('olhos').onclick = () => { saida.ctx && saida.ctx.resume(); voz.toque(); };
+ligaToques($('olhos'));   // toque = cutucao, arrastar = carinho, segurar = me escuta (toque.js)
 aoEvento('voltar', () => menu.volta());
 
 // sempre ligado: camera e conversa
 ligaCamera();
 voz.liga();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (voz.estado === 'desligado') voz.liga(); } });
-window.amiguinho = { voz, tanque, sentidos, acoes, memoria, cfg, visao, injeta, fotoNova, tique, musiquinha: musiquinhaTocando };   // para testes e depuracao
+window.amiguinho = { voz, tanque, sentidos, acoes, memoria, cfg, visao, rosto: rosto.rosto || rosto, injeta, fotoNova, tique, musiquinha: musiquinhaTocando };   // para testes e depuracao
