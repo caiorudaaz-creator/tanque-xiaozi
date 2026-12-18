@@ -224,8 +224,11 @@ for (const [dito, nome] of [['Amiguinho, gire trezentos e sessenta graus.', 'gir
   const mov = (await S('/estado')).mov;
   T(nome + ': começa na hora (sem esperar a fala)', mov !== 'parado', mov);
   manda({ type: 'tts', state: 'stop' });
-  await esperaParar(30000); await espera(700);
-  const fim = xz.recebidos.slice(ant).filter(o => o.type === 'listen' && o.state === 'detect').map(o => o.text).join(' | ');
+  await esperaParar(30000);
+  // o "pronto" sai pela fila de voz: pode esperar ate ~1,5 s se o microfone (falso, com bipes) parecer gente falando
+  const detects = () => xz.recebidos.slice(ant).filter(o => o.type === 'listen' && o.state === 'detect').map(o => o.text).join(' | ');
+  for (let i = 0; i < 20 && !/Pronto, (girei 360 graus|dancei)/.test(detects()); i++) await espera(200);
+  const fim = detects();
   T(nome + ': fala o "pronto" no fim', /Pronto, (girei 360 graus|dancei)/.test(fim), fim.slice(0, 100));
   if (nome === 'giro 360') { const v = dif((await S('/sim/estado')).h, hA); T('giro 360: volta completa', Math.abs(v) < 8, v.toFixed(1) + '°'); }
   manda({ type: 'tts', state: 'start' }); manda({ type: 'tts', state: 'stop' }); await espera(500);
