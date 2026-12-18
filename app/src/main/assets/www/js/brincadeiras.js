@@ -38,12 +38,12 @@ async function quemMexeu(ps, ms) {
   const forte = ps.map(() => 0), max = ps.map(() => 0), pose0 = visao.cena.pose;
   const ate = Date.now() + ms;
   while (Date.now() < ate) {
-    await espera(140);
+    await espera(75);
     const m = mexeu(ps);
-    m.forEach((v, i) => { forte[i] = v > 0.05 ? forte[i] + 1 : 0; max[i] = Math.max(max[i], forte[i] >= 2 ? v : 0); });
+    m.forEach((v, i) => { forte[i] = v > 0.035 ? forte[i] + 1 : 0; max[i] = Math.max(max[i], forte[i] >= 2 ? v : 0); });
   }
   const parte = ps.length === 1 ? parteQueMexeu(pose0, visao.cena.pose) : '';
-  return ps.map((p, i) => ({ p, mexeu: max[i] > 0, quanto: max[i], parte }));
+  return ps.map((p, i) => ({ p, mexeu: max[i] > 0 || (ps.length === 1 && !!parte), quanto: max[i], parte }));
 }
 
 export async function estatua(ficha, rodadas = 5) {
