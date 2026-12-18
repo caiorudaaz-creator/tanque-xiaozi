@@ -14,6 +14,8 @@ import android.view.WindowManager;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.ConsoleMessage;
+import android.util.Log;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -70,6 +72,13 @@ public class MainActivity extends Activity {
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onConsoleMessage(ConsoleMessage m) {
+                String msg = m.message();
+                if (msg != null && msg.startsWith("AMIGUINHO_DIAG ")) Log.i("AmiguinhoDiag", msg.substring(15));
+                else if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) Log.e("AmiguinhoWeb", m.sourceId() + ":" + m.lineNumber() + " " + msg);
+                return true;
+            }
+
             @Override
             public void onPermissionRequest(PermissionRequest req) {
                 ui.post(() -> {
