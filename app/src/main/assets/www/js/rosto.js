@@ -61,6 +61,21 @@ export function inicia(canvas) {
   };
   addEventListener('resize', ajusta); ajusta();
   ouve('voz:emocao', e => emocao(e, 5000));
+  // Beta: acompanhar rostos ou pessoas detectadas sem interromper olhares comandados.
+  let ultimoOlharVisual = 0;
+  ouve('visao:cena', cena => {
+    const agora = Date.now();
+    if (rosto.dormindo || agora < est.olharAte || agora - ultimoOlharVisual < 160) return;
+    const pessoas = (cena.objetos || []).filter(o => o.rotulo === 'person' && o.score >= 0.5);
+    const r = (cena.rostos || [])[0];
+    const corpo = pessoas.sort((a, b) => b.h - a.h)[0];
+    const alvo = r || corpo;
+    if (!alvo || agora - cena.t > 650) return;
+    est.alvoX = limita(-(alvo.x - 0.5) * 2, -0.85, 0.85);
+    est.alvoY = limita((alvo.y - 0.5) * 1.5, -0.65, 0.65);
+    est.olharAte = agora + 550;
+    ultimoOlharVisual = agora;
+  });
   requestAnimationFrame(desenha);
 }
 
