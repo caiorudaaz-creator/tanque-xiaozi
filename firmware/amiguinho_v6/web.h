@@ -126,8 +126,9 @@ void webInicia() {
     responde(mapaJson());
   });
   server.on("/imu", []() {
-    char b[300]; snprintf(b, sizeof(b), "{\"t\":%lu,\"a\":[%.3f,%.3f,%.3f],\"g\":[%.1f,%.1f,%.1f],\"lin\":%.2f,\"pico\":%.2f,\"taxa\":%.1f,\"rumo\":%.1f,\"incl\":%.1f,\"pego\":%d,\"quieto\":%d,\"ok\":%d}",
-      (unsigned long)millis(), imu.a[0], imu.a[1], imu.a[2], imu.g[0], imu.g[1], imu.g[2], corpo.lin, corpo.pico, imu.taxa, imu.rumo, imu.inclinacao, imu.pego ? 1 : 0, imu.quieto ? 1 : 0, imuUsavel() ? 1 : 0);
+    char b[400]; snprintf(b, sizeof(b), "{\"t\":%lu,\"a\":[%.3f,%.3f,%.3f],\"g\":[%.1f,%.1f,%.1f],\"lin\":%.2f,\"pico\":%.2f,\"taxa\":%.1f,\"rumo\":%.1f,\"incl\":%.1f,\"pego\":%d,\"quieto\":%d,\"ok\":%d,\"vib\":%.2f,\"vibRep\":%.2f,\"semEfeito\":%d,\"semEfeitoVezes\":%lu}",
+      (unsigned long)millis(), imu.a[0], imu.a[1], imu.a[2], imu.g[0], imu.g[1], imu.g[2], corpo.lin, corpo.pico, imu.taxa, imu.rumo, imu.inclinacao, imu.pego ? 1 : 0, imu.quieto ? 1 : 0, imuUsavel() ? 1 : 0,
+      imu.vib, imu.vibRep, conf.semEfeito ? 1 : 0, (unsigned long)conf.vezes);
     corpo.pico = 0; responde(b);
   });
   server.on("/corpo", []() {

@@ -57,7 +57,7 @@ struct Mundo {
   bool imu = true, fiosTrocados = false; int montagem = 1;   // 0 normal, 1 de cabeca para baixo, 2 de lado
   float vies[3] = {6.5f, -4.2f, 3.1f};   // zero do giro como de um MPU-6050 comum (pode passar de 5 graus/s)
   float escalaAcel = 0.92f;             // clone que mede a gravidade 8% menor
-  bool invEsq = false, invDir = false, troca = false, levantado = false;
+  bool invEsq = false, invDir = false, troca = false, levantado = false, motorMorto = false;   // motorMorto: sem forca nos motores (bateria/ponte)
   uint32_t batidaAte = 0, toqueAte = 0, sacodeAte = 0, quedaAte = 0, pancadaAte = 0; float gz = 0;
   uint32_t duty[64] = {0};
   int trig = 0, eco = 0; uint32_t ecoSobe = 0, ecoDesce = 0; void (*isr)() = nullptr;
@@ -140,6 +140,8 @@ uint8_t TwoWire::requestFrom(int a, int q) {
     if (millis() < M.sacodeAte) ac[0] += ((millis() / 60) % 2 ? 0.9f : -0.9f);    // alguem sacudindo
     if (millis() < M.pancadaAte) ac[0] += 1.5f;                                     // tapa de lado
     if (millis() < M.quedaAte) { ac[0] = ac[1] = 0; ac[2] = 0.05f; }               // caindo
+    float vel = (fabsf(M.vE) + fabsf(M.vD)) / 2, tremor = vel > 1 ? 0.4f + 0.6f * vel / M.vmax : 0;   // esteiras girando: o corpo treme (mesmo devagar)
+    if (tremor > 0) { ac[2] += ((rand() % 200) - 100) / 100.0f * 0.06f * tremor; gc[0] += ((rand() % 200) - 100) / 100.0f * 3 * tremor; gc[1] += ((rand() % 200) - 100) / 100.0f * 3 * tremor; }
     float as[3], gs[3]; giraMontagem(ac, as); giraMontagem(gc, gs);
     for (int i = 0; i < 3; i++) {
       int16_t ra = (int16_t)std::max(-32768.0f, std::min(32767.0f, (as[i] * M.escalaAcel + (rand() % 100 - 50) / 5000.0f) * 8192));
@@ -161,6 +163,7 @@ void simPasso() {
   float dt = (agora - ult) / 1e6f; if (dt < 0.002f) return; ult = agora; if (dt > 0.05f) dt = 0.05f;
   // fiacao: pinos 25/33 = motor esquerdo, 27/26 = direito (a "fiacao" do mundo pode estar trocada)
   float pE = pctLado(25, 33), pD = pctLado(27, 26);
+  if (M.motorMorto) pE = pD = 0;
   if (M.troca) std::swap(pE, pD);
   if (M.invEsq) pE = -pE; if (M.invDir) pD = -pD;
   bool pivo = pE * pD < 0;
@@ -211,6 +214,7 @@ void rotasSim() {
     if (server.hasArg("invEsq")) M.invEsq = argF("invEsq", 0) > 0;
     if (server.hasArg("invDir")) M.invDir = argF("invDir", 0) > 0;
     if (server.hasArg("troca")) M.troca = argF("troca", 0) > 0;
+    if (server.hasArg("motorMorto")) M.motorMorto = argF("motorMorto", 0) > 0;
     if (server.hasArg("fminE")) M.fminE = argF("fminE", 30);
     if (server.hasArg("fminD")) M.fminD = argF("fminD", 36);
     if (server.hasArg("vmax")) M.vmax = argF("vmax", 55);

@@ -37,6 +37,7 @@ const s = sentidos;
 
 // ------------------------------------------------------------------ o que ele fala
 const FALAS = {
+  motorParado: ['Mandei andar e não saí do lugar. Acho que minhas esteiras estão sem força.', 'Ué, os motores não responderam. Confere minha bateria?', 'Tentei me mexer e nada. Tô preso ou sem bateria.'],
   bateuFrente: ['Ai! Essa parede veio do nada.', 'Bati. Sim, eu vi. Tarde demais.', 'Opa, freio ruim hoje.'],
   bateuInvisivel: ['Bati em alguma coisa que eu nem vi. Que ótimo.', 'Ei! Quem colocou isso aí?', 'Ai! De onde saiu isso?'],
   pancada: ['Ei! Isso doeu, sabia?', 'Ô, calma aí! Sem bater.', 'Precisava disso?', 'Bate não, conversa.'],
@@ -58,7 +59,7 @@ const FOFO = {
   lado: ['Ai, caí de lado! Me desvira, por favor?'], cabeca: ['Tô de cabeça pra baixo! Me ajuda!'], desvirou: ['Ufa, obrigado!'],
 };
 const ultFala = {};
-const esperaPor = { pancada: 6000, sacudida: 8000, rodado: 8000, empurrado: 10000, bateu: 4000, queda: 3000, virado: 15000 };
+const esperaPor = { motor: 20000, pancada: 6000, sacudida: 8000, rodado: 8000, empurrado: 10000, bateu: 4000, queda: 3000, virado: 15000 };
 const ultTipo = {};
 let nSacudidas = 0;
 
@@ -219,10 +220,12 @@ const DA_PLACA = {
   'imu:pancada': () => ['pancada', FALAS.pancada, 'bravo', 'pancada'],
   'imu:sacode': () => ['sacudida', FALAS.sacudida, 'tonto', 'sacudida'],
   'imu:queda': () => ['queda', FALAS.queda, 'assustado', 'queda'],
+  'motor:parado': () => ['motorParado', FALAS.motorParado, 'triste', 'motor'],   // placa 6.6: mandou andar e o giroscopio nao sentiu nada
 };
 ouve('tanque:evento', ev => {
   const f = DA_PLACA[ev.tipo]; if (!f) return;
   const [tipo, falas, emo, grupo] = f(ev);
   if (tipo === 'bateuFrente' || tipo === 'bateuInvisivel') { if (acoes.ocupado()) acoes.para('bati'); }
+  if (tipo === 'motorParado' && acoes.ocupado()) acoes.para('motor sem forca');
   reage(tipo, falas, emo, { grupo });
 });
