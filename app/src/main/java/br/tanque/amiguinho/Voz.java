@@ -21,6 +21,7 @@ final class Voz implements Runnable {
     private final Thread thread = new Thread(this, "voz");
     private volatile boolean vivo = true, limpa = false;
     volatile boolean aceita = true;
+    volatile boolean segura = false;   // o app cortou a resposta da IA: a proxima fala dela nao toca ate o app liberar
     volatile float nivel = 0;
     volatile String erro = null;
     private volatile boolean ocupado = false;

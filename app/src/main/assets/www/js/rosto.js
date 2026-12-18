@@ -34,9 +34,13 @@ const est = { P: EMOCOES.normal.p.slice(), olhar: 0, olharY: 0, vx: 0, vy: 0, al
   piscaIni: -1e9, proxPisca: 0, piscaDupla: 0, proxEspiada: 0, pulso: 0, ultLed: '', ultLedT: 0 };
 let cv, g, W = 0, H = 0, ultQuadro = 0, tAnt = 0;
 
-export function emocao(nome, ms = 4000, { semLed = false } = {}) {
+let presaAte = 0;
+/** forte: a emocao "prende" pelo tempo todo (reacao do corpo: tonto, nervoso, assustado); emocoes comuns e as da IA nao apagam */
+export function emocao(nome, ms = 4000, { semLed = false, forte = false } = {}) {
   nome = DO_XIAOZHI[nome] || nome;
   if (!EMOCOES[nome]) return false;
+  if (forte) presaAte = Date.now() + ms;
+  else if (Date.now() < presaAte) return false;
   rosto.emocao = nome; rosto.ate = ms ? Date.now() + ms : 0;
   if (!semLed) mandaLed(nome, ms);
   return true;
