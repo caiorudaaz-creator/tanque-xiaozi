@@ -4,7 +4,14 @@ import { visao, quadroIdade } from './visao.js';
 let ultimo = 0, amostras = 0, pessoas = 0, rostos = 0, objetos = 0, pose = 0;
 let estado = 'inativo', atividade = '';
 const emite = dados => {
-  try { console.info('AMIGUINHO_DIAG ' + JSON.stringify(dados)); } catch (_) {}
+  try {
+    const json = JSON.stringify(dados);
+    if (window.AmiguinhoDiagUSB && typeof window.AmiguinhoDiagUSB.registrar === 'function') {
+      window.AmiguinhoDiagUSB.registrar(json);
+    } else {
+      console.info('AMIGUINHO_DIAG ' + json);
+    }
+  } catch (e) { console.error('AMIGUINHO_DIAG falhou', e); }
 };
 ouve('visao:cena', cena => {
   amostras++;
