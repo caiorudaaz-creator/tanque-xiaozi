@@ -127,6 +127,7 @@ await foto('2_rosto');
 // 2) calibracao pelo assistente do menu (a esteira esquerda esta invertida no tanque virtual)
 await pag.click('#abreMenu'); await pag.click('[data-aba=config]'); await foto('3_configurar');
 await pag.click('.card b:text-is("Calibrar o tanque")');
+await pag.click('button:text-is("Com perguntas (passo a passo)")');
 await pag.waitForSelector('text=Qual mexeu?');
 for (let volta = 0; volta < 6; volta++) {
   const lado = (await pag.textContent('#conteudo p')).includes('ESQUERDA') ? 'esq' : 'dir';
@@ -152,7 +153,34 @@ await pag.click('button:text-is("Começar")'); await pag.waitForSelector('h2:tex
 await foto('4_calibrado');
 aj = await S('/ajustes');
 T('calibração completa (6 partes)', (aj.calibrado & 63) === 63, aj.calibrado);
-await pag.click('button:text-is("Fechar")'); await pag.click('#voltaMenu');
+await pag.click('button:text-is("Fechar")');
+// 2b) calibrar sozinho pelo giroscópio: tanque com a esteira direita invertida e os lados trocados, ajustes apagados
+{
+  const ajAntes = await S('/ajustes');
+  await S('/ajustes/padrao'); await S('/sim/config?invEsq=0&invDir=1&troca=1'); await S('/sim/poe?x=200&y=150&h=0'); await espera(800);
+  await pag.click('.card b:text-is("Calibrar o tanque")');
+  await pag.click('button:text-is("Começar")');
+  await pag.waitForSelector('.cal-medida:has-text("Pronto!")', { timeout: 120000 }).catch(() => {});
+  const msg = await pag.textContent('.cal-medida');
+  T('calibrar sozinho: termina', /Pronto!/.test(msg), msg.slice(0, 160));
+  T('calibrar sozinho: confere 90°', /deu (8[2-9]|9[0-8])°/.test(msg), (/deu (-?\d+)°/.exec(msg) || [])[1]);
+  await S('/sim/poe?x=200&y=150&h=0'); await espera(800);
+  const a = await S('/sim/estado');
+  await S('/dirige?f=55&g=0'); await espera(900); await S('/para'); await espera(500);
+  const b = await S('/sim/estado');
+  const fr = Math.sin(a.h * Math.PI / 180) * (b.x - a.x) + Math.cos(a.h * Math.PI / 180) * (b.y - a.y);
+  T('calibrar sozinho: anda para frente', fr > 5, fr.toFixed(0) + ' cm');
+  const h0 = (await S('/sim/estado')).h; await S('/gira?graus=90'); await espera(3500);
+  const g = dif((await S('/sim/estado')).h, h0);
+  T('calibrar sozinho: gira 90° para a direita', Math.abs(g - 90) < 8, g.toFixed(1) + '°');
+  const aj2 = await S('/ajustes');
+  T('calibrar sozinho: força mínima medida', aj2.forcaMinEsq > 25 && aj2.forcaMinDir > 25, aj2.forcaMinEsq + ' / ' + aj2.forcaMinDir);
+  // volta o tanque virtual como estava para o resto dos testes
+  await S('/sim/config?invEsq=1&invDir=0&troca=0');
+  for (const k of ['invEsq', 'invDir', 'trocaLados', 'forcaMinEsq', 'forcaMinDir', 'cms25', 'cms50', 'cms75', 'cms100', 'ms360', 'calibrado']) await S('/ajuste?k=' + k + '&v=' + ajAntes[k]);
+}
+await pag.click('button:text-is("Fechar")');
+await pag.click('#voltaMenu');
 T('menu fecha com voltar', !(await pag.isVisible('#menu')));
 
 // 3) faz primeiro, fala depois: a ferramenta so responde quando o giro acabou, com o "pronto"

@@ -58,6 +58,9 @@ A lista de 87 itens que o Caior marcou (fica / sai / depois) é a base da versã
 - "Encontre a planta" / "acha a minha caneca" / "cadê o ursinho": gira devagar (25° por vez pelo giroscópio), olhando a câmera; quando vê duas vezes, centraliza, para e diz "Ó, encontrei a planta! Está bem na minha frente." Sem achar numa volta inteira, avisa. Pessoas pelo nome também.
 - Ensinar com história: "isso é a planta que eu ganhei da vovó" → olha ~5 s enquanto você vira o objeto (vários ângulos), guarda as vistas, uma fotinho e a história; "o que é isso?" responde lembrando a história. Quando reconhece com certeza de um ângulo novo, guarda essa vista também.
 
+## 2.4.1 — calibrar sozinho ✅ 18/12/2026
+- Menu > Configurar > Calibrar o tanque > Começar: sem perguntas, tudo pelo giroscópio da placa (funciona com a placa 6.4 ou 6.5, sem gravar nada). Liga cada esteira um instante e vê para que lado girou (acha esteira invertida); anda um pouco de frente para algo e confere pelo sensor de distância (acha lados trocados); mede a força mínima; gira até achar uma parede e mede a velocidade; mede o giro e confere 90°. A calibração com perguntas continua disponível.
+
 ## 2.4 + placa 6.5 — sensores, controle total, câmera e personalidade ✅ 17/12/2026 (PR 1)
 - Placa 6.5: batida, pancada, sacudida e queda pelo acelerômetro (sem celular também); /imu; gravar pelo Wi-Fi (Minimal SPIFFS); ré reta; cabeça protegida (15–165°, velocidade, recua do batente); PS3 novo mapa trocável (SELECT marca o alvo, L1+SELECT jogos).
 - App: sensor do celular (batida, sacudida, queda, tombo, empurrão, giro), painel de sensores, modo distância, filtro de ruído, tiques novos, dança inventada, humor, esteiras/olhos/cabeça coordenados; da câmera: estátua, jokenpô, busca rápida, seguir a 30 qps com previsão, personalidade temperamental/fofa.

@@ -1,7 +1,7 @@
 // NUCLEO: o que todos os modulos usam. Avisos entre modulos, ajustes do app, registro, guardar no celular.
 import { agora } from './ponte.js';
 
-export const VERSAO = '2.4';
+export const VERSAO = '2.4.1';
 export const espera = ms => new Promise(r => setTimeout(r, ms));
 export const limita = (v, a, b) => Math.min(b, Math.max(a, v));
 export const sorteia = l => l[Math.floor(Math.random() * l.length)];
