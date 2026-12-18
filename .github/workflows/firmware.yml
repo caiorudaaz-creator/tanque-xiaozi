@@ -57,9 +57,9 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && matrix.core == '@2.0.17'
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: placa-6.5-${{ github.run_number }}
+          TAG: placa-6.6-${{ github.run_number }}
         run: |
           gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1 || \
-            gh release create "$TAG" --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Placa 6.5 e ESP32-CAM (firmware ${{ github.run_number }})" \
+            gh release create "$TAG" --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Placa 6.6 e ESP32-CAM (firmware ${{ github.run_number }})" \
               --notes "placa_amiguinho_v6_atualizar_pelo_wifi.bin: atualizar pelo app (Menu > Configurar > Sensores), depois da 1a gravacao pelo cabo com Minimal SPIFFS. esp32cam_receptor_ps3.bin: o ESP32-CAM do controle." || true
           gh release upload "$TAG" pub/*.bin --clobber --repo "${{ github.repository }}"
