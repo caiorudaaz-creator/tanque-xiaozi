@@ -13,28 +13,37 @@ const pesos = Object.assign({}, guardado('tiquesPesos', {}));
 let rodando = false, ultimo = { nome: '', fim: 0 }, proximo = Date.now() + 30000 + Math.random() * 45000;
 
 // pulso curto nas esteiras (giro > 0 = direita) e pausa
-const pulso = async (frente, giro, ms) => { tq.dirige(frente, giro); await espera(ms); tq.dirige(0, 0); };
+const pulso = async (frente, giro, ms) => { if (cedeu()) return; T.dirige(frente, giro); await espera(ms); T.dirige(0, 0); };
+// um pedido de verdade (girar, andar, seguir...) comecou no meio de um tique: o tique para de mexer nas esteiras e na cabeca
+// na hora. Senao o proximo /dirige do tique vira "outro movimento" na placa e o pedido para no meio, calado.
+let emTique = false;
+const cedeu = () => emTique && acoes.ocupado();
+const T = {
+  dirige: (f, g) => cedeu() ? null : tq.dirige(f, g),
+  rosto: p => cedeu() ? null : tq.rosto(p),
+  gira: g => cedeu() ? Promise.resolve('cedeu') : tq.gira(g),
+};
 
 const TIQUES = {
   olhadinhaEsquerda: async () => { olha(-0.9, 0, 900); await pulso(0, -55, 180); await espera(700); },
   olhadinhaDireita: async () => { olha(0.9, 0, 900); await pulso(0, 55, 180); await espera(700); },
   naoNao: async () => { for (const g of [-60, 60, -60, 60]) { olha(g > 0 ? 0.6 : -0.6, 0, 250); await pulso(0, g, 110); await espera(60); } },
-  cabecaSobe: async (r0) => { olha(0, -0.8, 900); tq.rosto(Math.min(100, r0 + 25)); await espera(800); },
-  cabecaDesce: async (r0) => { olha(0, 0.8, 900); tq.rosto(Math.max(0, r0 - 20)); await espera(800); },
-  simSim: async (r0) => { for (let i = 0; i < 2; i++) { tq.rosto(Math.min(100, r0 + 15)); await espera(220); tq.rosto(Math.max(0, r0 - 10)); await espera(220); } },
-  tremidinha: async () => { emocao('surpresa', 900, { semLed: true }); for (let i = 0; i < 6; i++) { tq.dirige(0, i % 2 ? 70 : -70); await espera(70); } tq.dirige(0, 0); },
+  cabecaSobe: async (r0) => { olha(0, -0.8, 900); T.rosto(Math.min(100, r0 + 25)); await espera(800); },
+  cabecaDesce: async (r0) => { olha(0, 0.8, 900); T.rosto(Math.max(0, r0 - 20)); await espera(800); },
+  simSim: async (r0) => { for (let i = 0; i < 2; i++) { T.rosto(Math.min(100, r0 + 15)); await espera(220); T.rosto(Math.max(0, r0 - 10)); await espera(220); } },
+  tremidinha: async () => { emocao('surpresa', 900, { semLed: true }); for (let i = 0; i < 6; i++) { T.dirige(0, i % 2 ? 70 : -70); await espera(70); } T.dirige(0, 0); },
   passinho: async () => { olha(0, 0.3, 600); await pulso(45, 0, 160); await espera(400); await pulso(-45, 0, 160); },
-  espreguica: async (r0) => { emocao('sono', 2200, { semLed: true }); tq.rosto(100); await espera(1400); pisca(true); tq.rosto(r0); await espera(500); },
+  espreguica: async (r0) => { emocao('sono', 2200, { semLed: true }); T.rosto(100); await espera(1400); pisca(true); T.rosto(r0); await espera(500); },
   sustinho: async () => { emocao('surpresa', 1200, { semLed: true }); await pulso(-50, 0, 140); await espera(500); await pulso(50, 0, 140); },
-  espiaDeLado: async (r0) => { const l = sorteia([-1, 1]); olha(l, -0.4, 1500); await pulso(0, l * 55, 260); tq.rosto(Math.min(100, r0 + 15)); await espera(1100); },
+  espiaDeLado: async (r0) => { const l = sorteia([-1, 1]); olha(l, -0.4, 1500); await pulso(0, l * 55, 260); T.rosto(Math.min(100, r0 + 15)); await espera(1100); },
   // 2.4: mais tiques, com mais personalidade
-  bufada: async (r0) => { emocao('cansado', 1800, { semLed: true }); tq.rosto(Math.max(0, r0 - 25)); await espera(700); await pulso(-35, 0, 120); await espera(500); },
+  bufada: async (r0) => { emocao('cansado', 1800, { semLed: true }); T.rosto(Math.max(0, r0 - 25)); await espera(700); await pulso(-35, 0, 120); await espera(500); },
   desconfiado: async (r0) => { emocao('bravo', 1600, { semLed: true }); const l = sorteia([-1, 1]); olha(l * 0.8, 0, 1400); await pulso(0, l * 45, 160); await espera(900); await pulso(0, -l * 45, 160); },
   impaciente: async () => { for (let i = 0; i < 3; i++) { await pulso(40, 0, 90); await espera(140); await pulso(-40, 0, 90); await espera(160); } },
-  cachorroMolhado: async () => { emocao('rindo', 1200, { semLed: true }); for (let i = 0; i < 8; i++) { tq.dirige(0, i % 2 ? 90 : -90); await espera(55); } tq.dirige(0, 0); },
-  cochilo: async (r0) => { emocao('sono', 2500, { semLed: true }); tq.rosto(Math.max(0, r0 - 30)); await espera(1800); emocao('surpresa', 900, { semLed: true }); tq.rosto(Math.min(100, r0 + 10)); await espera(500); },
-  olhaProAlto: async (r0) => { olha(0, -1, 1600); tq.rosto(100); await espera(1300); emocao('curioso', 1200, { semLed: true }); await espera(400); },
-  meiaVoltinha: async () => { const l = sorteia([-1, 1]); olha(l, 0, 1000); await tq.gira(l * 35); await espera(500); },
+  cachorroMolhado: async () => { emocao('rindo', 1200, { semLed: true }); for (let i = 0; i < 8; i++) { T.dirige(0, i % 2 ? 90 : -90); await espera(55); } T.dirige(0, 0); },
+  cochilo: async (r0) => { emocao('sono', 2500, { semLed: true }); T.rosto(Math.max(0, r0 - 30)); await espera(1800); emocao('surpresa', 900, { semLed: true }); T.rosto(Math.min(100, r0 + 10)); await espera(500); },
+  olhaProAlto: async (r0) => { olha(0, -1, 1600); T.rosto(100); await espera(1300); emocao('curioso', 1200, { semLed: true }); await espera(400); },
+  meiaVoltinha: async () => { const l = sorteia([-1, 1]); olha(l, 0, 1000); await T.gira(l * 35); await espera(500); },
 };
 export const nomesTiques = Object.keys(TIQUES);
 
@@ -52,14 +61,15 @@ function escolhe() {
 /** faz um tique (ou o pedido) e volta para onde estava */
 export async function tique(nome = escolhe()) {
   if (rodando) return;
-  rodando = true;
+  rodando = true; emTique = true;
   const rumo0 = tanque.e.rumo || 0, rosto0 = tanque.e.rosto ?? 50, parou0 = acoes.atividade.parouEm;
   log('tique:', nome);
   try { await TIQUES[nome](rosto0); }
   catch (e) { log('tique falhou:', e.message || e); }
   finally {
-    tq.dirige(0, 0);
-    tq.rosto(rosto0);
+    if (cedeu()) log('tique', nome, 'cedeu a vez para', acoes.atividade.nome);
+    T.dirige(0, 0);
+    T.rosto(rosto0);
     olha(0, 0, 300);
     // volta para o rumo de antes (se ninguem mandou parar no meio)
     for (let i = 0; i < 2; i++) {   // espera parar de deslizar e confere de novo
@@ -69,7 +79,7 @@ export async function tique(nome = escolhe()) {
       await tq.gira(-dif);
     }
     ultimo = { nome, fim: Date.now() };
-    rodando = false;
+    rodando = false; emTique = false;
   }
 }
 

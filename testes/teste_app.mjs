@@ -207,6 +207,16 @@ const naResposta = dif((await S('/sim/estado')).h, h0);
 T('IA: só responde depois de girar', Math.abs(naResposta - 90) < 6, naResposta.toFixed(1) + '°');
 T('IA: resposta é o "pronto"', /Pronto, girei 90 graus para a direita/.test(r1.result.content[0].text), r1.result.content[0].text.slice(0, 70));
 manda({ type: 'tts', state: 'start' }); manda({ type: 'tts', state: 'sentence_start', text: 'Pronto, girei 90 graus!' }); await espera(600); manda({ type: 'tts', state: 'stop' }); await espera(800);
+// tique no meio de um pedido: o tique cede a vez (antes o /dirige do fim do tique virava "outro movimento" e o giro parava calado)
+for (const [nomeT, gr] of [['tremidinha', 91], ['cachorroMolhado', 92], ['impaciente', 93]]) {
+  await S('/sim/poe?x=200&y=150&h=0'); await espera(400);
+  const h1 = (await S('/sim/estado')).h;
+  await pag.evaluate(n => { window.amiguinho.tique(n); }, nomeT); await espera(120);
+  const rT = await mcp('tools/call', { name: 'self.tanque.girar', arguments: { graus: gr } });
+  const g = dif((await S('/sim/estado')).h, h1), txT = rT.result.content[0].text;
+  T('tique ' + nomeT + ' no meio: o giro pedido vai até o fim', Math.abs(g - gr) < 12 && /Pronto/.test(txT), g.toFixed(1) + '° ' + txT.slice(0, 40));
+  manda({ type: 'tts', state: 'start' }); manda({ type: 'tts', state: 'stop' }); await espera(1500);
+}
 // frase direta: corta a IA, gira e o proprio app fala o "pronto" no fim
 await S('/sim/poe?x=200&y=150&h=0'); await espera(400);
 h0 = (await S('/sim/estado')).h;
