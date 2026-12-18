@@ -47,14 +47,18 @@ export const memoria = {
   pessoas: () => Object.values(m.pessoas),
   guardaRosto(nome, descritores) { const p = this.pessoa(nome), r = p.rostos.concat(descritores); p.rostos = r.length > 20 ? r.slice(0, 6).concat(r.slice(-14)) : r; salva(); },   // as 6 primeiras ficam (as do cadastro)
   /** quem e e quao parecido (distancia: menor = mais parecido) */
+  /** o mais parecido e a folga para a 2a pessoa mais parecida (pessoas diferentes; 0.5 = ninguem perto) */
   quemTemRostoDist(d) {
-    let melhor = '', menor = 0.5;
-    for (const p of Object.values(m.pessoas)) for (const r of p.rostos) {
-      let s = 0; for (let i = 0; i < 128; i++) { const x = d[i] - r[i]; s += x * x; }
-      const dist = Math.sqrt(s);
-      if (dist < menor) { menor = dist; melhor = p.nome; }
+    const porPessoa = [];
+    for (const p of Object.values(m.pessoas)) {
+      let menor = 9;
+      for (const r of p.rostos) { let s = 0; for (let i = 0; i < 128; i++) { const x = d[i] - r[i]; s += x * x; } menor = Math.min(menor, Math.sqrt(s)); }
+      if (p.rostos.length) porPessoa.push({ nome: p.nome, dist: menor });
     }
-    return { nome: melhor, dist: menor };
+    porPessoa.sort((a, b) => a.dist - b.dist);
+    const a = porPessoa[0], b = porPessoa[1];
+    const segundo = b ? b.dist : 0.5;
+    return a && a.dist < 0.5 ? { nome: a.nome, dist: a.dist, folga: segundo - a.dist } : { nome: '', dist: a ? a.dist : 0.5, folga: 0 };
   },
   quemTemRosto(d) {
     let melhor = '', menor = 0.5;

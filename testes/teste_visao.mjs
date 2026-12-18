@@ -29,22 +29,31 @@ await ctx.addInitScript(() => {
   localStorage.setItem('ajustes', JSON.stringify({ tanque: 'localhost:1', ota: 'http://localhost:1/', segueQuemVe: false, vontades: false }));
   // a camera: um canvas 640x480 que desenha a foto da vez (como a camera do celular, 30 qps)
   const c = document.createElement('canvas'); c.width = 640; c.height = 480;
-  const g = c.getContext('2d'); window.__foto = null;
+  const g = c.getContext('2d'); window.__foto = null; window.__cam = c;
   const desenha = () => {
     g.fillStyle = '#777'; g.fillRect(0, 0, 640, 480);
     const im = window.__foto;
-    if (im && im.complete) { const k = Math.min(640 / im.width, 480 / im.height), w = im.width * k, h = im.height * k; g.drawImage(im, (640 - w) / 2, (480 - h) / 2, w, h); }
+    const cz = window.__cruza;
+    if (cz) {   // duas pessoas (fotos 300x300) andando uma para cada lado; a B passa na frente da A
+      const k = Math.max(0, Math.min(1, (performance.now() - cz.t0) / cz.dur)), xa = 10 + 320 * k, xb = 330 - 320 * k;
+      window.__xs = { a: (xa + 150) / 640, b: (xb + 150) / 640 };
+      g.drawImage(cz.a, xa, 90, 300, 300); g.drawImage(cz.b, xb, 90, 300, 300);
+    } else if (im && im.complete) { const k = Math.min(640 / im.width, 480 / im.height), w = im.width * k, h = im.height * k; g.drawImage(im, (640 - w) / 2, (480 - h) / 2, w, h); }
     g.fillStyle = 'rgba(0,0,0,0.01)'; g.fillRect(Math.random() * 600, 0, 2, 2);   // muda um pixel: quadro novo de verdade
     requestAnimationFrame(desenha);
   };
   desenha();
   // cada pedido ganha um stream novo (a camera do app reabre sozinha se travar e para as trilhas antigas)
   navigator.mediaDevices.getUserMedia = async () => c.captureStream(30);
+  const carrega = src => new Promise(res => { const im = new Image(); im.onload = () => res(im); im.src = src; });
+  // duas pessoas: paradas (dur = 0 ainda nao comecou: t0 no futuro) ou se cruzando em dur ms
+  window.cruza = async (a, b, dur, depoisDe = 0) => { window.__foto = null; window.__cruza = { a: await carrega(a), b: await carrega(b), t0: performance.now() + depoisDe, dur }; };
+  window.semCruza = () => { window.__cruza = null; };
   window.mostra = src => new Promise(res => { if (!src) { window.__foto = null; return res(); } const im = new Image(); im.onload = () => { window.__foto = im; res(); }; im.src = src; });
 });
 const pag = await ctx.newPage();
 const erros = [];
-pag.on('pageerror', e => erros.push(String(e)));
+pag.on('pageerror', e => { erros.push(String(e)); console.log('   ERRO>', String(e)); });
 pag.on('console', m => { if (process.env.VERBOSO) console.log('   app>', m.text()); });
 await pag.goto(`http://localhost:${P}/index.html`);
 const A = (fn, arg) => pag.evaluate(fn, arg);
@@ -114,6 +123,59 @@ quem = await A(() => amiguinhoVisao.quemEAgora());
 T('rosto: reconhece o Pedro de novo', quem === 'Pedro', quem);
 d = await A(() => amiguinhoVisao.descreve());
 T('descreve dizendo quem é', /Pedro/.test(d), d);
+
+// 7b) duas pessoas que se cruzam: o nome fica preso a cada uma (trilha + voto), nunca troca
+await mostra('pessoa_b.jpg', 3000);
+const nB = await A(() => amiguinhoVisao.aprendeRosto('Ana').catch(e => 'erro: ' + e.message));
+T('rosto: grava o rosto da Ana', typeof nB === 'number' && nB >= 2, nB);
+await A(() => window.cruza('/imagens/pessoa_a.jpg', '/imagens/pessoa_b.jpg', 5000, 9e9));   // paradas: Pedro na esquerda da imagem, Ana na direita
+await espera(500);
+// confere a imagem do jeito que o app ve (espelhada ou nao)
+
+const espelhada = await A(async () => (await import('/js/visao.js')).espelha(0.2) > 0.5);
+const certo = (x, xs) => { const a = espelhada ? 1 - xs.a : xs.a, b = espelhada ? 1 - xs.b : xs.b; return Math.abs(a - b) < 0.25 ? null : Math.abs(x - a) < Math.abs(x - b) ? 'Pedro' : 'Ana'; };
+let fotos = [];
+for (let i = 0; i < 60; i++) {   // ate 6 s para confirmar os dois nomes
+  fotos = await A(() => ({ xs: window.__xs, r: amiguinhoVisao.visao.cena.rostos.map(f => ({ x: f.x, nome: f.nome, id: f.id })) }));
+  if (fotos.r.filter(f => f.nome).length >= 2) break;
+  await espera(100);
+}
+T('duas pessoas paradas: confirma os dois nomes', fotos.r.filter(f => f.nome && f.nome === certo(f.x, fotos.xs)).length === 2, fotos.r);
+// agora andam e se cruzam em 5 s; anota todo quadro com nome
+const reg = await A(async () => {
+  window.__cruza.t0 = performance.now();
+  const out = []; const fim = performance.now() + 5500;
+  while (performance.now() < fim) { out.push({ xs: { ...window.__xs }, r: amiguinhoVisao.visao.cena.rostos.map(f => ({ x: f.x, nome: f.nome, id: f.id })) }); await new Promise(r => setTimeout(r, 50)); }
+  return out;
+});
+let errados = 0, comNome = 0;
+for (const q of reg) for (const f of q.r) if (f.nome) { const c = certo(f.x, q.xs); if (c) { comNome++; if (c !== f.nome) errados++; } }
+T('duas pessoas se cruzando: nenhum nome trocado', errados === 0, { errados, quadrosComNome: comNome });
+fotos = { r: [] };
+for (let i = 0; i < 60; i++) {   // depois do cruzamento: os dois de novo com nome, cada um do seu lado novo
+  fotos = await A(() => ({ xs: window.__xs, r: amiguinhoVisao.visao.cena.rostos.map(f => ({ x: +f.x.toFixed(2), nome: f.nome })) }));
+  if (fotos.r.filter(f => f.nome).length >= 2) break;
+  await espera(100);
+}
+T('depois de se cruzarem: cada nome do lado certo', fotos.r.filter(f => f.nome).length === 2 && fotos.r.every(f => !f.nome || f.nome === certo(f.x, fotos.xs)), fotos.r);
+await A(() => window.semCruza());
+
+// 7c) peso na conversa: mede o atraso da linha do JavaScript (onde passam os pacotes de audio) com a visao a toda
+const atraso = () => A(async () => {
+  let pior = 0, soma = 0, n = 0, ult = performance.now();
+  const fim = ult + 4000;
+  await new Promise(res => { const tm = setInterval(() => { const t = performance.now(), d = t - ult - 20; ult = t; if (d > pior) pior = d; soma += Math.max(0, d); n++; if (t > fim) { clearInterval(tm); res(); } }, 20); });
+  return { pior: Math.round(pior), medio: Math.round(soma / n), fps: amiguinhoVisao.visao.fps };
+});
+await mostra('pose.jpg', 1500);
+const semVoz = await atraso();
+await A(async () => (await import('/js/nucleo.js')).avisa('voz:estado', 'ouvindo'));
+await espera(1500);
+const comVoz = await atraso();
+await A(async () => (await import('/js/nucleo.js')).avisa('voz:estado', 'desligado'));
+console.log('   (atraso da linha do JS a cada 20 ms, seguindo: sem conversa pior ' + semVoz.pior + ' ms / médio ' + semVoz.medio + ' ms a ' + semVoz.fps + ' qps; ouvindo pior ' + comVoz.pior + ' ms / médio ' + comVoz.medio + ' ms a ' + comVoz.fps + ' qps)');
+T('conversando: a visão fica mais leve (menos quadros/s)', comVoz.fps < semVoz.fps || comVoz.fps <= 15, { semVoz, comVoz });
+T('conversando: o atraso médio cai', comVoz.medio <= semVoz.medio, { semVoz, comVoz });
 
 // 8) quantos quadros por segundo ele analisa (no PC de teste, CPU e sem GPU: no celular e mais rapido)
 const fps = await A(() => [amiguinhoVisao.visao.fps, Math.round(amiguinhoVisao.visao.custo.coisas), Math.round(amiguinhoVisao.visao.custo.pose)]);

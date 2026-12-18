@@ -3,12 +3,12 @@
 // Coordenadas sempre do ponto de vista do robo: x 0 = esquerda dele, 1 = direita; y 0 = em cima.
 import { R } from './rastreio.js';
 import { FaceDetector, ObjectDetector, PoseLandmarker, ImageEmbedder, GestureRecognizer, FilesetResolver } from '../mp/vision_bundle.mjs';
-import { cfg, log, avisa, espera, simples } from './nucleo.js';
+import { cfg, log, avisa, ouve, espera, simples } from './nucleo.js';
 import { memoria } from './memoria.js';
 import { pessoasDaCena } from './pessoas.js';
 
 export const visao = { ligada: false, cena: { t: 0, rostos: [], objetos: [], pose: null, alvo: null }, querPose: 0, querCoisa: 0, procurando: '' };
-let video, detRosto, detCoisas, detPose, faceapi = null, quadro = 0, ultReconhece = 0, simuladaAte = 0;
+let video, detRosto, detCoisas, detPose, faceapi = null, quadro = 0, simuladaAte = 0;
 
 /** cena vinda de fora (testes no tanque virtual): a camera de verdade fica em segundo plano por ms */
 export function injeta(cena, ms = 500) {
@@ -257,6 +257,11 @@ async function carregaReconhecimento() {
 let ultCoisas = 0, ultPose = 0, ultAprendT = 0, ultAnalise = 0, janela = [];
 const custo = { coisas: 40, pose: 40 };
 visao.fps = 0; visao.custo = custo;
+// conversando (o microfone mandando audio ou a fala tocando): a visao divide a mesma linha do JavaScript com o audio,
+// entao fica mais leve para nao atrasar os pacotes: no maximo 15 quadros/s, corpo a 10/s, coisas 1x/s, rosto 1x/s
+let conversando = false;
+ouve('voz:estado', e => { conversando = e === 'ouvindo' || e === 'falando'; });
+visao.conversando = () => conversando;
 function proximoQuadro() {
   if (!TEM_RVFC || !video) return espera(33);
   return new Promise(res => { const tm = setTimeout(res, 120); video.requestVideoFrameCallback(() => { clearTimeout(tm); res(); }); });
@@ -271,7 +276,8 @@ async function laco() {
   while (visao.ligada) {
     await proximoQuadro();   // a camera manda ate 30 quadros/s
     // a toa: olha no ritmo dos ajustes (padrao 10 qps); seguindo/procurando/brincando: todo quadro que o celular aguentar
-    if (!precisa() && performance.now() - ultAnalise < 1000 / Math.max(2, cfg.camQps || 10) - 8) continue;
+    const qps = precisa() ? (conversando ? 15 : 30) : Math.min(conversando ? 15 : 30, Math.max(2, cfg.camQps || 10));
+    if (performance.now() - ultAnalise < 1000 / qps - 8) continue;
     ultAnalise = performance.now();
     if (Date.now() < simuladaAte) { await espera(30); continue; }
     if (video.readyState < 2 || video.currentTime === ultimo) continue;
@@ -284,11 +290,10 @@ async function laco() {
         const b = d.boundingBox, x = espelha((b.originX + b.width / 2) / W);
         return { x, y: (b.originY + b.height / 2) / H, w: b.width / W, h: b.height / H, caixa: b, nome: '' };
       }).sort((a, b) => b.w - a.w);
-      // quem e: mantem o nome do rosto que estava quase no mesmo lugar
-      for (const f of novo.rostos) { const ant = c.rostos.find(o => Math.abs(o.x - f.x) < 0.1 && Math.abs(o.y - f.y) < 0.1); if (ant) f.nome = ant.nome; }
+      ligaTrilhas(novo.rostos, novo.t);   // cada rosto ganha a trilha (e o nome confirmado) de quem ele era no quadro anterior
     } catch (e) { }
     // coisas (pesado): seguindo ou procurando, o mais rapido que o celular aguenta sem atrasar os quadros; senao 1x/s
-    if (t - ultCoisas >= (visao.querCoisa > 0 ? Math.max(60, custo.coisas * 1.6) : 3000)) {
+    if (t - ultCoisas >= (visao.querCoisa > 0 ? (conversando ? 1000 : Math.max(60, custo.coisas * 1.6)) : 3000)) {
       ultCoisas = t;
       try {
         const t0 = performance.now();
@@ -309,7 +314,7 @@ async function laco() {
       } catch (e) { }
     }
     if (R.ativo) { R.passo(video); if (R.ok) novo.alvo = { x: espelha(R.x), y: R.y, w: R.w, h: R.h }; }
-    if (detPose && t - ultPose >= (visao.querPose > 0 ? Math.max(50, custo.pose * 1.3) : 5000)) {   // corpo: seguindo, quase todo quadro; parado, de vez em quando
+    if (detPose && t - ultPose >= (visao.querPose > 0 ? Math.max(conversando ? 100 : 50, custo.pose * 1.3) : 5000)) {   // corpo: seguindo, quase todo quadro; parado, de vez em quando
       ultPose = t;
       try {
         const t0 = performance.now();
@@ -321,7 +326,7 @@ async function laco() {
     }
     visao.cena = novo;
     avisa('visao:cena', novo);
-    if (faceapi && novo.rostos.length && Date.now() - ultReconhece > (novo.rostos[0].nome ? 10000 : 3000)) { ultReconhece = Date.now(); reconhece(novo.rostos[0]); }
+    if (faceapi && !reconhecendo) { const f = qualReconhecer(novo.rostos); if (f) reconhece(f); }
   }
 }
 
@@ -371,32 +376,103 @@ async function descritor(f) {
     const todos = await faceapi.detectAllFaces(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.4 })).withFaceLandmarks(true).withFaceDescriptors();
     const cx = f.caixa.originX + f.caixa.width / 2;
     d = todos.sort((a, b) => Math.abs(a.detection.box.x + a.detection.box.width / 2 - cx) - Math.abs(b.detection.box.x + b.detection.box.width / 2 - cx))[0];
+    if (d && Math.abs(d.detection.box.x + d.detection.box.width / 2 - cx) > f.caixa.width * 0.6) d = null;   // longe demais: seria o rosto de outra pessoa
   }
   return d ? Array.from(d.descriptor) : null;
 }
-/** quem e a pessoa na frente agora (reconhece na hora, sem esperar a vez): nome, '' (nao conheco) ou null (nao vejo rosto) */
+// ------------------------------------------------------------------ quem e quem: trilhas de rosto e voto
+// Cada rosto da camera ganha uma TRILHA (segue o rosto de quadro em quadro pela posicao prevista). O nome fica preso a trilha,
+// nao ao lugar da imagem. O nome so vale depois de CONFIRMADO: 3 dos ultimos 5 reconhecimentos com a mesma pessoa, perto
+// (dist < 0.45) e com folga para a 2a pessoa mais parecida. Quando duas trilhas se cruzam (ficam ambiguas), o nome fica
+// "em duvida": um reconhecimento contrario ja derruba o nome, e 2 seguidos iguais tiram a duvida.
+const VOTOS = 5, PRECISA = 3, DIST_OK = 0.45, FOLGA_OK = 0.05;
+const trilhas = new Map();   // id -> { id, x, y, w, vx, vy, t, visto, nome, votos: [{ nome, dist }], duvida, ultRec }
+let proxTrilha = 1, reconhecendo = false;
+const ultRostoNovo = {};
+function ligaTrilhas(rostos, agora) {
+  const vivas = [...trilhas.values()].filter(tr => agora - tr.visto < 1500);
+  const pares = [];
+  for (const f of rostos) for (const tr of vivas) {
+    const dt = Math.min(0.5, (agora - tr.t) / 1000), px = tr.x + tr.vx * dt, py = tr.y + tr.vy * dt;
+    const d = Math.hypot(f.x - px, f.y - py), porta = Math.max(0.12, 0.8 * Math.max(f.w, tr.w));
+    if (d < porta && f.w / tr.w < 1.8 && tr.w / f.w < 1.8) pares.push({ f, tr, d });
+  }
+  pares.sort((a, b) => a.d - b.d);
+  const usados = new Set(), feitos = new Set();
+  for (const { f, tr, d } of pares) {
+    if (usados.has(tr.id) || feitos.has(f)) continue;
+    usados.add(tr.id); feitos.add(f);
+    // ambiguo: outro rosto deste quadro tambem cabia nesta trilha quase tao bem (as pessoas se cruzando)
+    if (pares.some(o => o.tr === tr && o.f !== f && o.d < d + 0.06) || pares.some(o => o.f === f && o.tr !== tr && o.d < d + 0.06)) tr.duvida = true;
+    const dt = Math.max(0.03, (agora - tr.t) / 1000);
+    tr.vx = tr.vx * 0.6 + ((f.x - tr.x) / dt) * 0.4; tr.vy = tr.vy * 0.6 + ((f.y - tr.y) / dt) * 0.4;
+    Object.assign(tr, { x: f.x, y: f.y, w: f.w, t: agora, visto: agora });
+    f.id = tr.id; f.nome = tr.nome; f.duvida = tr.duvida;
+  }
+  for (const f of rostos) if (!feitos.has(f)) {
+    const tr = { id: proxTrilha++, x: f.x, y: f.y, w: f.w, vx: 0, vy: 0, t: agora, visto: agora, nome: '', votos: [], duvida: false, ultRec: 0 };
+    trilhas.set(tr.id, tr); f.id = tr.id; f.nome = ''; f.duvida = false;
+  }
+  for (const tr of trilhas.values()) if (agora - tr.visto > 1500) trilhas.delete(tr.id);
+}
+// qual rosto reconhecer agora: quem ainda nao tem nome confirmado (ou esta em duvida) vem primeiro; os ja confirmados
+// sao conferidos de novo a cada 4 s (o nome pode cair se outra pessoa tomou o lugar)
+function qualReconhecer(rostos) {
+  const agora = Date.now();
+  let melhor = null, nota = -1;
+  for (const f of rostos) {
+    const tr = trilhas.get(f.id); if (!tr) continue;
+    const espera_ = Math.max(conversando ? 1000 : 0, tr.duvida || tr.conferir || !tr.nome ? (tr.votos.length < VOTOS ? 250 : 1500) : 4000);
+    if (agora - tr.ultRec < espera_) continue;
+    const n = (tr.duvida ? 3 : !tr.nome ? 2 : 1) + f.w;
+    if (n > nota) { nota = n; melhor = f; }
+  }
+  return melhor;
+}
+function voto(qd) { return qd.nome && qd.dist < DIST_OK && qd.folga >= FOLGA_OK ? qd.nome : ''; }
+function contaVotos(tr) {
+  const c = {}; for (const v of tr.votos) c[v.nome] = (c[v.nome] || 0) + 1;
+  return c;
+}
+/** junta um reconhecimento a trilha e decide o nome; devolve o nome confirmado ('' se nao confirmado ou desconhecido) */
+function votaNaTrilha(tr, qd, d) {
+  const v = voto(qd), antes = tr.nome;
+  tr.votos.push({ nome: v, dist: qd.dist }); if (tr.votos.length > VOTOS) tr.votos.shift();
+  tr.conferir = !!(antes && v !== antes);   // discordou do nome: confere de novo logo, sem esperar 4 s
+  const c = contaVotos(tr);
+  if (tr.duvida) {
+    if (antes && v !== antes) { tr.nome = ''; tr.votos = [{ nome: v, dist: qd.dist }]; tr.duvida = false; }        // era outra pessoa: o nome cai na hora
+    else if (tr.votos.slice(-2).every(x => x.nome === antes)) tr.duvida = false;
+  }
+  const lider = Object.keys(c).sort((a, b) => c[b] - c[a])[0];
+  if (c[lider] >= PRECISA) tr.nome = lider;                  // confirmou (ou trocou: 3 de 5 dizem outra coisa)
+  else if (tr.nome && (c[tr.nome] || 0) + (VOTOS - tr.votos.length) < 2) tr.nome = '';   // quase ninguem mais concorda
+  // reconheceu com certeza mas um pouco diferente (luz, angulo, cabelo): guarda mais essa foto (aprende sozinho, devagar)
+  if (tr.nome && v === tr.nome && !tr.duvida && qd.dist > 0.33 && qd.dist < 0.42 && Date.now() - (ultRostoNovo[tr.nome] || 0) > 120000) { ultRostoNovo[tr.nome] = Date.now(); memoria.guardaRosto(tr.nome, [d]); log('rosto de', tr.nome, 'reforçado'); }
+  for (const r of visao.cena.rostos) if (r.id === tr.id) { r.nome = tr.nome; r.duvida = tr.duvida; }
+  if (tr.nome && tr.nome !== antes) { log('rosto: confirmei', tr.nome, '(' + (c[tr.nome] || 0) + ' de ' + tr.votos.length + ')'); avisa('visao:reconheceu', tr.nome); }
+  return tr.nome;
+}
+async function reconhece(f) {
+  const tr = trilhas.get(f.id); if (!tr) return;
+  reconhecendo = true; tr.ultRec = Date.now();
+  try {
+    const d = await descritor(f);
+    if (d && trilhas.get(f.id) === tr) votaNaTrilha(tr, memoria.quemTemRostoDist(d), d);
+  } catch (e) { } finally { reconhecendo = false; }
+}
+/** quem e a pessoa na frente agora: nome, '' (nao conheco) ou null (nao vejo rosto). Se a trilha ja tem nome confirmado,
+ *  responde na hora; senao reconhece varias vezes seguidas e so da o nome com 3 votos iguais */
 export async function quemEAgora() {
   if (!visao.ligada && !simulada()) { await garanteLigada(); await espera(800); }
   if (simulada()) { const f = visao.cena.rostos[0]; return f ? f.nome || '' : null; }
-  for (let i = 0; i < 8; i++) {
-    const f = visao.cena.rostos[0];
-    if (f && faceapi) { const d = await descritor(f); if (d) { const q = memoria.quemTemRostoDist(d); if (q.nome) f.nome = q.nome; return q.nome; } }
-    await espera(250);
+  for (let i = 0; i < 25; i++) {
+    const f = visao.cena.rostos[0], tr = f && trilhas.get(f.id);
+    if (tr && tr.nome && !tr.duvida) return tr.nome;
+    if (tr && faceapi && !reconhecendo) { await reconhece(f); if (tr.nome && !tr.duvida) return tr.nome; if (tr.votos.length >= VOTOS) return ''; }
+    else await espera(120);
   }
   return visao.cena.rostos.length ? '' : null;
-}
-const ultRostoNovo = {};
-async function reconhece(f) {
-  try {
-    const d = await descritor(f);
-    if (!d) return;
-    const qd = memoria.quemTemRostoDist(d), quem = qd.nome;
-    // reconheceu, mas de um jeito um pouco diferente (luz, angulo, cabelo): guarda mais essa foto (aprende sozinho, devagar)
-    if (quem && qd.dist > 0.33 && qd.dist < 0.42 && Date.now() - (ultRostoNovo[quem] || 0) > 120000) { ultRostoNovo[quem] = Date.now(); memoria.guardaRosto(quem, [d]); log('rosto de', quem, 'reforçado'); }
-    const nomeAntes = f.nome;
-    for (const r of visao.cena.rostos) if (Math.abs(r.x - f.x) < 0.12) r.nome = quem || '';
-    if (quem && quem !== nomeAntes) avisa('visao:reconheceu', quem);
-  } catch (e) { }
 }
 /** grava o rosto de quem esta na frente: junta 5 amostras em uns 4 s */
 export async function aprendeRosto(nome) {
@@ -410,7 +486,8 @@ export async function aprendeRosto(nome) {
   log('gravar rosto de', nome + ':', amostras.length, 'fotos boas');
   if (amostras.length < 2) throw new Error('não consegui ver o rosto direito; fique de frente para mim, perto');
   memoria.guardaRosto(nome, amostras);
-  for (const r of visao.cena.rostos) r.nome = nome;
+  const f = visao.cena.rostos[0], tr = f && trilhas.get(f.id);   // quem acabou de se apresentar ja fica com o nome
+  if (tr) { tr.nome = nome; tr.duvida = false; tr.votos = Array.from({ length: PRECISA }, () => ({ nome, dist: 0 })); f.nome = nome; }
   return amostras.length;
 }
 
