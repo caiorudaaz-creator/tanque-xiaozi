@@ -16,6 +16,7 @@ import './coordena.js';
 import { sentidos, inicia as iniciaSentidos } from './sentidos.js';
 import { tique } from './tiques.js';
 import './web.js';
+import './diagnostico.js';
 import { musiquinhaTocando } from './musiquinhas.js';
 
 const $ = id => document.getElementById(id);
