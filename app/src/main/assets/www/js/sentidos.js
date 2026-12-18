@@ -37,6 +37,7 @@ const s = sentidos;
 
 // ------------------------------------------------------------------ o que ele fala
 const FALAS = {
+  motorParado: ['Mandei andar e não saí do lugar. Acho que minhas esteiras estão sem força.', 'Ué, os motores não responderam. Confere minha bateria?', 'Tentei me mexer e nada. Tô preso ou sem bateria.'],
   bateuFrente: ['Ai! Essa parede veio do nada.', 'Bati. Sim, eu vi. Tarde demais.', 'Opa, freio ruim hoje.'],
   bateuInvisivel: ['Bati em alguma coisa que eu nem vi. Que ótimo.', 'Ei! Quem colocou isso aí?', 'Ai! De onde saiu isso?'],
   pancada: ['Ei! Isso doeu, sabia?', 'Ô, calma aí! Sem bater.', 'Precisava disso?', 'Bate não, conversa.'],
@@ -57,8 +58,18 @@ const FOFO = {
   rodado: ['Uiii, tudo rodando!'], empurrado: ['Ei, pra onde você tá me levando?'], queda: ['Socorro! Tô caindo!'], caiu: ['Ai, que tombo!'],
   lado: ['Ai, caí de lado! Me desvira, por favor?'], cabeca: ['Tô de cabeça pra baixo! Me ajuda!'], desvirou: ['Ufa, obrigado!'],
 };
+// o que aconteceu, para o XiaoZhi reagir com as palavras dele (a frase das listas acima so guia o tom)
+const SITUACAO = {
+  bateuFrente: 'você bateu de frente numa parede andando.', bateuInvisivel: 'você bateu em alguma coisa que não viu, andando.',
+  pancada: 'alguém deu uma pancada em você.', sacudida: 'alguém está te sacudindo.', sacudidaDeNovo: 'alguém te sacudiu DE NOVO, você já está ficando bravo.',
+  rodado: 'alguém está te girando com a mão.', empurrado: 'alguém está te empurrando pelo chão.', queda: 'você está caindo agora!',
+  caiu: 'você acabou de levar um tombo.', lado: 'você tombou e está caído de lado; peça para te desvirarem.',
+  cabeca: 'você está de cabeça para baixo; peça para te desvirarem.', desvirou: 'te desviraram e você voltou a ficar em pé.',
+  motorParado: 'você tentou andar, mas as esteiras não se mexeram (motor sem força ou bateria fraca); avise a pessoa.',
+};
 const ultFala = {};
-const esperaPor = { pancada: 6000, sacudida: 8000, rodado: 8000, empurrado: 10000, bateu: 4000, queda: 3000, virado: 15000 };
+let irritacao = 0, ultIrrita = 0;
+const esperaPor = { motor: 20000, pancada: 6000, sacudida: 8000, rodado: 8000, empurrado: 10000, bateu: 4000, queda: 3000, virado: 15000 };
 const ultTipo = {};
 let nSacudidas = 0;
 
@@ -71,12 +82,19 @@ function reage(tipo, falas, emo, { olharY = 0, grupo = tipo } = {}) {
   if (cfg.reageSentidos === false) return;
   if (agora - (ultTipo[grupo] || 0) < (esperaPor[grupo] || 5000)) return;
   ultTipo[grupo] = agora; s.ultReacao = agora;
-  if (emo) emocao(emo, 3000);
+  // mexeram nele varias vezes seguidas: vai ficando nervoso (olhos bravos por mais tempo e a IA sabe que e de novo)
+  const mexeram = ['pancada', 'empurrado', 'rodado', 'sacudida', 'sacudidaDeNovo'].includes(tipo);   // alguem mexeu nele (bater andando nao conta)
+  if (mexeram) { irritacao = agora - ultIrrita < 60000 ? irritacao + 1 : 1; ultIrrita = agora; }
+  else if (agora - ultIrrita > 60000) irritacao = 0;
+  const DURA = { tonto: 9000, assustado: 7000, bravo: 6000, triste: 6000, surpresa: 4000 };
+  if (['pancada', 'empurrado', 'rodado', 'sacudida', 'sacudidaDeNovo'].includes(tipo) && irritacao >= 3 && emo !== 'tonto') emo = 'bravo';
+  if (emo) emocao(emo, (DURA[emo] || 5000) + Math.min(4, Math.max(0, irritacao - 1)) * 2000, { forte: true });
   if (olharY) olha(0, olharY, 1500);
   if (jeito() === 'fofo' && FOFO[tipo]) falas = FOFO[tipo];
   const f = sorteia(falas.filter(x => x !== ultFala[tipo])) || falas[0];
   ultFala[tipo] = f;
-  voz.diz(f, { forca: true });
+  const vezes = !mexeram ? '' : irritacao >= 3 ? ' Já é a ' + irritacao + 'ª vez seguida que mexem em você: você está ficando nervoso de verdade.' : irritacao === 2 ? ' É a segunda vez seguida.' : '';
+  voz.reage((SITUACAO[tipo] || tipo) + vezes, f, { validade: ['lado', 'cabeca'].includes(tipo) ? 10000 : 4000, grupo: 'sentidos' });
 }
 
 // ------------------------------------------------------------------ contas
@@ -92,6 +110,14 @@ const andando = () => !!tanque.e.mov && tanque.e.mov !== 'parado';
 /** o proprio robo acabou de se mexer (qualquer pedido do app a placa, inclusive os passinhos da danca): tranco dele nao e de ninguem */
 const proprio = t => andando() || Date.now() - (tanque.ultMov || 0) < 1500;
 const placaSabe = () => tanque.online && tanque.e.imu === 1;
+// o celular fica em cima do servo da cabeca: quando a cabeca sobe/desce (pelo app ou pelo controle) e quando o alto-falante
+// vibra, o celular sente "trancos" e "inclinacao" que nao sao do corpo. Quem manda e o giroscopio da placa (no chassi):
+// - com a placa sabendo, batida/pancada/sacudida/queda vem dela (DA_PLACA) e "virado" usa a inclinacao DELA;
+// - o celular so sente rodado/empurrado quando o chassi nao esta parado, e nunca enquanto ele fala.
+const chassiQuieto = () => placaSabe() && tanque.e.quieto === 1;
+const falandoAgora = () => voz.falando() || Date.now() - fimFala < 800;
+let fimFala = 0;
+ouve('voz:calou', () => { fimFala = Date.now(); });
 
 /** uma leitura do sensor: a = aceleracao com gravidade [x,y,z] (m/s2), r = giro [a,b,g] (graus/s), t = ms */
 export function processa(a, r, t) {
@@ -120,18 +146,18 @@ export function processa(a, r, t) {
     s.incl = Math.acos(limita(prod(gLP, ref) / mg, -1, 1)) * 57.2958;
     s.vert = prod(a, ref) - g0;
   }
-  const L = lim(), mexendo = andando(), meu = proprio(t);
+  const L = lim(), mexendo = andando(), meu = proprio(t), placa = placaSabe(), falando = falandoAgora();
 
   // queda livre: quase sem gravidade por um instante
   if (m < 3.5) { if (!quedaDesde) quedaDesde = t; } else quedaDesde = 0;
-  if (quedaDesde && t - quedaDesde > 110 && t - ultQueda > 2000) {
+  if (quedaDesde && t - quedaDesde > 110 && t - ultQueda > 2000 && !placa) {
     ultQueda = t; batidaPendente = null;
     if (acoes.ocupado() || mexendo) acoes.para('caindo');
     reage('queda', FALAS.queda, 'assustado', { grupo: 'queda' });
   }
   // tranco forte: batida (andando) ou pancada (parado). Espera 350 ms para ver se nao e sacudida.
   const recemCaiu = t - ultQueda < 1500;
-  if (s.lin > (mexendo ? L.batidaAndando : L.batida) && !batidaPendente) batidaPendente = { t, pico: s.lin, mexendo };
+  if (s.lin > (mexendo ? L.batidaAndando : L.batida) && !batidaPendente && !placa && (mexendo || !falando)) batidaPendente = { t, pico: s.lin, mexendo };
   if (batidaPendente) batidaPendente.pico = Math.max(batidaPendente.pico, s.lin);
   // sacudida: varios trancos seguidos (subidas acima do limiar) em pouco tempo
   // um tranco conta quando passa do limiar indo para um lado diferente do anterior (vai e volta)
@@ -140,7 +166,7 @@ export function processa(a, r, t) {
     acimaSacode = true;
   } else if (s.lin < L.sacode * 0.6) acimaSacode = false;
   while (trancos.length && t - trancos[0] > 1500) trancos.shift();
-  if (trancos.length >= 4 && !mexendo && !(meu && Date.now() - (tanque.ultMov || 0) < 800)) {
+  if (trancos.length >= 4 && !mexendo && !placa && !falando && !(meu && Date.now() - (tanque.ultMov || 0) < 800)) {
     trancos.length = 0; batidaPendente = null;
     nSacudidas = Date.now() - (ultTipo.sacudida || 0) < 30000 ? nSacudidas + 1 : 1;
     reage('sacudida', nSacudidas > 1 && Date.now() - (ultTipo.sacudida || 0) > (esperaPor.sacudida) ? FALAS.sacudidaDeNovo : FALAS.sacudida, 'tonto');
@@ -157,7 +183,7 @@ export function processa(a, r, t) {
   }
 
   // parado: rodado com a mao (giro grande por um tempo) ou empurrado (tranco medio por um tempo)
-  if (!mexendo && !meu && !tanque.e.pego && !s.pegoCelular && ref) {
+  if (!mexendo && !meu && !falando && !chassiQuieto() && !tanque.e.pego && !s.pegoCelular && ref) {
     if (s.rot > 90) { if (!rodaDesde) rodaDesde = t; } else if (s.rot < 40) rodaDesde = 0;
     if (rodaDesde && t - rodaDesde > 700) { rodaDesde = 0; reage('rodado', FALAS.rodado, 'tonto'); }
     const horiz = Math.sqrt(Math.max(0, s.lin * s.lin - s.vert * s.vert));
@@ -167,15 +193,18 @@ export function processa(a, r, t) {
 
   // caido de lado ou de cabeca para baixo: inclinado demais e parado assim
   if (ref) {
-    const pos = s.incl > 140 ? 'cabeca' : s.incl > 60 ? 'lado' : '';
+    // com a placa: a inclinacao do chassi. So o celular: a cabeca tambem inclina o celular, entao exige mais e a cabeca parada ha 3 s
+    const incl = placa && typeof tanque.e.incl === 'number' ? tanque.e.incl : s.incl;
+    const cabecaMexeu = !placa && Date.now() - (tanque.ultMov || 0) < 3000;
+    const pos = cabecaMexeu ? '' : incl > 140 ? 'cabeca' : incl > (placa ? 60 : 75) ? 'lado' : '';
     if (pos && calmoHa > 1000) { if (!viradoDesde) viradoDesde = t; } else if (!pos) viradoDesde = 0;
     if (pos && viradoDesde && t - viradoDesde > 800 && s.virado !== pos) {
       s.virado = pos;
       if (acoes.ocupado() || mexendo) acoes.para('virou');
       reage(pos, FALAS[pos], 'assustado', { grupo: 'virado' });
-    } else if (!pos && s.virado && s.incl < 20 && calmoHa > 800) {
+    } else if (!pos && s.virado && incl < 20 && calmoHa > 800) {
       s.virado = '';
-      if (cfg.reageSentidos !== false) { emocao('feliz', 2500); voz.diz(sorteia(jeito() === 'fofo' ? FOFO.desvirou : FALAS.desvirou), { forca: true }); }
+      if (cfg.reageSentidos !== false) { emocao('feliz', 2500); voz.reage(SITUACAO.desvirou, sorteia(jeito() === 'fofo' ? FOFO.desvirou : FALAS.desvirou), { validade: 6000, grupo: 'sentidos' }); }
       avisa('sentidos:evento', 'desvirou');
     }
   }
@@ -186,11 +215,14 @@ export function processa(a, r, t) {
     if (fora) { if (!inclDesde) inclDesde = t; } else inclDesde = 0;
     if (!s.pegoCelular && inclDesde && t - inclDesde > 250) {
       s.pegoCelular = true; avisa('tanque:evento', { tipo: 'imu:pego', txt: 'fora do chao (celular)' });
-    } else if (s.pegoCelular && s.incl < 12 && calmoHa > 2000 && t - ultPouso < 5000) {
+    } else if (s.pegoCelular && s.incl < 12 && calmoHa > 2000 && (t - ultPouso < 5000 || calmoHa > 4000)) {
       s.pegoCelular = false; avisa('tanque:evento', { tipo: 'imu:chao', txt: 'de volta no chao (celular)' });
     }
   } else if (s.pegoCelular) s.pegoCelular = false;
 }
+
+/** carinho: a irritacao acumulada passa */
+export function acalma() { irritacao = 0; }
 
 /** esquece o "para cima" (aprende de novo na proxima vez que ficar parado no chao) */
 export function reaprende() { ref = null; s.pronto = false; s.virado = ''; }
@@ -213,16 +245,30 @@ sentidos.reaprende = reaprende;
 // o app pausado (Spotify na frente) nao recebe leituras: ao voltar, recomeca as contas
 ouve('tanque:reiniciou', () => { batidaPendente = null; });
 
+// movimentos no proprio tanque, pelo giroscopio da placa (no chassi): rodado com a mao e empurrado pelo chao.
+// So quando ele esta parado, nao pediu movimento ha 1,5 s e nao esta no colo. Duas leituras seguidas (~0,4 s) para ter certeza.
+let rodaPlaca = 0, empurraPlaca = 0;
+ouve('tanque:estado', e => {
+  if (!placaSabe() || andando() || Date.now() - (tanque.ultMov || 0) < 1500 || e.pego || e.cal) { rodaPlaca = empurraPlaca = 0; return; }
+  rodaPlaca = Math.abs(e.taxa || 0) > 60 ? rodaPlaca + 1 : 0;
+  empurraPlaca = (e.lin || 0) > 0.06 && Math.abs(e.taxa || 0) < 30 ? empurraPlaca + 1 : 0;
+  if (rodaPlaca >= 2) { rodaPlaca = 0; reage('rodado', FALAS.rodado, 'tonto'); }
+  else if (empurraPlaca >= 2) { empurraPlaca = 0; reage('empurrado', FALAS.empurrado, 'surpresa'); }
+});
+
 // a placa 6.5 sente o mesmo pelo acelerometro dela (na hora, mesmo sem o celular): quem sentir primeiro fala; o outro fica quieto
 const DA_PLACA = {
   'imu:batida': ev => /frente/.test(ev.txt) ? ['bateuFrente', FALAS.bateuFrente, 'assustado', 'bateu'] : ['bateuInvisivel', FALAS.bateuInvisivel, 'assustado', 'bateu'],
   'imu:pancada': () => ['pancada', FALAS.pancada, 'bravo', 'pancada'],
   'imu:sacode': () => ['sacudida', FALAS.sacudida, 'tonto', 'sacudida'],
   'imu:queda': () => ['queda', FALAS.queda, 'assustado', 'queda'],
+  'motor:parado': () => ['motorParado', FALAS.motorParado, 'triste', 'motor'],   // placa 6.6: mandou andar e o giroscopio nao sentiu nada
 };
 ouve('tanque:evento', ev => {
   const f = DA_PLACA[ev.tipo]; if (!f) return;
   const [tipo, falas, emo, grupo] = f(ev);
   if (tipo === 'bateuFrente' || tipo === 'bateuInvisivel') { if (acoes.ocupado()) acoes.para('bati'); }
+  else if (tipo === 'motorParado') { if (acoes.ocupado()) acoes.para('motor sem forca'); }   // acontece logo depois de mandar andar: nao filtrar pelo ultMov
+  else if (Date.now() - (tanque.ultMov || 0) < 1000) return;   // tranco da propria cabeca/esteira que o app acabou de mexer
   reage(tipo, falas, emo, { grupo });
 });

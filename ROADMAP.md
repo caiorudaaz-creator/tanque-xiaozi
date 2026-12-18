@@ -65,6 +65,23 @@ A lista de 87 itens que o Caior marcou (fica / sai / depois) é a base da versã
 - Placa 6.5: batida, pancada, sacudida e queda pelo acelerômetro (sem celular também); /imu; gravar pelo Wi-Fi (Minimal SPIFFS); ré reta; cabeça protegida (15–165°, velocidade, recua do batente); PS3 novo mapa trocável (SELECT marca o alvo, L1+SELECT jogos).
 - App: sensor do celular (batida, sacudida, queda, tombo, empurrão, giro), painel de sensores, modo distância, filtro de ruído, tiques novos, dança inventada, humor, esteiras/olhos/cabeça coordenados; da câmera: estátua, jokenpô, busca rápida, seguir a 30 qps com previsão, personalidade temperamental/fofa.
 
+## 2.5 — câmera esperta (só app) ✅ 18/12/2026
+- Pessoa inteira ou pelas partes: pose (modelo full, até 2 pessoas) + detector de corpo + rosto juntos (pessoas.js). Perdeu o corpo, segue a parte que aparece (tronco, braços, pernas, pés) e a cabeça sobe/desce para achar o resto. Pose "inventada" (só pernas na imagem) é descartada pela anatomia.
+- Seguir sem rastreador de cor para pessoas; escolhe sempre a pessoa perto de onde previu (não troca pela outra).
+- Previsão (previsao.js): posição e velocidade de lado, altura e distância; esteiras e cabeça miram onde o alvo vai estar, dentro dos limites. Vale para pessoas e coisas. SELECT marca o alvo.
+- Busca rápida (onde.js): lembra onde viu cada pessoa e coisa; vira direto para lá e varre em leque.
+- Viu alguém à toa: olha e segue sozinho (Jeito dele > Seguir). Câmera sempre ligada (opção) com qps à toa ajustável; seguindo/procurando/brincando usa o máximo.
+- Memória no app: "eu sou o Pedro"/"essa é a Lívia" grava o rosto; "quem sou eu?"/"quem é essa?" reconhece na hora; rostos e coisas ensinadas se reforçam sozinhos.
+- Estátua (vê quem mexeu e qual parte) e jokenpô (gesto da mão). Personalidade Temperamental/Fofinho.
+- Testes: testes/teste_visao.mjs roda os modelos de verdade com fotos (pessoa inteira, só pernas, rosto, gato/cachorro, punho/V, ensinar coisa, reconhecer pessoa).
+
+## Depois (visão) — da pesquisa de 18/12
+- MediaPipe num Web Worker (quadros como ImageBitmap): tira a visão da thread da voz e do microfone.
+- Kalman com associação estilo ByteTrack/OC-SORT no lugar do alfa-beta (previsao.js).
+- ReID por partes quando o rosto some: vetor do ImageEmbedder do tronco/pernas recortados pela pose; memória curta e longa; só reidentificar com nota alta por 5 quadros.
+- Rosto: só guardar/reconhecer rosto ≥ ~80 px, de frente e nítido; folga contra a 2ª pessoa; votar 3 a 5 quadros antes de dizer o nome.
+- Olhar de pet (vontades.js): olhar ~70% do tempo (segura 3-7 s, desvia 1-3 s); cascata olhos → cabeça (150-300 ms) → esteiras (400-800 ms); atenção compartilhada pela pose (pessoa aponta, ele olha); confiança por pessoa na memória.
+
 ## Depois (precisa da placa)
 - Placa: batidinha, sacudida, tontura, queda, de lado, cachorrinho como eventos da placa. Falas guardadas com a voz do XiaoZhi.
 

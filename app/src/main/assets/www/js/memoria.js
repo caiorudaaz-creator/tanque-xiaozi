@@ -28,8 +28,8 @@ if (!m.veioDo1) {
 function salva() {
   guarda('memoria', m);
   avisa('memoria', m);
-  clearTimeout(timerCopia);
-  timerCopia = setTimeout(() => { const onde = agora('memoriaGuarda', { json: JSON.stringify(m) }); if (!onde) log('não consegui gravar a cópia da memória'); }, 3000);
+  if (timerCopia) return;   // ja vai gravar (conversa seguida nao fica adiando a copia)
+  timerCopia = setTimeout(() => { timerCopia = 0; const onde = agora('memoriaGuarda', { json: JSON.stringify(m) }); if (!onde) log('não consegui gravar a cópia da memória'); }, 3000);
 }
 const curto = v => Array.from(v, x => Math.round(x * 1000) / 1000);
 const chave = nome => simples(nome).replace(/^(o|a|os|as) /, '');
@@ -45,7 +45,21 @@ export const memoria = {
     return m.pessoas[k];
   },
   pessoas: () => Object.values(m.pessoas),
-  guardaRosto(nome, descritores) { const p = this.pessoa(nome); p.rostos = p.rostos.concat(descritores).slice(-12); salva(); },
+  guardaRosto(nome, descritores) { const p = this.pessoa(nome), r = p.rostos.concat(descritores); p.rostos = r.length > 20 ? r.slice(0, 6).concat(r.slice(-14)) : r; salva(); },   // as 6 primeiras ficam (as do cadastro)
+  /** quem e e quao parecido (distancia: menor = mais parecido) */
+  /** o mais parecido e a folga para a 2a pessoa mais parecida (pessoas diferentes; 0.5 = ninguem perto) */
+  quemTemRostoDist(d) {
+    const porPessoa = [];
+    for (const p of Object.values(m.pessoas)) {
+      let menor = 9;
+      for (const r of p.rostos) { let s = 0; for (let i = 0; i < 128; i++) { const x = d[i] - r[i]; s += x * x; } menor = Math.min(menor, Math.sqrt(s)); }
+      if (p.rostos.length) porPessoa.push({ nome: p.nome, dist: menor });
+    }
+    porPessoa.sort((a, b) => a.dist - b.dist);
+    const a = porPessoa[0], b = porPessoa[1];
+    const segundo = b ? b.dist : 0.5;
+    return a && a.dist < 0.5 ? { nome: a.nome, dist: a.dist, folga: segundo - a.dist } : { nome: '', dist: a ? a.dist : 0.5, folga: 0 };
+  },
   quemTemRosto(d) {
     let melhor = '', menor = 0.5;
     for (const p of Object.values(m.pessoas)) for (const r of p.rostos) {
@@ -100,6 +114,33 @@ export const memoria = {
 
   // ---------------- fatos soltos ("meu aniversario e em maio")
   lembra(fato) { fato = String(fato).trim(); if (fato && !m.fatos.some(f => simples(f.texto) === simples(fato))) { m.fatos.push({ texto: fato, quando: Date.now() }); if (m.fatos.length > 200) m.fatos.shift(); salva(); } },
+  /** diario da conversa: o que disseram para ele e o que ele respondeu (ultimas 60 falas, fica guardado) */
+  anota(quem, texto) {
+    texto = String(texto || '').trim(); if (!texto || texto.startsWith('(')) return;
+    if (!m.diario) m.diario = [];
+    const ult = m.diario[m.diario.length - 1];
+    if (ult && ult.quem === quem && Date.now() - ult.quando < 20000 && ult.texto.length < 300) { ult.texto += ' ' + texto; ult.quando = Date.now(); }
+    else m.diario.push({ quem, texto: texto.slice(0, 300), quando: Date.now() });
+    if (m.diario.length > 60) m.diario.splice(0, m.diario.length - 60);
+    salva();
+  },
+  diario: () => m.diario || [],
+  /** resumo curto de tudo que ele sabe, para o XiaoZhi "lembrar" assim que conecta (ate ~2500 letras) */
+  resumo() {
+    const quando = t => { const d = (Date.now() - t) / 3600000; return d < 1 ? 'há pouco' : d < 24 ? 'há ' + Math.round(d) + ' h' : 'há ' + Math.round(d / 24) + ' dias'; };
+    const partes = [];
+    const pessoas = this.pessoas().sort((a, b) => (b.visto || 0) - (a.visto || 0)).slice(0, 10)
+      .map(p => p.nome + (p.fatos.length ? ' (' + p.fatos.slice(-4).join('; ') + ')' : '') + (p.visto ? ', visto ' + quando(p.visto) : ''));
+    if (pessoas.length) partes.push('Pessoas que você conhece: ' + pessoas.join(' | ') + '.');
+    if (m.fatos.length) partes.push('Coisas que te contaram: ' + m.fatos.slice(-15).map(f => f.texto).join('; ') + '.');
+    const lugares = this.lugares().map(l => l.nome); if (lugares.length) partes.push('Lugares marcados no seu mapa: ' + lugares.slice(-15).join(', ') + '.');
+    const coisas = this.coisas().map(c => c.nome); if (coisas.length) partes.push('Coisas que você aprendeu a reconhecer: ' + coisas.slice(-15).join(', ') + '.');
+    const d = this.diario().slice(-12);
+    if (d.length) partes.push('Últimas falas da conversa anterior (' + quando(d[d.length - 1].quando) + '): ' + d.map(x => (x.quem === 'eu' ? 'você: ' : 'pessoa: ') + x.texto.slice(0, 120)).join(' / '));
+    let r = partes.join(' ');
+    if (r.length > 2500) r = r.slice(0, 2500) + '...';
+    return r;
+  },
   busca(texto) {
     const p = simples(texto).split(/\s+/).filter(w => w.length > 2);
     const pontua = s => p.filter(w => simples(s).includes(w)).length;
@@ -107,6 +148,7 @@ export const memoria = {
     for (const f of m.fatos) if (!p.length || pontua(f.texto)) r.push(f.texto);
     for (const pe of Object.values(m.pessoas)) if (!p.length || pontua(pe.nome) || pe.fatos.some(pontua)) r.push(pe.nome + ': ' + (pe.fatos.join('; ') || 'conheço o rosto'));
     for (const l of Object.values(m.lugares)) if (!p.length || pontua(l.nome)) r.push(l.nome + ' fica marcado no mapa');
+    if (p.length) for (const d of (m.diario || []).slice().reverse()) if (pontua(d.texto) && r.length < 15) r.push('na conversa (' + new Date(d.quando).toLocaleDateString('pt-BR') + ') ' + (d.quem === 'eu' ? 'eu disse: ' : 'me disseram: ') + d.texto);
     return r.slice(0, 15);
   },
 

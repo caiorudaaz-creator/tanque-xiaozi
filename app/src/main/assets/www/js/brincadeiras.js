@@ -1,7 +1,7 @@
 // BRINCADEIRAS com a camera: estatua (ve quem mexeu) e pedra, papel e tesoura (ve o gesto da mao).
 // Tudo com a voz do XiaoZhi (voz.diz) e falas do jeito escolhido (jeito.js).
 import { espera, sorteia, simples, log } from './nucleo.js';
-import { visao, mexeu, esqueceMovimento, gestos, carregaGestos } from './visao.js';
+import { visao, mexeu, esqueceMovimento, gestos, carregaGestos, garanteLigada } from './visao.js';
 import { tanque } from './tanque.js';
 import * as tq from './tanque.js';
 import { voz } from './voz.js';
@@ -48,6 +48,7 @@ async function quemMexeu(ps, ms) {
 
 export async function estatua(ficha, rodadas = 5) {
   visao.querCoisa++; visao.querPose++;
+  if (!visao.ligada) await garanteLigada();
   const pontos = new Map(), soma = n => pontos.set(n, (pontos.get(n) || 0) + 1);
   try {
     tq.rosto(65);
@@ -123,6 +124,7 @@ export async function jokenpo(ficha, melhorDe = 3) {
   const precisa = Math.ceil(melhorDe / 2);
   let eu = 0, voce = 0, semMao = 0;
   carregaGestos();
+  if (!visao.ligada) await garanteLigada();
   tq.rosto(70);
   await fala(doJeito(
     ['Pedra, papel e tesoura. Mostra a mão bem na frente da câmera quando eu disser já. E não roube.', 'Jokenpô, melhor de ' + melhorDe + '. Mão na frente da câmera no já. Vou ganhar.'],

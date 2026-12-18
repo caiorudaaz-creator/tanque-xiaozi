@@ -13,7 +13,7 @@ import { emocao, olha, rosto } from './rosto.js';
 import { executa } from './comandos.js';
 import { musica } from './musica.js';
 import { aberto as menuAberto } from './menu.js';
-import { sentidos } from './sentidos.js';
+import { sentidos, acalma } from './sentidos.js';
 import { danca } from './tiques.js';
 
 const v = { ultConvite: 0, humor: 0, tedio: 0, ultConversa: Date.now(), ultFalaSozinho: 0, ultPessoa: 0, coisasVistas: new Map(), sonoAvisado: false, rostoPos: 50 };
@@ -102,20 +102,20 @@ ouve('visao:cena', c => {
 // colo e chao: pede para voltar para o chao (e pede de novo se continuar no colo)
 const NO_COLO = ['Ei, me coloca no chão. Eu tenho esteira, não asa.', 'Me põe no chão, por favor. Aqui em cima eu não sirvo pra nada.',
   'Opa, alto demais. Me coloca no chão?'];
-let tColo = 0, vezesColo = 0;
+let tColo = 0, vezesColo = 0, ultObrigadoChao = 0;
 function pedeChao() {
   if (!(tanque.e.pego || sentidos.pegoCelular) || vezesColo >= 3) return;
   if (sentidos.virado) { tColo = setTimeout(pedeChao, 15000); return; }   // caido de lado: quem fala e o sentidos.js
   vezesColo++;
-  emocao(vezesColo > 1 ? 'triste' : 'assustado', 3000);
-  voz.diz(NO_COLO[(vezesColo - 1) % NO_COLO.length], { forca: true });
+  emocao(vezesColo > 1 ? 'triste' : 'assustado', 7000, { forte: true });
+  voz.reage(vezesColo > 1 ? 'você continua no colo, fora do chão, e não gosta disso.' : 'te pegaram no colo e tiraram você do chão.', NO_COLO[(vezesColo - 1) % NO_COLO.length], { validade: 6000, grupo: 'colo' });
   tColo = setTimeout(pedeChao, 15000 + vezesColo * 5000);
 }
 ouve('tanque:evento', ev => {
   if (ev.tipo === 'imu:pego') { acoes.para('me pegaram'); clearTimeout(tColo); vezesColo = 0; pedeChao(); }
   if (ev.tipo === 'imu:chao') {
     clearTimeout(tColo); emocao('feliz', 2500);
-    if (vezesColo) voz.diz(sorteia(['Valeu. Chão firme, finalmente.', 'Bem melhor. Obrigado.']), { forca: true });
+    if (vezesColo && Date.now() - ultObrigadoChao > 120000) { ultObrigadoChao = Date.now(); voz.reage('te colocaram de volta no chão.', sorteia(['Chão firme, finalmente.', 'Bem melhor assim.']), { validade: 5000, grupo: 'colo' }); }
     vezesColo = 0;
   }
 });
@@ -124,7 +124,7 @@ ouve('tanque:evento', ev => {
 // So vale se o proprio robo nao se mexeu nem pediu nada a placa, nao esta falando nem tocando musica.
 const TOQUE = ['Ei! Quem me cutucou?', 'Hum? Me chamou?', 'Opa. Pode falar, estou ouvindo.', 'Que foi? Tô aqui.',
   'Ai, que susto. Fala.', 'Toc toc. Quem é?', 'Cutucou, agora fala.'];
-let quietoAntes = null, saiuQuieto = 0, ultToque = 0;
+let quietoAntes = null, saiuQuieto = 0, ultToque = 0, toques = 0, ultFalaToque = 0;
 ouve('tanque:estado', e => {
   const agora = Date.now();
   const calmo = e.mov === 'parado' && !e.pego && agora - tanque.ultPedido > 2500 && !acoes.ocupado()
@@ -133,15 +133,46 @@ ouve('tanque:estado', e => {
   if (quietoAntes === true && !e.quieto) saiuQuieto = agora;
   if (e.quieto && saiuQuieto) {
     const durou = agora - saiuQuieto; saiuQuieto = 0;
-    if (durou < 2500 && agora - ultToque > 8000 && agora - sentidos.ultReacao > 4000 && cfg.reageToque !== false) {
-      ultToque = agora; log('toque!');
-      emocao(sorteia(['surpresa', 'feliz', 'piscadinha']), 2500);
-      olha(0, -0.3, 1200);
-      const f = sorteia(TOQUE.filter(x => x !== v.ultFraseToque)); v.ultFraseToque = f;
-      voz.diz(f, { forca: true });
-    }
+    if (durou < 2500 && agora - ultToque > 1200 && agora - sentidos.ultReacao > 4000 && cfg.reageToque !== false) cutucado('no corpo');
   } else if (saiuQuieto && agora - saiuQuieto > 2500) saiuQuieto = 0;   // mexeu muito tempo: empurraram, nao foi toque
   quietoAntes = !!e.quieto;
+});
+
+/** alguem cutucou (no corpo do tanque ou no rosto, na tela): reacao curta; varias seguidas deixam nervoso */
+function cutucado(onde) {
+  const agora = Date.now();
+  toques = agora - ultToque < 45000 ? toques + 1 : 1;
+  ultToque = agora; log('cutucão', onde, toques);
+  v.humor = Math.max(-1, v.humor - (toques >= 4 ? 0.1 : 0));
+  if (toques >= 4) emocao('bravo', 5000 + Math.min(4, toques - 4) * 2000, { forte: true });
+  else if (toques === 3) emocao('desconfiado', 4000) || emocao('bravo', 3000);
+  else emocao(sorteia(['surpresa', 'curioso', 'piscadinha']), 3500);
+  olha(0, -0.3, 1200);
+  // fala no maximo a cada 8 s (cutucao rapido so mexe os olhos), e mais cedo se ja esta nervoso
+  if (agora - ultFalaToque > 8000 || (toques >= 4 && agora - ultFalaToque > 4000)) {
+    ultFalaToque = agora;
+    const f = sorteia(TOQUE.filter(x => x !== v.ultFraseToque)); v.ultFraseToque = f;
+    voz.reage(toques >= 4 ? 'alguém já te cutucou ' + toques + ' vezes seguidas (' + onde + '); você está ficando nervoso, peça para parar.'
+      : 'alguém te deu um toquinho/cutucou você (' + onde + ').', toques >= 4 ? 'Ei, chega de me cutucar!' : f, { grupo: 'toque' });
+  }
+}
+ouve('rosto:cutucao', () => { if (cfg.reageToque !== false) cutucado('no rosto, na tela'); });
+
+// carinho: arrastar o dedo no rosto. Olhos de amor, se acalma (passa a irritacao), e com muito carinho fica com sono
+let carinhoDesde = 0, ultCarinho = 0, ultFalaCarinho = 0;
+ouve('rosto:carinho', () => {
+  const agora = Date.now();
+  if (agora - ultCarinho > 3000) carinhoDesde = agora;
+  ultCarinho = agora;
+  toques = 0; acalma();
+  v.humor = Math.min(1, v.humor + 0.03);
+  const durou = agora - carinhoDesde;
+  emocao(durou > 20000 ? 'sono' : 'amor', durou > 20000 ? 8000 : 4000, { forte: true });
+  if (agora - ultFalaCarinho > 30000 && durou > 1500) {
+    ultFalaCarinho = agora;
+    voz.reage(durou > 20000 ? 'estão te fazendo carinho faz tempo e você ficou com soninho, relaxado.' : 'alguém está te fazendo carinho no rosto; você gosta, mesmo sendo marrento.',
+      durou > 20000 ? 'Hum... assim eu durmo.' : 'Tá, isso é bom. Não conta pra ninguém.', { grupo: 'toque', validade: 5000 });
+  }
 });
 
 // a cada 5 s: tedio, sono

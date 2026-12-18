@@ -308,8 +308,29 @@ function painelAmiguinho(p) {
   const ota = h('input', { type: 'text', value: cfg.ota });
   p.append(grupo('Conexão', st, linha(bt('Conectar', () => voz.liga(), 'forte'), bt('Desconectar', () => voz.desliga()))),
     grupo('Conversa', troca('Continuar ouvindo depois de responder', 'conversaSempre'), troca('Voz tocada pelo Android (mais lisa)', 'vozNativa'), troca('Cancelar eco do microfone', 'eco'), troca('Filtro de ruído (esteiras, chiado)', 'filtroRuido'), deslizante('Força do filtro (1 leve, 3 forte)', 'filtroForca', 1, 3, ''), troca('Dá para interromper enquanto ele fala', 'interromper'), troca('Bipe de "pode falar"', 'bipe')),
+    grupo('Ouvido (português)', ...painelOuvido()),
     grupo('Servidor (avançado)', linha(ota, bt('Salvar', () => { cfg.ota = ota.value.trim(); salvaCfg(); voz.desliga(); voz.liga(); }))),
     grupo('Identidade', ...painelId()));
+}
+function painelOuvido() {
+  const ouvidas = h('div', {}), lista = h('div', {});
+  const errado = h('input', { type: 'text', placeholder: 'Como ele ouviu (ex.: amiguim)' }), certo = h('input', { type: 'text', placeholder: 'O certo (ex.: amiguinho)' });
+  const mostra = () => {
+    ouvidas.replaceChildren(...memoria.diario().filter(d => d.quem === 'pessoa').slice(-6).reverse()
+      .map(d => h('p', { className: 'cal-medida', textContent: '“' + d.texto + '”', onclick: () => { errado.value = d.texto; errado.focus(); } })));
+    if (!ouvidas.children.length) ouvidas.append(h('small', { textContent: 'Ainda não ouviu nada.' }));
+    const c = cfg.correcoes || {};
+    lista.replaceChildren(...Object.keys(c).map(k => linha(h('span', { textContent: k + ' → ' + c[k] }), bt('Tirar', () => { delete cfg.correcoes[k]; salvaCfg(); mostra(); }))));
+  };
+  mostra();
+  return [troca('Porteiro de voz: só manda o som quando alguém fala (ignora TV, motor, ventilador)', 'porteiroVoz'),
+    h('small', { textContent: 'O que ele entendeu por último (toque numa frase para corrigir uma palavra dela):' }), ouvidas,
+    errado, certo,
+    linha(bt('Adicionar correção', () => {
+      const e = errado.value.trim(), c = certo.value.trim(); if (!e || !c) return;
+      cfg.correcoes = Object.assign({}, cfg.correcoes, { [e.toLowerCase()]: c }); salvaCfg(); errado.value = certo.value = ''; mostra();
+    }, 'forte')), lista,
+    h('small', { textContent: 'Quando ele ouvir a palavra errada, o app troca pela certa antes de obedecer e antes da IA responder. Dica: em xiaozhi.me, nas configurações do agente, deixe o idioma em Português; fale perto do celular, sem música alta.' })];
 }
 function painelId() {
   const ids = () => JSON.parse(agora('ids') || '{}');
@@ -367,8 +388,10 @@ function painelJeito(p) {
     grupo('Sozinho', troca('Faz coisas sozinho quando está à toa', 'vontades'), troca('Comenta o que vê de vez em quando', 'falaSozinho'), troca('Mexidinhas de vez em quando (tiques)', 'tiques'),
       linha(bt('Ver um tique agora', () => { fecha(); setTimeout(() => tique(), 600); }))),
     grupo('Sentir o corpo (sensor do celular)', troca('Reage a batida, sacudida, queda, empurrão e tombo', 'reageSentidos'), deslizante('Sensibilidade (1 pouca, 3 muita)', 'sensSentidos', 1, 3, ''), troca('Reage a um toquinho quando está parado', 'reageToque')),
-    grupo('Seguir', deslizante('Distância da pessoa', 'distSeguir', 30, 150, ' cm'), deslizante('Velocidade', 'velSeguir', 30, 100, '%')),
-    grupo('Câmera', troca('A imagem vem espelhada (se ele vira para o lado errado ao seguir)', 'camEspelho')));
+    grupo('Seguir', troca('Viu alguém: olha e segue sozinho', 'segueQuemVe'), deslizante('Distância da pessoa', 'distSeguir', 30, 150, ' cm'), deslizante('Velocidade', 'velSeguir', 30, 100, '%')),
+    grupo('Câmera', troca('Câmera sempre ligada, olhando o tempo todo', 'camSempre'), deslizante('Quadros por segundo olhando à toa', 'camQps', 2, 30, ' qps'),
+troca('A imagem vem espelhada (se ele vira para o lado errado ao seguir)', 'camEspelho'),
+      h('small', { textContent: 'Seguindo, procurando ou brincando ele usa todos os quadros que o celular aguentar. Os quadros/s de verdade aparecem no Registro.' })));
 }
 
 function painelWifi(p) {

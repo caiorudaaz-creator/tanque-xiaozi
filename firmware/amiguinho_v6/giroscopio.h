@@ -23,6 +23,7 @@ struct Imu {
   float rumo = 0;               // graus acumulados (nao volta a 0 em 360)
   float inclinacao = 0;         // graus entre o "para cima" de agora e o do chao
   bool quieto = false;          // parado de verdade (sem girar e sem tranco)
+  float vib = 0, vibRep = 0.6f;  // tremor das esteiras (suavizado) e o tremor de quando os motores estao desligados
   bool pego = false;            // fora do chao / inclinado demais
   uint32_t ultLeitura = 0, falhas = 0, proximaBusca = 0, nZero = 0, quietoDesde = 0, inclDesde = 0;
 };
@@ -108,6 +109,8 @@ void imuAtualiza(uint32_t agora, bool motoresLigados) {
   float varG = 0;
   for (int i = 0; i < 3; i++) { imu.gMed[i] += (gCru[i] - imu.gMed[i]) * 0.1f; varG = max(varG, fabsf(gCru[i] - imu.gMed[i])); }
   float varA = fabsf(ga - imu.aMed); imu.aMed += (ga - imu.aMed) * 0.1f;
+  imu.vib += (varG + varA * 40 - imu.vib) * 0.05f;                       // esteiras girando fazem o sensor tremer
+  if (imu.quieto) imu.vibRep += (imu.vib - imu.vibRep) * 0.01f;            // tremor normal com tudo parado
   bool agoraQuieto = !motoresLigados && varG < 2.5f && varA < 0.04f && (!imu.pronto || tamanho(imu.g) < 4.0f);
   if (agoraQuieto) { if (!imu.quietoDesde) imu.quietoDesde = agora; } else imu.quietoDesde = 0;
   imu.quieto = imu.quietoDesde && agora - imu.quietoDesde > 300;

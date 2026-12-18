@@ -34,6 +34,7 @@
 #include "calibracao.h"
 #include "corpo.h"
 #include "controle.h"
+#include "confere.h"
 #include "rede.h"
 #include "web.h"
 
@@ -66,7 +67,7 @@ void loop() {
   luz.cansado = bat.pct >= 0 && bat.pct < 15;
   if (agora - ultMov >= 10) {                 // movimento a 100 Hz
     float dt = ultMov ? (agora - ultMov) / 1000.0f : 0.01f; ultMov = agora;
-    if (calAtiva()) calAtualiza(agora); else movAtualiza(agora, min(dt, 0.05f));
+    if (calAtiva()) calAtualiza(agora); else { movAtualiza(agora, min(dt, 0.05f)); confereAtualiza(agora); }
   }
   rostoAtualiza(agora);
   luzesAtualiza(agora);

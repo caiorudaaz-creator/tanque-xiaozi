@@ -1,7 +1,7 @@
 // NUCLEO: o que todos os modulos usam. Avisos entre modulos, ajustes do app, registro, guardar no celular.
 import { agora } from './ponte.js';
 
-export const VERSAO = '2.4.1';
+export const VERSAO = '2.5';
 export const espera = ms => new Promise(r => setTimeout(r, ms));
 export const limita = (v, a, b) => Math.min(b, Math.max(a, v));
 export const sorteia = l => l[Math.floor(Math.random() * l.length)];
@@ -67,11 +67,17 @@ const PADRAO = {
   falaSozinho: true,        // comenta o que ve sem ninguem pedir (de vez em quando)
   volume: 80,
   filtroRuido: true,        // filtro de ruido do microfone (ronco das esteiras, chiado entre as palavras)
-  filtroForca: 2,           // 1 leve, 2 normal, 3 forte
+  filtroForca: 1,           // 1 leve, 2 normal, 3 forte (forte demais apaga o fim das palavras e o servidor corta a frase no meio)
+  porteiroVoz: true,        // so manda o som ao servidor quando ha fala (VAD no microfone)
+  correcoes: {},            // palavras que o reconhecimento erra: 'como ouviu' -> 'certo' (Menu > Amiguinho > Ouvido)
   jeito: 'temperamental',   // personalidade: 'temperamental' ou 'fofo' (jeito.js)
   reageSentidos: true,      // fala quando bate, sacode, cai, tomba, empurram ou rodam o tanque (sensor do celular)
   sensSentidos: 2,          // 1 = pouca, 2 = normal, 3 = muita
   reageToque: true,
+  segueQuemVe: true,
+  camSempre: true,          // camera sempre ligada, olhando (desligada: liga so quando precisa)
+  camQps: 10,               // quadros/s analisados a toa (seguindo/procurando: o maximo que o celular aguenta)        // viu alguem (e esta a toa): olha e segue sozinho
 };
 export const cfg = Object.assign({}, PADRAO, guardado('ajustes', {}));
+if (!cfg.voz25) { cfg.voz25 = true; if (cfg.filtroForca > 1) cfg.filtroForca = 1; guarda('ajustes', cfg); }   // 2.5: filtro leve (o forte cortava o fim das frases)
 export function salvaCfg() { guarda('ajustes', cfg); avisa('cfg', cfg); }
