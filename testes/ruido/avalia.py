@@ -25,3 +25,11 @@ for t,d in res.items():
 print("%-18s"%"MEDIA"+"".join("%13.3f"%np.mean(tot[m]) for m in modos))
 print("\nFundo nas pausas (dB abaixo da fala; mais negativo = servidor percebe melhor o fim da frase)")
 for t,d in gap.items(): print("%-18s"%t+"".join("%13.1f"%np.mean(d[m]) for m in modos))
+
+print("\nPorteiro de voz: % do tempo que o som vai ao servidor (ruído sozinho deve ser baixo, fala alto)")
+vt=collections.defaultdict(lambda: [[],[]])
+for b in casos:
+    tr=json.load(open(b+"_trecho.json")); tipo=b.split("_",1)[1]
+    r=json.loads(subprocess.run(["node",AQUI+"/vad.mjs",b+"_suja.f32",str(tr["ini"]),str(tr["fim"])],capture_output=True,text=True,check=True).stdout)
+    vt[tipo][0].append(r["ruido"]); vt[tipo][1].append(r["fala"])
+for t,(rr,ff) in vt.items(): print("%-18s ruído sozinho %5.1f%%   fala %5.1f%%"%(t,100*np.mean(rr),100*np.mean(ff)))
