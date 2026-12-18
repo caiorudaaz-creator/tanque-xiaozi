@@ -37,6 +37,7 @@ const s = sentidos;
 
 // ------------------------------------------------------------------ o que ele fala
 const FALAS = {
+  motorParado: ['Mandei andar e não saí do lugar. Acho que minhas esteiras estão sem força.', 'Ué, os motores não responderam. Confere minha bateria?', 'Tentei me mexer e nada. Tô preso ou sem bateria.'],
   bateuFrente: ['Ai! Essa parede veio do nada.', 'Bati. Sim, eu vi. Tarde demais.', 'Opa, freio ruim hoje.'],
   bateuInvisivel: ['Bati em alguma coisa que eu nem vi. Que ótimo.', 'Ei! Quem colocou isso aí?', 'Ai! De onde saiu isso?'],
   pancada: ['Ei! Isso doeu, sabia?', 'Ô, calma aí! Sem bater.', 'Precisava disso?', 'Bate não, conversa.'],
@@ -64,10 +65,11 @@ const SITUACAO = {
   rodado: 'alguém está te girando com a mão.', empurrado: 'alguém está te empurrando pelo chão.', queda: 'você está caindo agora!',
   caiu: 'você acabou de levar um tombo.', lado: 'você tombou e está caído de lado; peça para te desvirarem.',
   cabeca: 'você está de cabeça para baixo; peça para te desvirarem.', desvirou: 'te desviraram e você voltou a ficar em pé.',
+  motorParado: 'você tentou andar, mas as esteiras não se mexeram (motor sem força ou bateria fraca); avise a pessoa.',
 };
 const ultFala = {};
 let irritacao = 0, ultIrrita = 0;
-const esperaPor = { pancada: 6000, sacudida: 8000, rodado: 8000, empurrado: 10000, bateu: 4000, queda: 3000, virado: 15000 };
+const esperaPor = { motor: 20000, pancada: 6000, sacudida: 8000, rodado: 8000, empurrado: 10000, bateu: 4000, queda: 3000, virado: 15000 };
 const ultTipo = {};
 let nSacudidas = 0;
 
@@ -246,11 +248,13 @@ const DA_PLACA = {
   'imu:pancada': () => ['pancada', FALAS.pancada, 'bravo', 'pancada'],
   'imu:sacode': () => ['sacudida', FALAS.sacudida, 'tonto', 'sacudida'],
   'imu:queda': () => ['queda', FALAS.queda, 'assustado', 'queda'],
+  'motor:parado': () => ['motorParado', FALAS.motorParado, 'triste', 'motor'],   // placa 6.6: mandou andar e o giroscopio nao sentiu nada
 };
 ouve('tanque:evento', ev => {
   const f = DA_PLACA[ev.tipo]; if (!f) return;
   const [tipo, falas, emo, grupo] = f(ev);
   if (tipo === 'bateuFrente' || tipo === 'bateuInvisivel') { if (acoes.ocupado()) acoes.para('bati'); }
+  else if (tipo === 'motorParado') { if (acoes.ocupado()) acoes.para('motor sem forca'); }   // acontece logo depois de mandar andar: nao filtrar pelo ultMov
   else if (Date.now() - (tanque.ultMov || 0) < 1000) return;   // tranco da propria cabeca/esteira que o app acabou de mexer
   reage(tipo, falas, emo, { grupo });
 });

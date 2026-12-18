@@ -178,5 +178,19 @@ aperta('QUADRADO'); time.sleep(0.3); T('PS3: botao trocado faz a acao nova', get
 T('PS3: volta o mapa padrao', get('/ps3/mapa?padrao=1')['mapa']['QUADRADO'] == 'danca')
 p.kill()
 
+# ---------------------------------------------------------------- 12) placa 6.6: confere pelo giroscopio se o movimento aconteceu
+p = sobe()
+get('/sim/poe?x=200&y=150&h=0'); time.sleep(1.5)
+n = get('/estado')['ev']; get('/gira?graus=90'); espera_parar(8); get('/anda?vel=70&ms=2500'); espera_parar(6)
+T('6.6: motores bons nao dao alarme', 'motor:parado' not in eventos_desde(n), eventos_desde(n))
+get('/sim/config?motorMorto=1'); time.sleep(0.3)
+n = get('/estado')['ev']; get('/anda?vel=100&ms=5000'); time.sleep(2.5); e = get('/estado')
+T('6.6: andar sem forca nos motores: avisa e para', 'motor:parado' in eventos_desde(n) and e['mov'] == 'parado', f"{eventos_desde(n)} mov={e['mov']}")
+time.sleep(8.5); n = get('/estado')['ev']; get('/gira?graus=180'); time.sleep(2.5)
+T('6.6: girar sem forca nos motores: avisa', 'motor:parado' in eventos_desde(n), eventos_desde(n))
+r = get('/imu'); T('6.6: /imu mostra o tremor e quantas vezes nao mexeu', 'vib' in r and r['semEfeitoVezes'] >= 2, r)
+get('/sim/config?motorMorto=0'); get('/para')
+p.kill()
+
 print(f'\n{ok} ok, {falhas} falha(s)')
 sys.exit(1 if falhas else 0)
