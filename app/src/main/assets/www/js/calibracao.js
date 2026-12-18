@@ -20,7 +20,7 @@ async function espereCal(msgEl) {
   }
 }
 function tela(titulo, texto, ...resto) {
-  caixa.replaceChildren(h('div', { className: 'cal-passo', textContent: 'Passo ' + (passo + 1) + ' de ' + PASSOS.length }),
+  caixa.replaceChildren(h('div', { className: 'cal-passo', textContent: titulo === 'Calibrar sozinho' ? 'Automático' : 'Passo ' + (passo + 1) + ' de ' + PASSOS.length }),
     h('h2', { textContent: titulo }), h('p', { textContent: texto }), ...resto);
 }
 const proximo = () => { passo++; mostra(); };
@@ -127,6 +127,111 @@ const PASSOS = [
     tela('Pronto!', 'O tanque está calibrado. Tudo ficou guardado na placa.', h('div', { className: 'cal-botoes' }, botao('Fechar', () => fechar(), 'forte')));
   },
 ];
+// ------------------------------------------------------------------ CALIBRAR SOZINHO (pelo giroscopio, sem perguntas)
+// 1) espera o giroscopio  2) liga cada esteira um instante e ve pelo giroscopio para que lado o tanque virou:
+//    acha esteira invertida; 3) anda um pouco de frente para alguma coisa e ve pelo sensor se foi para frente
+//    (se foi para tras, eram os lados trocados)  4) forca minima  5) procura uma parede girando e mede a velocidade
+//    6) mede o giro e confere 90 graus. Tudo fica salvo na placa.
+const rumo = () => +tanque.e.rumo || 0;
+const dif = (a, b) => ((a - b + 540) % 360) - 180;
+async function sinalDaEsteira(lado) {
+  await espera(500);
+  const r0 = rumo();
+  await tq.cal('sentido', lado);
+  for (let i = 0; i < 20; i++) { await espera(150); const c = await tq.calEstado(); if (c && c.fim) break; }
+  await espera(600);
+  return dif(rumo(), r0);
+}
+async function acertaSentidos(st) {
+  for (let t = 0; t < 3; t++) {
+    st('Ligando a esteira esquerda…');
+    const e = await sinalDaEsteira('esq');
+    st('Ligando a esteira direita…');
+    const d = await sinalDaEsteira('dir');
+    log('cal auto: esquerda girou', e.toFixed(1), 'direita', d.toFixed(1));
+    if (Math.abs(e) < 3 && Math.abs(d) < 3) throw new Error('as esteiras não fizeram o tanque girar: ele está no chão? a bateria está carregada?');
+    // esquerda para frente vira para a DIREITA (+); direita para frente vira para a ESQUERDA (-)
+    let mudou = false;
+    if (Math.abs(e) >= 3 && e < 0) { aj = await tq.ajuste('invEsq', aj.invEsq ? 0 : 1) || aj; mudou = true; }
+    if (Math.abs(d) >= 3 && d > 0) { aj = await tq.ajuste('invDir', aj.invDir ? 0 : 1) || aj; mudou = true; }
+    if (!mudou) return true;
+  }
+  return true;
+}
+/** anda um pouquinho e ve pelo sensor se foi para frente. true / false / null (sem nada na frente para medir) */
+async function foiPraFrente() {
+  const d0 = tanque.e.dok ? +tanque.e.d : 0;
+  if (!d0 || d0 < 35 || d0 > 250) return null;
+  for (let i = 0; i < 4; i++) { await tq.dirige(55, 0); await espera(180); }
+  await tq.para(); await espera(600);
+  const d1 = tanque.e.dok ? +tanque.e.d : 0;
+  if (!d1) return null;
+  const dd = d1 - d0;
+  await tq.anda(-55, 700); await espera(300);   // volta
+  return Math.abs(dd) < 3 ? null : dd < 0;
+}
+async function viraParaParede(st, perto = 35, longe = 250) {
+  for (let i = 0; i < 9; i++) {
+    const d = tanque.e.dok ? +tanque.e.d : 0;
+    if (d >= perto && d <= longe) return true;
+    st('Procurando uma parede…');
+    await tq.gira(45); await espera(700);
+  }
+  return false;
+}
+export async function calibraSozinho(st = () => {}) {
+  aj = await tq.ajustes() || aj;
+  if (aj.imuLiga === 0) aj = await tq.ajuste('imuLiga', 1) || aj;
+  st('Esperando o giroscópio (não mexa)…');
+  for (let i = 0; i < 60 && !tanque.e.imu; i++) await espera(500);
+  if (!tanque.e.imu) throw new Error('o giroscópio não ficou pronto');
+  await marca(BIT.giro);
+  await acertaSentidos(st);
+  // lados trocados? (com sentidos certos pelo giro, so a ida para tras denuncia)
+  st('Conferindo se anda para frente…');
+  let frente = null;
+  if (await viraParaParede(st)) frente = await foiPraFrente();
+  if (frente === false) {
+    log('cal auto: andou para tras -> lados trocados');
+    aj = await tq.ajuste('trocaLados', aj.trocaLados ? 0 : 1) || aj;
+    await acertaSentidos(st);
+    frente = await foiPraFrente();
+  }
+  await marca(BIT.sentido);
+  st('Medindo a força mínima de cada esteira…');
+  for (const lado of ['esq', 'dir']) { await tq.cal('forca', lado); const c = await espereCal(); if (c.resultado < 0) throw new Error(c.msg); }
+  aj = await tq.ajustes(); await marca(BIT.forca);
+  let vel = false;
+  if (await viraParaParede(st, 100, 250)) {
+    st('Medindo a velocidade (anda e volta 4 vezes)…');
+    await tq.cal('velocidade'); const c = await espereCal();
+    vel = c.resultado >= 0; aj = await tq.ajustes(); tq.esqueceTabela();
+  }
+  st('Medindo o giro…');
+  await tq.cal('giro'); await espereCal(); await tq.para();
+  for (let i = 0; i < 20 && !tanque.e.quieto; i++) await espera(200);   // espera parar de rodar (embalo)
+  await espera(400);
+  const r0 = rumo(); await tq.gira(90); await espera(500);
+  const girou = Math.round(dif(rumo(), r0));
+  aj = await tq.ajustes();
+  return { invEsq: aj.invEsq, invDir: aj.invDir, trocaLados: aj.trocaLados, forca: [aj.forcaMinEsq, aj.forcaMinDir], velocidade: vel, frente, girou };
+}
+function telaSozinho() {
+  const st = h('p', { className: 'cal-medida' });
+  tela('Calibrar sozinho', 'Ponha o tanque no chão, com espaço em volta e de preferência perto de uma parede. Ele mesmo testa as esteiras, a força e o giro pelo giroscópio.', st,
+    h('div', { className: 'cal-botoes' },
+      botao('Começar', async () => {
+        try {
+          const r = await calibraSozinho(t => { st.textContent = t; });
+          st.textContent = 'Pronto! Esteiras ' + (r.invEsq || r.invDir || r.trocaLados ? 'corrigidas' : 'certas') + ', força ' + r.forca.join('% / ') + '%, ' +
+            (r.velocidade ? 'velocidade medida, ' : 'velocidade não medida (sem parede), ') + 'giro de 90° deu ' + r.girou + '°.' +
+            (r.frente === null ? ' Não achei nada na frente para conferir se anda para frente: se ele andar de ré quando mandar ir para frente, use a calibração com perguntas.' : '');
+          caixa.append(h('div', { className: 'cal-botoes' }, botao('Ajustar o rosto e o sensor', () => { passo = 3; mostra(); }), botao('Fechar', () => fechar(), 'forte')));
+        } catch (e) { st.textContent = 'Parei: ' + (e.message || e); }
+      }, 'forte'),
+      botao('Com perguntas (passo a passo)', () => { passo = 0; mostra(); }, 'leve')));
+}
+
 // o servo direto em graus (so na calibracao, pode passar dos limites atuais)
 function fetchGraus(g) { return tq.rostoGraus(g); }
 
@@ -139,6 +244,7 @@ export async function abre(el, aoFechar) {
   caixa = el; fechar = aoFechar; passo = 0;
   if (!tanque.online) { caixa.replaceChildren(h('h2', { textContent: 'Tanque desligado' }), h('p', { textContent: 'Ligue o tanque e conecte o celular no Wi-Fi "Tanque" (senha tanque123).' })); return; }
   aj = await tq.ajustes() || {};
-  mostra();
+  await tq.calCancela();
+  telaSozinho();
 }
 export function cancela() { passo = 99; tq.calCancela(); }
