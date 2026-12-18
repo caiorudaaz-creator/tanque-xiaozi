@@ -15,6 +15,7 @@ import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.ConsoleMessage;
+import android.webkit.JavascriptInterface;
 import android.util.Log;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -44,6 +45,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Log.i("AmiguinhoDiag", "DIAGNOSTICO_INICIADO_ANDROID versao=" + versao());
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         web = new WebView(this);
@@ -56,7 +58,15 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         ponte = new Ponte(this);
         web.addJavascriptInterface(ponte, "Android");
+        web.addJavascriptInterface(new Object() {
+            @JavascriptInterface public void registrar(String json) {
+                if (json != null) Log.i("AmiguinhoDiag", json.length() > 3000 ? json.substring(0, 3000) : json);
+            }
+        }, "AmiguinhoDiagUSB");
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView v, String url) {
+                Log.i("AmiguinhoDiag", "PAGINA_CARREGADA " + url);
+            }
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
                 Uri u = r.getUrl();
@@ -97,6 +107,7 @@ public class MainActivity extends Activity {
         });
         if (!tem(Manifest.permission.RECORD_AUDIO) || !tem(Manifest.permission.CAMERA)) requestPermissions(PERMISSOES, PEDE_PERMISSAO);
         // "https" interno: o WebView so libera microfone, camera e WebCodecs em pagina segura
+        Log.i("AmiguinhoDiag", "CARREGANDO_PAGINA");
         web.loadUrl("https://" + HOST + "/www/index.html");
     }
 
